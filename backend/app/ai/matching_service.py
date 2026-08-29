@@ -29,31 +29,44 @@ def calculate_skill_match(
     required_skills: list[str] | None,
 ) -> float:
     """
-    Calculate the proportion of required job skills
-    that are present in the resume.
+    Calculate a balanced skill compatibility score.
+
+    The score considers both:
+    1. How much of the resume skill set matches the job.
+    2. How much of the detected job skill set matches the resume.
     """
 
-    if not required_skills:
+    if not resume_skills or not required_skills:
         return 0.0
 
     resume_skill_set = {
         skill.strip().lower()
         for skill in resume_skills
+        if skill.strip()
     }
 
     required_skill_set = {
         skill.strip().lower()
         for skill in required_skills
+        if skill.strip()
     }
 
-    if not required_skill_set:
+    if not resume_skill_set or not required_skill_set:
         return 0.0
 
     matched_skills = resume_skill_set.intersection(
         required_skill_set
     )
 
-    return len(matched_skills) / len(required_skill_set)
+    resume_coverage = (
+        len(matched_skills) / len(resume_skill_set)
+    )
+
+    job_coverage = (
+        len(matched_skills) / len(required_skill_set)
+    )
+
+    return (resume_coverage + job_coverage) / 2
 
 
 def calculate_hybrid_score(
@@ -61,7 +74,7 @@ def calculate_hybrid_score(
     skill_score: float,
 ) -> float:
     """
-    Combine semantic similarity and skill overlap
+    Combine semantic similarity and skill compatibility
     into a single hybrid score.
     """
 
