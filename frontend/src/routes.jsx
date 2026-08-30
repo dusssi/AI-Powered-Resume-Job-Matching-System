@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route } from "react-router-dom"
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom"
 
 import Navbar from "./components/Navbar"
 
@@ -7,6 +7,17 @@ import Login from "./pages/Login"
 import Register from "./pages/Register"
 import UploadResume from "./pages/UploadResume"
 import CandidateDashboard from "./pages/CandidateDashboard"
+
+
+function ProtectedRoute({ children }) {
+  const token = localStorage.getItem("access_token")
+
+  if (!token) {
+    return <Navigate to="/login" replace />
+  }
+
+  return children
+}
 
 
 function AppRoutes() {
@@ -34,12 +45,20 @@ function AppRoutes() {
 
         <Route
           path="/upload-resume"
-          element={<UploadResume />}
+          element={
+            <ProtectedRoute>
+              <UploadResume />
+            </ProtectedRoute>
+          }
         />
 
         <Route
           path="/dashboard"
-          element={<CandidateDashboard />}
+          element={
+            <ProtectedRoute>
+              <CandidateDashboard />
+            </ProtectedRoute>
+          }
         />
 
       </Routes>

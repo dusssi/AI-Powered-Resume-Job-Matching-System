@@ -6,6 +6,7 @@ from ..database.connection import get_db
 from ..models.resume import Resume
 from ..jobs.live_job_search import search_live_jobs
 from ..jobs.query_builder import build_job_query
+from ..services.auth import get_current_user_id
 
 
 router = APIRouter(
@@ -18,14 +19,14 @@ router = APIRouter(
 def match_resume_to_jobs(
     resume_id: int,
     top_k: int = 5,
+    user_id: int = Depends(get_current_user_id),
     db: Session = Depends(get_db),
 ):
     """
-    Find the top matching live jobs for a resume using
-    Sentence-BERT, FAISS, and hybrid skill matching.
+    Find the top matching live jobs for the authenticated user's resume.
     """
 
-    # Validate top_k.
+    # Validate top_k
     if top_k < 1:
         raise HTTPException(
             status_code=400,
@@ -38,18 +39,20 @@ def match_resume_to_jobs(
             detail="top_k cannot be greater than 20.",
         )
 
-    # Find the resume.
+    # Find resume belonging to authenticated user
     resume = db.scalar(
-        select(Resume).where(Resume.id == resume_id)
+        select(Resume).where(
+            Resume.id == resume_id,
+            Resume.user_id == user_id,
+        )
     )
 
     if resume is None:
         raise HTTPException(
             status_code=404,
-            detail=f"Resume with id {resume_id} not found.",
+            detail="Resume not found for this user.",
         )
 
-    # Make sure extracted text exists.
     if not resume.extracted_text:
         raise HTTPException(
             status_code=400,
@@ -57,12 +60,12 @@ def match_resume_to_jobs(
         )
 
     try:
-        # Build the live-job discovery query.
+        # Build live-job discovery query
         search_query = build_job_query(
             resume.extracted_text
         )
 
-        # Search and rank live jobs.
+        # Search and rank live jobs
         results = search_live_jobs(
             resume_text=resume.extracted_text,
             top_k=top_k,
@@ -70,6 +73,7 @@ def match_resume_to_jobs(
 
         return {
             "resume_id": resume_id,
+            "user_id": user_id,
             "search_query": search_query,
             "results_count": len(results),
             "matches": results,

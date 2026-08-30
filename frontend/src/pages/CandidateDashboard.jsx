@@ -1,22 +1,63 @@
 import { useEffect, useState } from "react"
-import { useSearchParams } from "react-router-dom"
-import { getMatchedJobs, getResume } from "../services/api"
+import { useNavigate, useSearchParams } from "react-router-dom"
+import {
+  getMatchedJobs,
+  getMyResumes,
+  getResume,
+} from "../services/api"
 
 
 function CandidateDashboard() {
+  const navigate = useNavigate()
   const [searchParams] = useSearchParams()
+
   const resumeId = searchParams.get("resume_id")
 
+
   const [resume, setResume] = useState(null)
+  const [resumes, setResumes] = useState([])
   const [jobs, setJobs] = useState([])
   const [searchQuery, setSearchQuery] = useState("")
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState("")
 
+  const [loading, setLoading] = useState(true)
+  const [historyLoading, setHistoryLoading] = useState(true)
+  const [error, setError] = useState("")
+  const [historyError, setHistoryError] = useState("")
+
+
+  // Load resume history
+  useEffect(() => {
+    async function loadResumeHistory() {
+      try {
+        setHistoryLoading(true)
+        setHistoryError("")
+
+        const data = await getMyResumes()
+
+        setResumes(data.resumes || [])
+      } catch (err) {
+        console.error(err)
+
+        setHistoryError(
+          err.message || "Failed to load resume history."
+        )
+      } finally {
+        setHistoryLoading(false)
+      }
+    }
+
+    loadResumeHistory()
+  }, [])
+
+
+  // Load selected resume + job matches
   useEffect(() => {
     async function loadDashboard() {
       if (!resumeId) {
-        setError("No resume ID was provided.")
+        setResume(null)
+        setJobs([])
+        setSearchQuery("")
+        setError("")
         setLoading(false)
         return
       }
@@ -35,6 +76,7 @@ function CandidateDashboard() {
         setSearchQuery(jobsData.search_query || "")
       } catch (err) {
         console.error(err)
+
         setError(
           err.message || "Failed to load dashboard data."
         )
@@ -47,43 +89,70 @@ function CandidateDashboard() {
   }, [resumeId])
 
 
-  if (loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-gray-50 px-6">
-        <div className="text-center">
+  const handleResumeSelect = (id) => {
+    navigate(`/dashboard?resume_id=${id}`)
+  }
 
-          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-gray-200 border-t-gray-900" />
 
-          <h1 className="mt-6 text-2xl font-bold text-gray-900">
-            Analyzing your resume
-          </h1>
+  const formatUploadDate = (date) => {
+    if (!date) {
+      return "Date unavailable"
+    }
 
-          <p className="mt-2 text-gray-500">
-            Extracting skills and finding the best live jobs.
-          </p>
+    const parsedDate = new Date(date)
 
-        </div>
-      </div>
+    if (Number.isNaN(parsedDate.getTime())) {
+      return "Date unavailable"
+    }
+
+    return parsedDate.toLocaleDateString(
+      undefined,
+      {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      }
     )
   }
 
 
-  if (error) {
+  if (loading && resumeId) {
     return (
-      <div className="min-h-screen bg-gray-50 px-6 py-12">
-        <div className="mx-auto max-w-2xl rounded-2xl border border-red-100 bg-white p-8 shadow-sm">
+      <div className="min-h-screen bg-gray-50 px-6 py-10">
+        <div className="mx-auto max-w-6xl">
 
-          <p className="text-sm font-semibold uppercase tracking-wide text-red-600">
-            Dashboard Error
-          </p>
+          <div className="mb-8">
+            <p className="text-sm font-medium text-gray-500">
+              Candidate Dashboard
+            </p>
 
-          <h1 className="mt-2 text-2xl font-bold text-gray-900">
-            We couldn't load your dashboard
-          </h1>
+            <h1 className="mt-1 text-4xl font-bold tracking-tight text-gray-950">
+              Your Dashboard
+            </h1>
 
-          <p className="mt-3 text-gray-600">
-            {error}
-          </p>
+            <p className="mt-2 text-gray-600">
+              AI-powered resume analysis and live job matching.
+            </p>
+          </div>
+
+
+          <div className="flex min-h-[400px] items-center justify-center rounded-2xl border border-gray-200 bg-white shadow-sm">
+
+            <div className="text-center">
+
+              <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-gray-200 border-t-gray-900" />
+
+              <h2 className="mt-6 text-2xl font-bold text-gray-900">
+                Analyzing your resume
+              </h2>
+
+              <p className="mt-2 text-gray-500">
+                Extracting skills and finding the best live jobs.
+              </p>
+
+            </div>
+
+          </div>
 
         </div>
       </div>
@@ -93,13 +162,14 @@ function CandidateDashboard() {
 
   return (
     <div className="min-h-screen bg-gray-50 px-6 py-10">
+
       <div className="mx-auto max-w-6xl">
 
         {/* Page Header */}
         <div className="mb-8">
 
           <p className="text-sm font-medium text-gray-500">
-            Resume #{resumeId}
+            ResumeMatch AI
           </p>
 
           <h1 className="mt-1 text-4xl font-bold tracking-tight text-gray-950">
@@ -107,107 +177,42 @@ function CandidateDashboard() {
           </h1>
 
           <p className="mt-2 text-gray-600">
-            AI-powered resume analysis and live job matching.
+            Manage your resumes and discover matching job opportunities.
           </p>
 
         </div>
 
 
-        {/* Resume Analysis */}
+        {/* Resume History */}
         <section className="mb-10 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
 
-          <div className="flex flex-col justify-between gap-5 md:flex-row md:items-start">
+          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
 
             <div>
+
               <p className="text-sm font-semibold uppercase tracking-wide text-gray-500">
-                Resume Analysis
+                Resume History
               </p>
 
-              <h2 className="mt-2 text-2xl font-bold text-gray-950">
-                {resume?.filename || "Resume"}
-              </h2>
-
-              <p className="mt-2 text-sm text-gray-500">
-                {resume?.extracted_characters?.toLocaleString() || 0}{" "}
-                characters analyzed
-              </p>
-            </div>
-
-
-            <div className="rounded-xl bg-gray-950 px-5 py-4 text-white">
-
-              <p className="text-xs font-medium uppercase tracking-wide text-gray-400">
-                Skills Detected
-              </p>
-
-              <p className="mt-1 text-3xl font-bold">
-                {resume?.skills?.length || 0}
-              </p>
-
-            </div>
-
-          </div>
-
-
-          {/* Skills */}
-          <div className="mt-7 border-t border-gray-100 pt-6">
-
-            <p className="text-sm font-semibold text-gray-900">
-              Detected Skills
-            </p>
-
-            <div className="mt-3 flex flex-wrap gap-2">
-
-              {resume?.skills?.length > 0 ? (
-                resume.skills.map((skill) => (
-                  <span
-                    key={skill}
-                    className="rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm font-medium text-gray-700"
-                  >
-                    {skill}
-                  </span>
-                ))
-              ) : (
-                <span className="text-sm text-gray-500">
-                  No technical skills detected.
-                </span>
-              )}
-
-            </div>
-
-          </div>
-
-        </section>
-
-
-        {/* Job Matching Header */}
-        <div className="mb-6">
-
-          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
-
-            <div>
-              <p className="text-sm font-medium text-gray-500">
-                AI Job Matching
-              </p>
-
-              <h2 className="mt-1 text-3xl font-bold tracking-tight text-gray-950">
-                Your Job Matches
+              <h2 className="mt-1 text-2xl font-bold text-gray-950">
+                Your Uploaded Resumes
               </h2>
 
               <p className="mt-2 text-gray-600">
-                Live jobs ranked using semantic similarity and skill compatibility.
+                Select a resume to view its AI analysis and job matches.
               </p>
+
             </div>
 
 
-            <div className="rounded-xl border border-gray-200 bg-white px-5 py-3 shadow-sm">
+            <div className="rounded-xl bg-gray-950 px-5 py-3 text-white">
 
-              <p className="text-xs font-medium uppercase tracking-wide text-gray-500">
-                Live Matches
+              <p className="text-xs font-medium uppercase tracking-wide text-gray-400">
+                Total Resumes
               </p>
 
-              <p className="mt-1 text-2xl font-bold text-gray-950">
-                {jobs.length}
+              <p className="mt-1 text-2xl font-bold">
+                {resumes.length}
               </p>
 
             </div>
@@ -215,218 +220,523 @@ function CandidateDashboard() {
           </div>
 
 
-          {searchQuery && (
-            <div className="mt-5 flex flex-wrap items-center gap-2">
-
-              <span className="text-sm text-gray-500">
-                Search role:
-              </span>
-
-              <span className="rounded-full bg-gray-900 px-4 py-2 text-sm font-semibold text-white">
-                {searchQuery}
-              </span>
-
+          {/* History Error */}
+          {historyError && (
+            <div className="mt-6 rounded-xl border border-red-100 bg-red-50 p-4 text-sm text-red-700">
+              {historyError}
             </div>
           )}
 
-        </div>
+
+          {/* History Loading */}
+          {historyLoading ? (
+
+            <div className="mt-6 rounded-xl border border-gray-100 bg-gray-50 p-8 text-center">
+
+              <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-gray-200 border-t-gray-900" />
+
+              <p className="mt-4 text-sm text-gray-500">
+                Loading your resumes...
+              </p>
+
+            </div>
+
+          ) : resumes.length === 0 ? (
+
+            <div className="mt-6 rounded-xl border border-dashed border-gray-300 bg-gray-50 p-10 text-center">
+
+              <h3 className="text-lg font-semibold text-gray-900">
+                No resumes uploaded yet
+              </h3>
+
+              <p className="mt-2 text-sm text-gray-500">
+                Upload your first resume to start finding matching jobs.
+              </p>
+
+              <button
+                type="button"
+                onClick={() => navigate("/upload-resume")}
+                className="mt-5 rounded-xl bg-gray-950 px-5 py-3 text-sm font-semibold text-white transition hover:bg-gray-800"
+              >
+                Upload Resume
+              </button>
+
+            </div>
+
+          ) : (
+
+            <div className="mt-6 grid gap-4 md:grid-cols-2">
+
+              {resumes.map((item) => {
+
+                const isSelected =
+                  String(item.resume_id) === String(resumeId)
 
 
-        {/* Jobs */}
-        {jobs.length === 0 ? (
+                return (
+                  <button
+                    key={item.resume_id}
+                    type="button"
+                    onClick={() =>
+                      handleResumeSelect(item.resume_id)
+                    }
+                    className={`text-left rounded-xl border p-5 transition ${
+                      isSelected
+                        ? "border-gray-950 bg-gray-50 shadow-sm"
+                        : "border-gray-200 bg-white hover:border-gray-400 hover:shadow-sm"
+                    }`}
+                  >
 
-          <div className="rounded-2xl border border-gray-200 bg-white p-12 text-center shadow-sm">
+                    <div className="flex items-start justify-between gap-4">
 
-            <h2 className="text-xl font-semibold text-gray-900">
-              No matching jobs found
-            </h2>
+                      <div className="min-w-0">
 
-            <p className="mt-2 text-gray-500">
-              Try uploading a resume with more relevant technical skills.
-            </p>
+                        <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                          Resume #{item.resume_id}
+                        </p>
 
-          </div>
+                        <h3 className="mt-2 truncate text-lg font-bold text-gray-950">
+                          {item.filename}
+                        </h3>
 
-        ) : (
-
-          <div className="grid gap-6 md:grid-cols-2">
-
-            {jobs.map((job) => {
-
-              const matchPercentage = Math.round(
-                job.hybrid_score * 100
-              )
-
-              const semanticPercentage = Math.round(
-                job.semantic_score * 100
-              )
-
-              const skillPercentage = Math.round(
-                job.skill_match * 100
-              )
+                      </div>
 
 
-              return (
-                <article
-                  key={job.external_id}
-                  className="group rounded-2xl border border-gray-200 bg-white p-6 shadow-sm transition duration-200 hover:-translate-y-1 hover:shadow-lg"
-                >
-
-                  {/* Job Header */}
-                  <div className="flex items-start justify-between gap-5">
-
-                    <div className="min-w-0">
-
-                      <h3 className="text-xl font-bold leading-tight text-gray-950">
-                        {job.title}
-                      </h3>
-
-                      <p className="mt-2 font-medium text-gray-700">
-                        {job.company || "Company not specified"}
-                      </p>
-
-                      <p className="mt-1 text-sm text-gray-500">
-                        {job.location || "Location not specified"}
-                      </p>
-
-                    </div>
-
-
-                    {/* Match */}
-                    <div className="shrink-0 rounded-2xl bg-gray-950 px-4 py-3 text-center text-white">
-
-                      <p className="text-2xl font-bold leading-none">
-                        {matchPercentage}%
-                      </p>
-
-                      <p className="mt-1 text-xs text-gray-400">
-                        Match
-                      </p>
-
-                    </div>
-
-                  </div>
-
-
-                  <div className="my-6 border-t border-gray-100" />
-
-
-                  {/* Semantic Match */}
-                  <div>
-
-                    <div className="mb-2 flex items-center justify-between">
-
-                      <span className="text-sm font-medium text-gray-600">
-                        Semantic Match
-                      </span>
-
-                      <span className="text-sm font-bold text-gray-900">
-                        {semanticPercentage}%
-                      </span>
-
-                    </div>
-
-                    <div className="h-2 overflow-hidden rounded-full bg-gray-100">
-
-                      <div
-                        className="h-full rounded-full bg-gray-900 transition-all"
-                        style={{
-                          width: `${Math.min(
-                            semanticPercentage,
-                            100
-                          )}%`,
-                        }}
-                      />
-
-                    </div>
-
-                  </div>
-
-
-                  {/* Skill Match */}
-                  <div className="mt-5">
-
-                    <div className="mb-2 flex items-center justify-between">
-
-                      <span className="text-sm font-medium text-gray-600">
-                        Skill Match
-                      </span>
-
-                      <span className="text-sm font-bold text-gray-900">
-                        {skillPercentage}%
-                      </span>
-
-                    </div>
-
-                    <div className="h-2 overflow-hidden rounded-full bg-gray-100">
-
-                      <div
-                        className="h-full rounded-full bg-gray-500 transition-all"
-                        style={{
-                          width: `${Math.min(
-                            skillPercentage,
-                            100
-                          )}%`,
-                        }}
-                      />
-
-                    </div>
-
-                  </div>
-
-
-                  {/* Matched Skills */}
-                  <div className="mt-6">
-
-                    <p className="text-sm font-semibold text-gray-900">
-                      Matched Skills
-                    </p>
-
-                    <div className="mt-3 flex flex-wrap gap-2">
-
-                      {job.matched_skills?.length > 0 ? (
-
-                        job.matched_skills.map((skill) => (
-                          <span
-                            key={skill}
-                            className="rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-700"
-                          >
-                            {skill}
-                          </span>
-                        ))
-
-                      ) : (
-
-                        <span className="text-sm text-gray-400">
-                          No direct skills detected
+                      {isSelected && (
+                        <span className="shrink-0 rounded-full bg-gray-950 px-3 py-1 text-xs font-semibold text-white">
+                          Selected
                         </span>
-
                       )}
 
                     </div>
 
-                  </div>
+
+                    <div className="mt-5 flex flex-wrap gap-4 text-sm text-gray-500">
+
+                      <span>
+                        {item.skills?.length || 0} skills
+                      </span>
+
+                      <span>
+                        {item.extracted_characters?.toLocaleString() || 0} characters
+                      </span>
+
+                      <span>
+                        {formatUploadDate(item.uploaded_at)}
+                      </span>
+
+                    </div>
 
 
-                  {/* View Job */}
-                  <a
-                    href={job.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-6 block rounded-xl bg-gray-950 px-5 py-3 text-center text-sm font-semibold text-white transition hover:bg-gray-800"
-                  >
-                    View Job
-                  </a>
+                    {item.skills?.length > 0 && (
+                      <div className="mt-4 flex flex-wrap gap-2">
 
-                </article>
-              )
-            })}
+                        {item.skills
+                          .slice(0, 5)
+                          .map((skill) => (
+                            <span
+                              key={skill}
+                              className="rounded-full border border-gray-200 bg-white px-3 py-1 text-xs font-medium text-gray-700"
+                            >
+                              {skill}
+                            </span>
+                          ))}
+
+                        {item.skills.length > 5 && (
+                          <span className="rounded-full border border-gray-200 bg-white px-3 py-1 text-xs font-medium text-gray-500">
+                            +{item.skills.length - 5} more
+                          </span>
+                        )}
+
+                      </div>
+                    )}
+
+                  </button>
+                )
+              })}
+
+            </div>
+
+          )}
+
+        </section>
+
+
+        {/* No Resume Selected */}
+        {!resumeId && resumes.length > 0 && (
+          <section className="rounded-2xl border border-gray-200 bg-white p-12 text-center shadow-sm">
+
+            <div className="mx-auto max-w-xl">
+
+              <p className="text-sm font-semibold uppercase tracking-wide text-gray-500">
+                Select a Resume
+              </p>
+
+              <h2 className="mt-2 text-2xl font-bold text-gray-950">
+                Choose a resume to see your matches
+              </h2>
+
+              <p className="mt-3 text-gray-600">
+                Select one of your uploaded resumes above to view
+                detected skills and AI-powered job recommendations.
+              </p>
+
+            </div>
+
+          </section>
+        )}
+
+
+        {/* Dashboard Error */}
+        {error && resumeId && (
+          <div className="rounded-2xl border border-red-100 bg-white p-8 shadow-sm">
+
+            <p className="text-sm font-semibold uppercase tracking-wide text-red-600">
+              Dashboard Error
+            </p>
+
+            <h2 className="mt-2 text-2xl font-bold text-gray-900">
+              We couldn't load your dashboard
+            </h2>
+
+            <p className="mt-3 text-gray-600">
+              {error}
+            </p>
 
           </div>
+        )}
 
+
+        {/* Selected Resume Dashboard */}
+        {resume && resumeId && !error && (
+          <>
+
+            {/* Resume Analysis */}
+            <section className="mb-10 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+
+              <div className="flex flex-col justify-between gap-5 md:flex-row md:items-start">
+
+                <div>
+
+                  <p className="text-sm font-semibold uppercase tracking-wide text-gray-500">
+                    Resume Analysis
+                  </p>
+
+                  <h2 className="mt-2 text-2xl font-bold text-gray-950">
+                    {resume.filename || "Resume"}
+                  </h2>
+
+                  <p className="mt-2 text-sm text-gray-500">
+                    {resume.extracted_characters?.toLocaleString() || 0}{" "}
+                    characters analyzed
+                  </p>
+
+                </div>
+
+
+                <div className="rounded-xl bg-gray-950 px-5 py-4 text-white">
+
+                  <p className="text-xs font-medium uppercase tracking-wide text-gray-400">
+                    Skills Detected
+                  </p>
+
+                  <p className="mt-1 text-3xl font-bold">
+                    {resume.skills?.length || 0}
+                  </p>
+
+                </div>
+
+              </div>
+
+
+              {/* Skills */}
+              <div className="mt-7 border-t border-gray-100 pt-6">
+
+                <p className="text-sm font-semibold text-gray-900">
+                  Detected Skills
+                </p>
+
+                <div className="mt-3 flex flex-wrap gap-2">
+
+                  {resume.skills?.length > 0 ? (
+
+                    resume.skills.map((skill) => (
+                      <span
+                        key={skill}
+                        className="rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm font-medium text-gray-700"
+                      >
+                        {skill}
+                      </span>
+                    ))
+
+                  ) : (
+
+                    <span className="text-sm text-gray-500">
+                      No technical skills detected.
+                    </span>
+
+                  )}
+
+                </div>
+
+              </div>
+
+            </section>
+
+
+            {/* Job Matching Header */}
+            <div className="mb-6">
+
+              <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+
+                <div>
+
+                  <p className="text-sm font-medium text-gray-500">
+                    AI Job Matching
+                  </p>
+
+                  <h2 className="mt-1 text-3xl font-bold tracking-tight text-gray-950">
+                    Your Job Matches
+                  </h2>
+
+                  <p className="mt-2 text-gray-600">
+                    Live jobs ranked using semantic similarity and skill compatibility.
+                  </p>
+
+                </div>
+
+
+                <div className="rounded-xl border border-gray-200 bg-white px-5 py-3 shadow-sm">
+
+                  <p className="text-xs font-medium uppercase tracking-wide text-gray-500">
+                    Live Matches
+                  </p>
+
+                  <p className="mt-1 text-2xl font-bold text-gray-950">
+                    {jobs.length}
+                  </p>
+
+                </div>
+
+              </div>
+
+
+              {searchQuery && (
+                <div className="mt-5 flex flex-wrap items-center gap-2">
+
+                  <span className="text-sm text-gray-500">
+                    Search role:
+                  </span>
+
+                  <span className="rounded-full bg-gray-900 px-4 py-2 text-sm font-semibold text-white">
+                    {searchQuery}
+                  </span>
+
+                </div>
+              )}
+
+            </div>
+
+
+            {/* Jobs */}
+            {jobs.length === 0 ? (
+
+              <div className="rounded-2xl border border-gray-200 bg-white p-12 text-center shadow-sm">
+
+                <h2 className="text-xl font-semibold text-gray-900">
+                  No matching jobs found
+                </h2>
+
+                <p className="mt-2 text-gray-500">
+                  Try uploading a resume with more relevant technical skills.
+                </p>
+
+              </div>
+
+            ) : (
+
+              <div className="grid gap-6 md:grid-cols-2">
+
+                {jobs.map((job) => {
+
+                  const matchPercentage = Math.round(
+                    job.hybrid_score * 100
+                  )
+
+                  const semanticPercentage = Math.round(
+                    job.semantic_score * 100
+                  )
+
+                  const skillPercentage = Math.round(
+                    job.skill_match * 100
+                  )
+
+
+                  return (
+                    <article
+                      key={job.external_id}
+                      className="group rounded-2xl border border-gray-200 bg-white p-6 shadow-sm transition duration-200 hover:-translate-y-1 hover:shadow-lg"
+                    >
+
+                      {/* Job Header */}
+                      <div className="flex items-start justify-between gap-5">
+
+                        <div className="min-w-0">
+
+                          <h3 className="text-xl font-bold leading-tight text-gray-950">
+                            {job.title}
+                          </h3>
+
+                          <p className="mt-2 font-medium text-gray-700">
+                            {job.company || "Company not specified"}
+                          </p>
+
+                          <p className="mt-1 text-sm text-gray-500">
+                            {job.location || "Location not specified"}
+                          </p>
+
+                        </div>
+
+
+                        {/* Match */}
+                        <div className="shrink-0 rounded-2xl bg-gray-950 px-4 py-3 text-center text-white">
+
+                          <p className="text-2xl font-bold leading-none">
+                            {matchPercentage}%
+                          </p>
+
+                          <p className="mt-1 text-xs text-gray-400">
+                            Match
+                          </p>
+
+                        </div>
+
+                      </div>
+
+
+                      <div className="my-6 border-t border-gray-100" />
+
+
+                      {/* Semantic Match */}
+                      <div>
+
+                        <div className="mb-2 flex items-center justify-between">
+
+                          <span className="text-sm font-medium text-gray-600">
+                            Semantic Match
+                          </span>
+
+                          <span className="text-sm font-bold text-gray-900">
+                            {semanticPercentage}%
+                          </span>
+
+                        </div>
+
+                        <div className="h-2 overflow-hidden rounded-full bg-gray-100">
+
+                          <div
+                            className="h-full rounded-full bg-gray-900 transition-all"
+                            style={{
+                              width: `${Math.min(
+                                semanticPercentage,
+                                100
+                              )}%`,
+                            }}
+                          />
+
+                        </div>
+
+                      </div>
+
+
+                      {/* Skill Match */}
+                      <div className="mt-5">
+
+                        <div className="mb-2 flex items-center justify-between">
+
+                          <span className="text-sm font-medium text-gray-600">
+                            Skill Match
+                          </span>
+
+                          <span className="text-sm font-bold text-gray-900">
+                            {skillPercentage}%
+                          </span>
+
+                        </div>
+
+                        <div className="h-2 overflow-hidden rounded-full bg-gray-100">
+
+                          <div
+                            className="h-full rounded-full bg-gray-500 transition-all"
+                            style={{
+                              width: `${Math.min(
+                                skillPercentage,
+                                100
+                              )}%`,
+                            }}
+                          />
+
+                        </div>
+
+                      </div>
+
+
+                      {/* Matched Skills */}
+                      <div className="mt-6">
+
+                        <p className="text-sm font-semibold text-gray-900">
+                          Matched Skills
+                        </p>
+
+                        <div className="mt-3 flex flex-wrap gap-2">
+
+                          {job.matched_skills?.length > 0 ? (
+
+                            job.matched_skills.map((skill) => (
+                              <span
+                                key={skill}
+                                className="rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-700"
+                              >
+                                {skill}
+                              </span>
+                            ))
+
+                          ) : (
+
+                            <span className="text-sm text-gray-400">
+                              No direct skills detected
+                            </span>
+
+                          )}
+
+                        </div>
+
+                      </div>
+
+
+                      {/* View Job */}
+                      <a
+                        href={job.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-6 block rounded-xl bg-gray-950 px-5 py-3 text-center text-sm font-semibold text-white transition hover:bg-gray-800"
+                      >
+                        View Job
+                      </a>
+
+                    </article>
+                  )
+                })}
+
+              </div>
+
+            )}
+
+          </>
         )}
 
       </div>
+
     </div>
   )
 }

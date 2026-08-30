@@ -1,13 +1,162 @@
-function Login() {
-  return (
-    <div className="min-h-screen bg-gray-50 p-10">
-      <h1 className="text-3xl font-bold text-gray-900">
-        Login
-      </h1>
+import { useState } from "react"
+import { useNavigate } from "react-router-dom"
+import { loginUser } from "../services/api"
 
-      <p className="mt-2 text-gray-600">
-        Login page for candidates.
-      </p>
+
+function Login() {
+  const navigate = useNavigate()
+
+  const [form, setForm] = useState({
+    email: "",
+    password: "",
+  })
+
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState("")
+
+  const handleChange = (event) => {
+    setForm({
+      ...form,
+      [event.target.name]: event.target.value,
+    })
+
+    setError("")
+  }
+
+  const handleSubmit = async (event) => {
+    event.preventDefault()
+
+    if (!form.email.trim()) {
+      setError("Please enter your email.")
+      return
+    }
+
+    if (!form.password) {
+      setError("Please enter your password.")
+      return
+    }
+
+    try {
+      setLoading(true)
+      setError("")
+
+      const data = await loginUser(
+        form.email,
+        form.password,
+      )
+
+      console.log("Login successful")
+
+      // Store JWT access token
+      localStorage.setItem(
+        "access_token",
+        data.access_token
+      )
+
+      // Store user information
+      localStorage.setItem(
+        "user",
+        JSON.stringify({
+          user_id: data.user_id,
+          name: data.name,
+          email: data.email,
+        })
+      )
+
+      navigate("/upload-resume")
+    } catch (err) {
+      console.error(err)
+      setError(err.message || "Login failed.")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-50 px-6 py-12">
+      <div className="mx-auto max-w-md">
+
+        <div className="rounded-2xl bg-white p-8 shadow-sm">
+
+          <p className="text-sm font-semibold uppercase tracking-wider text-gray-500">
+            ResumeMatch AI
+          </p>
+
+          <h1 className="mt-2 text-3xl font-bold text-gray-900">
+            Welcome back
+          </h1>
+
+          <p className="mt-2 text-gray-600">
+            Login to continue to your AI-powered job matching.
+          </p>
+
+          <form
+            onSubmit={handleSubmit}
+            className="mt-8 space-y-5"
+          >
+
+            <div>
+              <label className="text-sm font-medium text-gray-700">
+                Email
+              </label>
+
+              <input
+                type="email"
+                name="email"
+                value={form.email}
+                onChange={handleChange}
+                placeholder="you@example.com"
+                autoComplete="email"
+                className="mt-2 w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-black"
+              />
+            </div>
+
+            <div>
+              <label className="text-sm font-medium text-gray-700">
+                Password
+              </label>
+
+              <input
+                type="password"
+                name="password"
+                value={form.password}
+                onChange={handleChange}
+                placeholder="Your password"
+                autoComplete="current-password"
+                className="mt-2 w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-black"
+              />
+            </div>
+
+            {error && (
+              <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                {error}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full rounded-xl bg-black px-6 py-3 font-semibold text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {loading ? "Logging in..." : "Login"}
+            </button>
+
+          </form>
+
+          <p className="mt-6 text-center text-sm text-gray-600">
+            Don't have an account?{" "}
+            <button
+              type="button"
+              onClick={() => navigate("/register")}
+              className="font-semibold text-black hover:underline"
+            >
+              Create account
+            </button>
+          </p>
+
+        </div>
+
+      </div>
     </div>
   )
 }

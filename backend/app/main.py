@@ -5,6 +5,7 @@ from .database.connection import Base, engine
 from .models import User, Resume, Job
 from .api.resume import router as resume_router
 from .api.matching import router as matching_router
+from .api.auth import router as auth_router
 
 
 Base.metadata.create_all(bind=engine)
@@ -37,3 +38,4 @@ def root():
 
 app.include_router(resume_router)
 app.include_router(matching_router)
+app.include_router(auth_router)
