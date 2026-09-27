@@ -93,30 +93,27 @@ async def upload_resume(
         # Extract text using PyMuPDF
         try:
             document = pymupdf.open(file_path)
+
+            try:
+                extracted_text = []
+
+                for page in document:
+                    text = page.get_text()
+
+                    if text:
+                        extracted_text.append(text)
+            finally:
+                document.close()
         except Exception:
             logger.exception(
-                "Failed to open uploaded PDF %s",
+                "Failed to read uploaded PDF %s",
                 file_path.name,
             )
 
             raise HTTPException(
                 status_code=400,
-                detail=(
-                    "Could not read the uploaded resume PDF. "
-                    "The file may be corrupt."
-                ),
+                detail="The uploaded PDF is invalid or corrupt.",
             )
-
-        try:
-            extracted_text = []
-
-            for page in document:
-                text = page.get_text()
-
-                if text:
-                    extracted_text.append(text)
-        finally:
-            document.close()
 
         resume_text = "\n".join(extracted_text).strip()
 
