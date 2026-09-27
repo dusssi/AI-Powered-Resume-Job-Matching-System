@@ -1,3 +1,5 @@
+import logging
+import uuid
 from pathlib import Path
 
 import pymupdf
@@ -12,14 +14,24 @@ from ..models.user import User
 from ..services.auth import get_current_user_id
 
 
+logger = logging.getLogger(__name__)
+
+
 router = APIRouter(
     prefix="/resumes",
     tags=["Resumes"],
 )
 
 
-UPLOAD_DIR = Path("backend/uploads/resumes")
+# Resume files are stored under backend/uploads/resumes regardless
+# of the current working directory.
+UPLOAD_DIR = Path(__file__).resolve().parents[2] / "uploads" / "resumes"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+
+# Maximum accepted resume size: 5 MB.
+MAX_UPLOAD_SIZE_BYTES = 5 * 1024 * 1024
+
+PDF_MAGIC = b"%PDF-"
 
 
 @router.post("/upload")
@@ -39,55 +51,118 @@ async def upload_resume(
             detail="Authenticated user not found.",
         )
 
-    # Validate file type
+    # Validate declared file type
     if file.content_type != "application/pdf":
         raise HTTPException(
             status_code=400,
             detail="Only PDF resume files are supported.",
         )
 
-    # Save uploaded PDF
-    file_path = UPLOAD_DIR / file.filename
+    # Read the upload with a hard size cap before writing
+    # anything to disk.
+    data = await file.read(MAX_UPLOAD_SIZE_BYTES + 1)
 
-    with file_path.open("wb") as buffer:
-        buffer.write(await file.read())
-
-    # Extract text using PyMuPDF
-    document = pymupdf.open(file_path)
-
-    extracted_text = []
-
-    for page in document:
-        text = page.get_text()
-
-        if text:
-            extracted_text.append(text)
-
-    document.close()
-
-    resume_text = "\n".join(extracted_text).strip()
-
-    if not resume_text:
+    if len(data) > MAX_UPLOAD_SIZE_BYTES:
         raise HTTPException(
             status_code=400,
-            detail="Could not extract text from the uploaded resume.",
+            detail=(
+                "Resume file is too large. "
+                "The maximum allowed size is 5 MB."
+            ),
         )
 
-    # Extract technical skills
-    skills = extract_skills(resume_text)
+    # Validate the actual file signature. The declared MIME type
+    # can be spoofed, so the raw bytes must start with %PDF-.
+    if not data.startswith(PDF_MAGIC):
+        raise HTTPException(
+            status_code=400,
+            detail="Only PDF resume files are supported.",
+        )
 
-    # Store resume for authenticated user
-    resume = Resume(
-        user_id=user_id,
-        filename=file.filename,
-        file_path=str(file_path),
-        extracted_text=resume_text,
-        skills=skills,
+    # Never trust the client-supplied filename as a filesystem path.
+    # The original name is kept only for display, while the stored
+    # file receives a random name that cannot collide or traverse.
+    original_filename = (
+        Path(file.filename or "resume.pdf").name or "resume.pdf"
     )
+    file_path = UPLOAD_DIR / f"{uuid.uuid4().hex}.pdf"
 
-    db.add(resume)
-    db.commit()
-    db.refresh(resume)
+    file_path.write_bytes(data)
+
+    try:
+        # Extract text using PyMuPDF
+        try:
+            document = pymupdf.open(file_path)
+        except Exception:
+            logger.exception(
+                "Failed to open uploaded PDF %s",
+                file_path.name,
+            )
+
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Could not read the uploaded resume PDF. "
+                    "The file may be corrupt."
+                ),
+            )
+
+        try:
+            extracted_text = []
+
+            for page in document:
+                text = page.get_text()
+
+                if text:
+                    extracted_text.append(text)
+        finally:
+            document.close()
+
+        resume_text = "\n".join(extracted_text).strip()
+
+        if not resume_text:
+            raise HTTPException(
+                status_code=400,
+                detail="Could not extract text from the uploaded resume.",
+            )
+
+        # Extract technical skills
+        skills = extract_skills(resume_text)
+
+        # Store resume for authenticated user
+        resume = Resume(
+            user_id=user_id,
+            filename=original_filename,
+            file_path=str(file_path),
+            extracted_text=resume_text,
+            skills=skills,
+        )
+
+        db.add(resume)
+        db.commit()
+        db.refresh(resume)
+
+    except HTTPException:
+        # Expected client-facing failure: remove the saved file.
+        # No database record is created for failed uploads.
+        file_path.unlink(missing_ok=True)
+        raise
+
+    except Exception:
+        # Unexpected failure: remove the saved file, roll back the
+        # session, log details server-side, and return a safe error.
+        file_path.unlink(missing_ok=True)
+        db.rollback()
+
+        logger.exception(
+            "Resume upload failed for user %s",
+            user_id,
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected server error occurred. Please try again later.",
+        )
 
     return {
         "message": "Resume uploaded and processed successfully",

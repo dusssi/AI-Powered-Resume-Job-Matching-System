@@ -1,5 +1,8 @@
-node_modules/ 
-__pycache__/ 
-.venv/ 
-.env 
-*.pyc 
+node_modules/
+__pycache__/
+.venv/
+.env
+*.pyc
+backend/uploads/
+
+.freebuff/

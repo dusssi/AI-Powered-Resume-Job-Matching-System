@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -7,6 +9,9 @@ from ..models.resume import Resume
 from ..jobs.live_job_search import search_live_jobs
 from ..jobs.query_builder import build_job_query
 from ..services.auth import get_current_user_id
+
+
+logger = logging.getLogger(__name__)
 
 
 router = APIRouter(
@@ -85,8 +90,14 @@ def match_resume_to_jobs(
             detail=str(exc),
         )
 
-    except Exception as exc:
+    except Exception:
+        logger.exception(
+            "Job matching failed for resume %s (user %s)",
+            resume_id,
+            user_id,
+        )
+
         raise HTTPException(
             status_code=500,
-            detail=f"Job matching failed: {str(exc)}",
+            detail="Job matching failed. Please try again later.",
         )
