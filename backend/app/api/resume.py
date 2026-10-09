@@ -90,9 +90,10 @@ async def upload_resume(
     file_path.write_bytes(data)
 
     try:
-        # Extract text using PyMuPDF
+        # Extract text using PyMuPDF from in-memory bytes to avoid
+        # retaining a native file handle on Windows for corrupt PDFs.
         try:
-            document = pymupdf.open(file_path)
+            document = pymupdf.open(stream=data, filetype="pdf")
 
             try:
                 extracted_text = []
@@ -142,13 +143,28 @@ async def upload_resume(
     except HTTPException:
         # Expected client-facing failure: remove the saved file.
         # No database record is created for failed uploads.
-        file_path.unlink(missing_ok=True)
+        # Guard cleanup so PermissionError on Windows (handle still open)
+        # cannot mask the intended 400 response.
+        try:
+            file_path.unlink(missing_ok=True)
+        except PermissionError:
+            logger.exception(
+                "Failed to delete rejected resume file %s after expected error",
+                file_path.name,
+            )
         raise
 
     except Exception:
         # Unexpected failure: remove the saved file, roll back the
         # session, log details server-side, and return a safe error.
-        file_path.unlink(missing_ok=True)
+        # Guard cleanup so it cannot replace the intended 500 handling.
+        try:
+            file_path.unlink(missing_ok=True)
+        except PermissionError:
+            logger.exception(
+                "Failed to delete resume file %s after unexpected error",
+                file_path.name,
+            )
         db.rollback()
 
         logger.exception(
