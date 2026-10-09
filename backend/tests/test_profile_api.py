@@ -5,6 +5,11 @@ Importing ``backend.app.main`` would pull in the resume/matching routers
 and therefore spaCy / SentenceTransformer / FAISS, which the scoped suite
 must never require. JWT auth is exercised by minting tokens directly for
 users seeded into the temporary SQLite database.
+
+PR 2A scope only: options, the parent profile (GET/PUT /profile/me),
+preferences (GET/PUT), and POST/PATCH/DELETE for education, experience,
+projects and certifications. Collections are read via GET /profile/me.
+Skill routes are PR 2B and are asserted absent here.
 """
 
 import uuid
@@ -15,7 +20,6 @@ from fastapi.testclient import TestClient
 
 from backend.app.api.profile import router as profile_router
 from backend.app.database.connection import SessionLocal
-from backend.app.models.resume import Resume
 from backend.app.models.user import User
 from backend.app.services.security import create_access_token
 
@@ -45,7 +49,6 @@ def _seed_user(name: str = "Test User") -> User:
         session.add(user)
         session.commit()
         session.refresh(user)
-        # Detach so attribute access works after close().
         session.expunge(user)
         return user
     finally:
@@ -58,24 +61,49 @@ def _auth(user: User) -> dict:
 
 
 # ---------------------------------------------------------------------
-# Auth + parent profile
+# Options + parent profile
 # ---------------------------------------------------------------------
 
 def test_profile_requires_authentication(client):
-    assert client.get("/profile").status_code == 401
+    assert client.get("/profile/me").status_code == 401
+
+
+def test_options_returns_vocabularies_and_limits(client):
+    user = _seed_user()
+    r = client.get("/profile/options", headers=_auth(user))
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["domains"] == [
+        "technology", "finance", "sales", "marketing", "hr", "operations",
+        "education", "healthcare", "design", "customer_support", "other",
+    ]
+    assert body["work_modes"] == ["onsite", "hybrid", "remote"]
+    assert "entry" in body["experience_levels"]
+    assert "full_time" in body["employment_types"]
+    assert body["skill_categories"] == ["technical", "soft", "domain"]
+    assert body["skill_proficiencies"] == [
+        "beginner", "intermediate", "advanced", "expert",
+    ]
+    limits = body["limits"]
+    assert limits["max_education"] == 20
+    assert limits["max_experience"] == 30
+    assert limits["max_projects"] == 30
+    assert limits["max_certifications"] == 30
+    assert limits["max_preferred_roles"] == 10
+    assert limits["url_max"] == 500
 
 
 def test_get_profile_404_when_absent(client):
     user = _seed_user()
-    r = client.get("/profile", headers=_auth(user))
+    r = client.get("/profile/me", headers=_auth(user))
     assert r.status_code == 404
     assert r.json()["detail"] == "Profile not found."
 
 
-def test_put_basics_creates_and_returns_profile(client):
+def test_put_me_creates_and_returns_profile(client):
     user = _seed_user()
     r = client.put(
-        "/profile/basics",
+        "/profile/me",
         headers=_auth(user),
         json={
             "headline": "Backend Engineer",
@@ -96,43 +124,40 @@ def test_put_basics_creates_and_returns_profile(client):
     assert "completeness" in body
 
 
-def test_empty_basics_is_zero_completeness_with_all_sections_missing(client):
+# ---------------------------------------------------------------------
+# Completeness (embedded in ProfileOut; dedicated route removed)
+# ---------------------------------------------------------------------
+
+def test_empty_me_is_zero_completeness_with_all_sections_missing(client):
     user = _seed_user()
-    client.put("/profile/basics", headers=_auth(user), json={})
-    r = client.get("/profile", headers=_auth(user))
+    client.put("/profile/me", headers=_auth(user), json={})
+    r = client.get("/profile/me", headers=_auth(user))
     assert r.status_code == 200
     comp = r.json()["completeness"]
     assert comp["percent"] == 0
     assert set(comp["missing_sections"]) == {
-        "basics",
-        "preferences",
-        "experience",
-        "education",
-        "skills",
-        "projects",
-        "certifications",
+        "basics", "preferences", "experience", "education",
+        "skills", "projects", "certifications",
     }
 
 
-def test_completeness_endpoint_matches_profile(client):
+def test_completeness_route_removed_but_embedded(client):
     user = _seed_user()
-    client.put(
-        "/profile/basics",
-        headers=_auth(user),
-        json={"headline": "X", "experience_level": "entry"},
-    )
-    r = client.get("/profile/completeness", headers=_auth(user))
-    assert r.status_code == 200
-    assert r.json()["percent"] < 83
-    assert "skills" in r.json()["missing_sections"]
+    client.put("/profile/me", headers=_auth(user), json={"headline": "X"})
+    # The dedicated /profile/completeness endpoint is not part of PR 2A.
+    assert client.get("/profile/completeness", headers=_auth(user)).status_code == 404
+    # Completeness is still available, embedded in the profile body.
+    assert "completeness" in client.get("/profile/me", headers=_auth(user)).json()
 
 
-def test_full_profile_scores_the_83_ceiling(client):
+def test_full_profile_scores_68_in_2a(client):
+    """Achievable maximum before PR 2B adds skills (declared ceiling is 83)."""
+
     user = _seed_user()
     h = _auth(user)
 
     assert client.put(
-        "/profile/basics",
+        "/profile/me",
         headers=h,
         json={
             "headline": "Full Stack Dev",
@@ -146,7 +171,7 @@ def test_full_profile_scores_the_83_ceiling(client):
     ).status_code == 200
 
     assert client.put(
-        "/profile/preferences",
+        "/profile/me/preferences",
         headers=h,
         json={
             "preferred_domains": ["technology"],
@@ -157,7 +182,7 @@ def test_full_profile_scores_the_83_ceiling(client):
     ).status_code == 200
 
     assert client.post(
-        "/profile/experience",
+        "/profile/me/experience",
         headers=h,
         json={
             "employment_type": "full_time",
@@ -169,36 +194,67 @@ def test_full_profile_scores_the_83_ceiling(client):
     ).status_code == 201
 
     assert client.post(
-        "/profile/education",
+        "/profile/me/education",
         headers=h,
-        json={"institution": "NIT", "degree": "B.Tech", "is_ongoing": False},
-    ).status_code == 201
-
-    for name in ["python", "sql", "docker", "fastapi", "postgres"]:
-        assert client.post(
-            "/profile/skills", headers=h, json={"name": name}
-        ).status_code == 201
-
-    assert client.post(
-        "/profile/projects", headers=h, json={"name": "ResumeMatch"}
+        json={"institution": "NIT", "degree": "B.Tech"},
     ).status_code == 201
 
     assert client.post(
-        "/profile/certifications",
-        headers=h,
-        json={"name": "AWS CCP"},
+        "/profile/me/projects", headers=h, json={"name": "ResumeMatch"}
     ).status_code == 201
 
-    r = client.get("/profile/completeness", headers=h)
-    assert r.status_code == 200
-    body = r.json()
-    # Temporary, documented ceiling: a fully complete profile is 83%, not 100%.
-    assert body["percent"] == 83
-    assert body["missing_sections"] == []
+    assert client.post(
+        "/profile/me/certifications", headers=h, json={"name": "AWS CCP"}
+    ).status_code == 201
+
+    comp = client.get("/profile/me", headers=h).json()["completeness"]
+    # 20 basics + 10 preferences + 15 experience + 12 education
+    # + 8 projects + 3 certifications = 68; skills (15) is PR 2B.
+    assert comp["percent"] == 68
+    assert comp["missing_sections"] == ["skills"]
 
 
 # ---------------------------------------------------------------------
-# Education CRUD + uniform 404
+# Preferences round-trip
+# ---------------------------------------------------------------------
+
+def test_preferences_round_trip(client):
+    user = _seed_user()
+    h = _auth(user)
+    payload = {
+        "preferred_domains": ["technology", "finance"],
+        "preferred_roles": ["Backend Engineer"],
+        "preferred_locations": [
+            {"city": "Rohtak", "country": "India"},
+            {"city": "Bengaluru", "country": "India"},
+        ],
+        "preferred_work_modes": ["remote", "hybrid"],
+        "open_to_relocation": True,
+        "career_goals": "Staff engineer.",
+    }
+    r = client.put("/profile/me/preferences", headers=h, json=payload)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["preferred_domains"] == ["technology", "finance"]
+    assert body["open_to_relocation"] is True
+    assert body["preferred_locations"][0]["city"] == "Rohtak"
+    assert body["preferred_work_modes"] == ["remote", "hybrid"]
+
+    # GET /profile/me/preferences returns the existing ProfileOut model.
+    got = client.get("/profile/me/preferences", headers=h)
+    assert got.status_code == 200
+    assert got.json()["preferred_roles"] == ["Backend Engineer"]
+
+
+def test_reads_require_a_profile(client):
+    user = _seed_user()
+    h = _auth(user)
+    assert client.get("/profile/me", headers=h).status_code == 404
+    assert client.get("/profile/me/preferences", headers=h).status_code == 404
+
+
+# ---------------------------------------------------------------------
+# Education CRUD (read via GET /profile/me)
 # ---------------------------------------------------------------------
 
 def test_education_crud(client):
@@ -206,42 +262,39 @@ def test_education_crud(client):
     h = _auth(user)
 
     created = client.post(
-        "/profile/education",
+        "/profile/me/education",
         headers=h,
         json={"institution": "NIT", "degree": "B.Tech", "grade": "9.0"},
     )
     assert created.status_code == 201
-    edu = created.json()
-    assert edu["institution"] == "NIT"
+    edu_id = created.json()["id"]
+    assert created.json()["institution"] == "NIT"
 
-    assert client.get("/profile/education", headers=h).json() == [edu]
+    # Read back through the parent profile.
+    edu = client.get("/profile/me", headers=h).json()["education"]
+    assert [e["id"] for e in edu] == [edu_id]
+    assert edu[0]["grade"] == "9.0"
 
     patched = client.patch(
-        f"/profile/education/{edu['id']}", headers=h, json={"grade": "9.2"}
+        f"/profile/me/education/{edu_id}", headers=h, json={"grade": "9.2"}
     )
     assert patched.status_code == 200
     assert patched.json()["grade"] == "9.2"
 
-    assert client.get(
-        f"/profile/education/{edu['id']}", headers=h
-    ).json()["grade"] == "9.2"
-
     assert client.delete(
-        f"/profile/education/{edu['id']}", headers=h
+        f"/profile/me/education/{edu_id}", headers=h
     ).status_code == 204
-    assert client.get("/profile/education", headers=h).json() == []
+    assert client.get("/profile/me", headers=h).json()["education"] == []
 
 
 def test_education_validation_422(client):
     user = _seed_user()
     h = _auth(user)
-    # institution is required.
     assert client.post(
-        "/profile/education", headers=h, json={"degree": "B.Tech"}
+        "/profile/me/education", headers=h, json={"degree": "B.Tech"}
     ).status_code == 422
-    # end_date before start_date is rejected.
     assert client.post(
-        "/profile/education",
+        "/profile/me/education",
         headers=h,
         json={
             "institution": "NIT",
@@ -259,197 +312,59 @@ def test_uniform_404_for_item_operations(client):
     owner_h = _auth(owner)
     other_h = _auth(other)
 
-    # Owner creates an education item (this also creates owner's profile).
-    edu = client.post(
-        "/profile/education",
-        headers=owner_h,
-        json={"institution": "NIT"},
-    ).json()
-    edu_id = edu["id"]
+    edu_id = client.post(
+        "/profile/me/education", headers=owner_h, json={"institution": "NIT"}
+    ).json()["id"]
 
     # (a) caller has no profile -> 404 "Not found."
     no_profile = client.patch(
-        f"/profile/education/{edu_id}", headers=other_h, json={"grade": "x"}
+        f"/profile/me/education/{edu_id}", headers=other_h, json={"grade": "x"}
     )
     assert no_profile.status_code == 404
     assert no_profile.json()["detail"] == "Not found."
 
     # (b) id does not exist -> 404 "Not found."
     missing = client.patch(
-        "/profile/education/999999", headers=owner_h, json={"grade": "x"}
+        "/profile/me/education/999999", headers=owner_h, json={"grade": "x"}
     )
     assert missing.status_code == 404
     assert missing.json()["detail"] == "Not found."
 
     # (c) foreign-owned item (other now has a profile, still not the owner)
     client.post(
-        "/profile/education", headers=other_h, json={"institution": "Other Uni"}
+        "/profile/me/education", headers=other_h, json={"institution": "Other Uni"}
     )
     foreign = client.patch(
-        f"/profile/education/{edu_id}", headers=other_h, json={"grade": "x"}
+        f"/profile/me/education/{edu_id}", headers=other_h, json={"grade": "x"}
     )
     assert foreign.status_code == 404
     assert foreign.json()["detail"] == "Not found."
 
     # (d) already-deleted item
-    client.delete(f"/profile/education/{edu_id}", headers=owner_h)
+    client.delete(f"/profile/me/education/{edu_id}", headers=owner_h)
     deleted = client.patch(
-        f"/profile/education/{edu_id}", headers=owner_h, json={"grade": "x"}
+        f"/profile/me/education/{edu_id}", headers=owner_h, json={"grade": "x"}
     )
     assert deleted.status_code == 404
     assert deleted.json()["detail"] == "Not found."
 
     # All four responses are byte-for-byte identical.
-    assert (
-        no_profile.json() == missing.json() == foreign.json() == deleted.json()
-    )
+    assert no_profile.json() == missing.json() == foreign.json() == deleted.json()
 
     # DELETE uses the same uniform 404.
     assert client.delete(
-        "/profile/education/999999", headers=owner_h
+        "/profile/me/education/999999", headers=owner_h
     ).status_code == 404
 
 
-def test_list_endpoints_require_a_profile(client):
-    user = _seed_user()
-    r = client.get("/profile/education", headers=_auth(user))
-    assert r.status_code == 404
-    assert r.json()["detail"] == "Profile not found."
-
-
 # ---------------------------------------------------------------------
-# Skills: uniqueness, provenance, suggestions
+# Skills are PR 2B: assert the routes are absent in PR 2A
 # ---------------------------------------------------------------------
 
-def test_skill_duplicate_is_409(client):
+def test_skill_routes_absent_in_2a(client):
     user = _seed_user()
     h = _auth(user)
-    assert client.post(
-        "/profile/skills", headers=h, json={"name": "Python"}
-    ).status_code == 201
-    # Same normalized name -> conflict.
-    dup = client.post("/profile/skills", headers=h, json={"name": " python "})
-    assert dup.status_code == 409
-
-
-def test_skill_patch_rename_and_conflict(client):
-    user = _seed_user()
-    h = _auth(user)
-    a = client.post("/profile/skills", headers=h, json={"name": "Python"}).json()
-    b = client.post("/profile/skills", headers=h, json={"name": "SQL"}).json()
-
-    renamed = client.patch(
-        f"/profile/skills/{a['id']}", headers=h, json={"name": "Go"}
-    )
-    assert renamed.status_code == 200
-    assert renamed.json()["name"] == "Go"
-
-    # Renaming onto an existing skill is a 409.
-    clash = client.patch(
-        f"/profile/skills/{a['id']}", headers=h, json={"name": "sql"}
-    )
-    assert clash.status_code == 409
-    assert b["id"] != a["id"]
-
-
-def test_confirm_skills_from_resume_is_owned_and_idempotent(client):
-    user = _seed_user()
-    h = _auth(user)
-
-    session = SessionLocal()
-    resume = Resume(
-        user_id=user.id,
-        filename="r.pdf",
-        file_path="/tmp/r.pdf",
-        extracted_text="text",
-        skills=["Python", "Docker"],
-    )
-    session.add(resume)
-    session.commit()
-    session.refresh(resume)
-    session.expunge(resume)
-    session.close()
-
-    created = client.post(
-        "/profile/skills/from-resume",
-        headers=h,
-        json={"resume_id": resume.id, "skills": ["Python", "Docker"]},
-    )
-    assert created.status_code == 201
-    names = sorted(s["name"] for s in created.json())
-    assert names == ["Docker", "Python"]
-    assert all(s["source"] == "resume_confirmed" for s in created.json())
-    assert all(s["source_resume_id"] == resume.id for s in created.json())
-
-    # Second call is idempotent: nothing new is created.
-    again = client.post(
-        "/profile/skills/from-resume",
-        headers=h,
-        json={"resume_id": resume.id, "skills": ["Python", "Docker"]},
-    )
-    assert again.status_code == 201
-    assert again.json() == []
-
-    # A resume the caller does not own -> 404.
-    other = _seed_user("Other")
-    assert client.post(
-        "/profile/skills/from-resume",
-        headers=_auth(other),
-        json={"resume_id": resume.id, "skills": ["Kubernetes"]},
-    ).status_code == 404
-
-
-def test_skill_suggestions_exclude_profile_and_dedupe(client):
-    user = _seed_user()
-    h = _auth(user)
-
-    session = SessionLocal()
-    resume = Resume(
-        user_id=user.id,
-        filename="r.pdf",
-        file_path="/tmp/r.pdf",
-        extracted_text="text",
-        skills=["Python", "SQL", "python"],
-    )
-    session.add(resume)
-    session.commit()
-    session.refresh(resume)
-    session.expunge(resume)
-    session.close()
-
-    # Profile already has "python"; suggestions must exclude it and dedupe.
-    client.post("/profile/skills", headers=h, json={"name": "python"})
-
-    r = client.get("/profile/skills/suggestions", headers=h)
-    assert r.status_code == 200
-    suggestions = r.json()
-    assert [s["name"] for s in suggestions] == ["SQL"]
-    assert suggestions[0]["resume_id"] == resume.id
-    assert suggestions[0]["source"] == "resume"
-
-
-# ---------------------------------------------------------------------
-# Preferences round-trip (nested JSON)
-# ---------------------------------------------------------------------
-
-def test_preferences_round_trip(client):
-    user = _seed_user()
-    h = _auth(user)
-    payload = {
-        "preferred_domains": ["technology", "finance"],
-        "preferred_roles": ["Backend Engineer"],
-        "preferred_locations": [
-            {"city": "Rohtak", "country": "India"},
-            {"city": "Bengaluru", "country": "India"},
-        ],
-        "preferred_work_modes": ["remote", "hybrid"],
-        "open_to_relocation": True,
-        "career_goals": "Staff engineer.",
-    }
-    r = client.put("/profile/preferences", headers=h, json=payload)
-    assert r.status_code == 200
-    body = r.json()
-    assert body["preferred_domains"] == ["technology", "finance"]
-    assert body["open_to_relocation"] is True
-    assert body["preferred_locations"][0]["city"] == "Rohtak"
-    assert body["preferred_work_modes"] == ["remote", "hybrid"]
+    client.put("/profile/me", headers=h, json={"headline": "X"})
+    assert client.post("/profile/me/skills", headers=h, json={"name": "Python"}).status_code == 404
+    assert client.get("/profile/me/skills", headers=h).status_code == 404
+    assert client.get("/profile/me/skill-suggestions", headers=h).status_code == 404

@@ -1,19 +1,25 @@
 """Candidate Profile API (Stage 2, PR 2A).
 
-CRUD over the Stage 1 profile data model plus a completeness score. The
-router is intentionally free of any ML import so it (and its tests) never
+CRUD over the Stage 1 profile data model plus an embedded completeness
+score. Skill routes are intentionally NOT part of PR 2A -- they land in
+PR 2B. The router is free of any ML import so it (and its tests) never
 pull in spaCy / SentenceTransformer / FAISS.
+
+Paths follow the approved ``/profile/me`` convention. The parent profile
+and its preference sub-resource are read via ``GET /profile/me`` and
+``GET /profile/me/preferences``; collections are written under
+``/profile/me/<collection>``.
 
 Ownership & 404 contract
 ------------------------
 Every endpoint is scoped to the authenticated user (``user_id`` from the
-JWT). Item-level reads/updates/deletes (``GET/PATCH/DELETE
-/profile/<entity>/<id>``) return an *identical* ``404 "Not found."`` for
-all of: the caller has no profile, the id does not exist, the item was
-already deleted, or the item belongs to another user. The lookup is done
-as ``id == <id> AND profile_id == <caller's profile>`` after confirming
-the caller owns a profile, so foreign and missing rows collapse into the
-same response and no existence/ownership information is leaked.
+JWT). Item-level ``PATCH``/``DELETE`` on ``/profile/me/<collection>/<id>``
+return an *identical* ``404 "Not found."`` for all of: the caller has no
+profile, the id does not exist, the item was already deleted, or the item
+belongs to another user. The lookup is ``id == <id> AND profile_id ==
+<caller's profile>`` after confirming the caller owns a profile, so
+foreign and missing rows collapse into the same response and no
+existence/ownership information is leaked.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -27,48 +33,51 @@ from ..models.profile import (
     ProfileEducation,
     ProfileExperience,
     ProfileProject,
-    ProfileSkill,
 )
-from ..models.resume import Resume
 from ..schemas.profile import (
     CertificationIn,
     CertificationOut,
     CertificationPatch,
     Completeness,
+    Domain,
     EducationIn,
     EducationOut,
     EducationPatch,
+    EmploymentType,
     ExperienceIn,
     ExperienceOut,
+    ExperienceLevel,
     ExperiencePatch,
+    MAX_CERTIFICATIONS,
+    MAX_EDUCATION,
+    MAX_EXPERIENCE,
+    MAX_PREFERRED_LOCATIONS,
+    MAX_PREFERRED_ROLES,
+    MAX_PROJECTS,
+    MAX_PROJECT_SKILLS,
     PreferencesUpdate,
     ProfileBasicsUpdate,
     ProfileOut,
     ProjectIn,
     ProjectOut,
     ProjectPatch,
-    SkillFromResumeIn,
-    SkillIn,
-    SkillOut,
-    SkillPatch,
-    SkillSuggestionOut,
+    SKILL_NAME_MAX,
+    SkillCategory,
+    SkillProficiency,
+    URL_MAX,
+    WorkMode,
     merge_patch,
 )
 from ..services.auth import get_current_user_id
 from ..services.completeness import compute_completeness
-from ..utils.text import normalize_skill_name
 
 
 router = APIRouter(prefix="/profile", tags=["Candidate Profile"])
 
 # Uniform message for item-level 404s (see module docstring).
 _ITEM_NOT_FOUND = "Not found."
-# Message for parent/list reads when the caller has no profile yet.
+# Message for parent reads when the caller has no profile yet.
 _PROFILE_NOT_FOUND = "Profile not found."
-# Duplicate skill (unique per profile on the normalized name).
-_SKILL_DUPLICATE = "A skill with this name already exists."
-# A resume the caller does not own (or that does not exist).
-_RESUME_NOT_FOUND = "Resume not found for this user."
 
 
 # ---------------------------------------------------------------------
@@ -97,11 +106,25 @@ def _get_or_create_profile(db: Session, user_id: int) -> CandidateProfile:
     return profile
 
 
-def _owned_item_or_404(db: Session, profile, model, item_id: int):
-    """Return an item only if it belongs to ``profile``; else 404.
+def _profile_or_404_for_item(db: Session, user_id: int) -> CandidateProfile:
+    """Resolve the profile for an item operation, using the uniform 404.
 
-    Callers that first resolve ``profile`` via ``_require_profile`` get the
-    required uniform 404 across no-profile / missing / deleted / foreign.
+    A missing profile here yields the same ``_ITEM_NOT_FOUND`` message as a
+    missing item, so PATCH/DELETE never reveal whether the caller has a
+    profile.
+    """
+
+    profile = _get_profile(db, user_id)
+    if profile is None:
+        raise HTTPException(status_code=404, detail=_ITEM_NOT_FOUND)
+    return profile
+
+
+def _owned_item_or_404(db: Session, profile, model, item_id: int):
+    """Return an item only if it belongs to ``profile``; else uniform 404.
+
+    Combined with :func:`_profile_or_404_for_item`, this collapses
+    no-profile / missing / deleted / foreign into one ``404 "Not found."``.
     """
 
     item = db.scalar(
@@ -110,20 +133,6 @@ def _owned_item_or_404(db: Session, profile, model, item_id: int):
     if item is None:
         raise HTTPException(status_code=404, detail=_ITEM_NOT_FOUND)
     return item
-
-
-def _profile_or_404_for_item(db: Session, user_id: int) -> CandidateProfile:
-    """Resolve the profile for an item operation, using the uniform 404.
-
-    Unlike :func:`_require_profile`, a missing profile here yields the same
-    ``_ITEM_NOT_FOUND`` message as a missing item, so PATCH/DELETE never
-    reveal whether the caller has a profile.
-    """
-
-    profile = _get_profile(db, user_id)
-    if profile is None:
-        raise HTTPException(status_code=404, detail=_ITEM_NOT_FOUND)
-    return profile
 
 
 def _to_profile_out(profile: CandidateProfile) -> ProfileOut:
@@ -140,10 +149,37 @@ def _apply_model(row, values: dict) -> None:
 
 
 # ---------------------------------------------------------------------
-# Profile (parent) + completeness
+# Form vocabularies (PR 2A): enum options + limits for the profile UI
 # ---------------------------------------------------------------------
 
-@router.get("", response_model=ProfileOut)
+@router.get("/options")
+def get_options(user_id: int = Depends(get_current_user_id)):
+    return {
+        "domains": [d.value for d in Domain],
+        "work_modes": [w.value for w in WorkMode],
+        "experience_levels": [e.value for e in ExperienceLevel],
+        "employment_types": [t.value for t in EmploymentType],
+        "skill_categories": [c.value for c in SkillCategory],
+        "skill_proficiencies": [p.value for p in SkillProficiency],
+        "limits": {
+            "max_education": MAX_EDUCATION,
+            "max_experience": MAX_EXPERIENCE,
+            "max_projects": MAX_PROJECTS,
+            "max_certifications": MAX_CERTIFICATIONS,
+            "max_preferred_roles": MAX_PREFERRED_ROLES,
+            "max_preferred_locations": MAX_PREFERRED_LOCATIONS,
+            "max_project_skills": MAX_PROJECT_SKILLS,
+            "skill_name_max": SKILL_NAME_MAX,
+            "url_max": URL_MAX,
+        },
+    }
+
+
+# ---------------------------------------------------------------------
+# Profile (parent) + preferences
+# ---------------------------------------------------------------------
+
+@router.get("/me", response_model=ProfileOut)
 def get_profile(
     user_id: int = Depends(get_current_user_id),
     db: Session = Depends(get_db),
@@ -152,17 +188,8 @@ def get_profile(
     return _to_profile_out(profile)
 
 
-@router.get("/completeness", response_model=Completeness)
-def get_completeness(
-    user_id: int = Depends(get_current_user_id),
-    db: Session = Depends(get_db),
-):
-    profile = _require_profile(db, user_id)
-    return compute_completeness(profile)
-
-
-@router.put("/basics", response_model=ProfileOut)
-def put_basics(
+@router.put("/me", response_model=ProfileOut)
+def put_profile(
     body: ProfileBasicsUpdate,
     user_id: int = Depends(get_current_user_id),
     db: Session = Depends(get_db),
@@ -188,7 +215,17 @@ def put_basics(
     return _to_profile_out(profile)
 
 
-@router.put("/preferences", response_model=ProfileOut)
+@router.get("/me/preferences", response_model=ProfileOut)
+def get_preferences(
+    user_id: int = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    # Returns the existing ProfileOut model (no dedicated PreferencesOut).
+    profile = _require_profile(db, user_id)
+    return _to_profile_out(profile)
+
+
+@router.put("/me/preferences", response_model=ProfileOut)
 def put_preferences(
     body: PreferencesUpdate,
     user_id: int = Depends(get_current_user_id),
@@ -211,16 +248,10 @@ def put_preferences(
 
 
 # ---------------------------------------------------------------------
-# Education
+# Education  (POST / PATCH / DELETE only; reads via GET /profile/me)
 # ---------------------------------------------------------------------
 
-@router.get("/education", response_model=list[EducationOut])
-def list_education(user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
-    profile = _require_profile(db, user_id)
-    return list(profile.education)
-
-
-@router.post("/education", response_model=EducationOut, status_code=status.HTTP_201_CREATED)
+@router.post("/me/education", response_model=EducationOut, status_code=status.HTTP_201_CREATED)
 def create_education(
     body: EducationIn,
     user_id: int = Depends(get_current_user_id),
@@ -234,13 +265,7 @@ def create_education(
     return row
 
 
-@router.get("/education/{item_id}", response_model=EducationOut)
-def get_education(item_id: int, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
-    profile = _profile_or_404_for_item(db, user_id)
-    return _owned_item_or_404(db, profile, ProfileEducation, item_id)
-
-
-@router.patch("/education/{item_id}", response_model=EducationOut)
+@router.patch("/me/education/{item_id}", response_model=EducationOut)
 def update_education(
     item_id: int,
     body: EducationPatch,
@@ -256,7 +281,7 @@ def update_education(
     return row
 
 
-@router.delete("/education/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/me/education/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_education(item_id: int, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
     profile = _profile_or_404_for_item(db, user_id)
     row = _owned_item_or_404(db, profile, ProfileEducation, item_id)
@@ -269,13 +294,7 @@ def delete_education(item_id: int, user_id: int = Depends(get_current_user_id), 
 # Experience
 # ---------------------------------------------------------------------
 
-@router.get("/experience", response_model=list[ExperienceOut])
-def list_experience(user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
-    profile = _require_profile(db, user_id)
-    return list(profile.experience)
-
-
-@router.post("/experience", response_model=ExperienceOut, status_code=status.HTTP_201_CREATED)
+@router.post("/me/experience", response_model=ExperienceOut, status_code=status.HTTP_201_CREATED)
 def create_experience(
     body: ExperienceIn,
     user_id: int = Depends(get_current_user_id),
@@ -289,13 +308,7 @@ def create_experience(
     return row
 
 
-@router.get("/experience/{item_id}", response_model=ExperienceOut)
-def get_experience(item_id: int, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
-    profile = _profile_or_404_for_item(db, user_id)
-    return _owned_item_or_404(db, profile, ProfileExperience, item_id)
-
-
-@router.patch("/experience/{item_id}", response_model=ExperienceOut)
+@router.patch("/me/experience/{item_id}", response_model=ExperienceOut)
 def update_experience(
     item_id: int,
     body: ExperiencePatch,
@@ -311,7 +324,7 @@ def update_experience(
     return row
 
 
-@router.delete("/experience/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/me/experience/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_experience(item_id: int, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
     profile = _profile_or_404_for_item(db, user_id)
     row = _owned_item_or_404(db, profile, ProfileExperience, item_id)
@@ -321,167 +334,10 @@ def delete_experience(item_id: int, user_id: int = Depends(get_current_user_id),
 
 
 # ---------------------------------------------------------------------
-# Skills
-# ---------------------------------------------------------------------
-
-@router.get("/skills", response_model=list[SkillOut])
-def list_skills(user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
-    profile = _require_profile(db, user_id)
-    return list(profile.skills)
-
-
-def _existing_skill(db: Session, profile_id: int, normalized: str) -> ProfileSkill | None:
-    return db.scalar(
-        select(ProfileSkill).where(
-            ProfileSkill.profile_id == profile_id,
-            ProfileSkill.normalized_name == normalized,
-        )
-    )
-
-
-@router.post("/skills", response_model=SkillOut, status_code=status.HTTP_201_CREATED)
-def create_skill(
-    body: SkillIn,
-    user_id: int = Depends(get_current_user_id),
-    db: Session = Depends(get_db),
-):
-    profile = _get_or_create_profile(db, user_id)
-    if _existing_skill(db, profile.id, normalize_skill_name(body.name)):
-        raise HTTPException(status_code=409, detail=_SKILL_DUPLICATE)
-    row = ProfileSkill(
-        profile_id=profile.id,
-        name=body.name,
-        category=body.category.value,
-        proficiency=body.proficiency.value if body.proficiency else None,
-        source="candidate",
-    )
-    db.add(row)
-    db.commit()
-    db.refresh(row)
-    return row
-
-
-@router.get("/skills/suggestions", response_model=list[SkillSuggestionOut])
-def skill_suggestions(user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
-    """Resume-derived skill suggestions not yet in the profile.
-
-    Read-only; never auto-stored. Does not require an existing profile --
-    it only inspects the caller's resumes. Existing profile skills (by
-    normalized name) are excluded.
-    """
-
-    profile = _get_profile(db, user_id)
-    taken = {
-        s.normalized_name for s in (profile.skills if profile else [])
-    }
-
-    suggestions: list[SkillSuggestionOut] = []
-    seen: set[str] = set()
-    resumes = db.scalars(
-        select(Resume).where(Resume.user_id == user_id).order_by(Resume.uploaded_at.desc())
-    ).all()
-    for resume in resumes:
-        for name in resume.skills or []:
-            normalized = normalize_skill_name(name)
-            if not normalized or normalized in taken or normalized in seen:
-                continue
-            seen.add(normalized)
-            suggestions.append(
-                SkillSuggestionOut(name=name, resume_id=resume.id)
-            )
-    return suggestions
-
-
-@router.post("/skills/from-resume", response_model=list[SkillOut], status_code=status.HTTP_201_CREATED)
-def confirm_skills_from_resume(
-    body: SkillFromResumeIn,
-    user_id: int = Depends(get_current_user_id),
-    db: Session = Depends(get_db),
-):
-    resume = db.scalar(
-        select(Resume).where(Resume.id == body.resume_id, Resume.user_id == user_id)
-    )
-    if resume is None:
-        raise HTTPException(status_code=404, detail=_RESUME_NOT_FOUND)
-
-    profile = _get_or_create_profile(db, user_id)
-    created: list[ProfileSkill] = []
-    for name in body.skills:
-        normalized = normalize_skill_name(name)
-        if _existing_skill(db, profile.id, normalized):
-            continue  # idempotent: already confirmed / present
-        row = ProfileSkill(
-            profile_id=profile.id,
-            name=name,
-            category=body.category.value,
-            source="resume_confirmed",
-            source_resume_id=resume.id,
-        )
-        db.add(row)
-        created.append(row)
-
-    db.commit()
-    for row in created:
-        db.refresh(row)
-    return created
-
-
-@router.get("/skills/{item_id}", response_model=SkillOut)
-def get_skill(item_id: int, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
-    profile = _profile_or_404_for_item(db, user_id)
-    return _owned_item_or_404(db, profile, ProfileSkill, item_id)
-
-
-@router.patch("/skills/{item_id}", response_model=SkillOut)
-def update_skill(
-    item_id: int,
-    body: SkillPatch,
-    user_id: int = Depends(get_current_user_id),
-    db: Session = Depends(get_db),
-):
-    profile = _profile_or_404_for_item(db, user_id)
-    row = _owned_item_or_404(db, profile, ProfileSkill, item_id)
-    validated = merge_patch(body, {f: getattr(row, f) for f in SkillIn.model_fields})
-
-    final_name = validated.name
-    clash = db.scalar(
-        select(ProfileSkill).where(
-            ProfileSkill.profile_id == profile.id,
-            ProfileSkill.normalized_name == normalize_skill_name(final_name),
-            ProfileSkill.id != row.id,
-        )
-    )
-    if clash is not None:
-        raise HTTPException(status_code=409, detail=_SKILL_DUPLICATE)
-
-    row.name = final_name  # validator recomputes normalized_name
-    row.category = validated.category.value
-    row.proficiency = validated.proficiency.value if validated.proficiency else None
-    db.commit()
-    db.refresh(row)
-    return row
-
-
-@router.delete("/skills/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_skill(item_id: int, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
-    profile = _profile_or_404_for_item(db, user_id)
-    row = _owned_item_or_404(db, profile, ProfileSkill, item_id)
-    db.delete(row)
-    db.commit()
-    return None
-
-
-# ---------------------------------------------------------------------
 # Projects
 # ---------------------------------------------------------------------
 
-@router.get("/projects", response_model=list[ProjectOut])
-def list_projects(user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
-    profile = _require_profile(db, user_id)
-    return list(profile.projects)
-
-
-@router.post("/projects", response_model=ProjectOut, status_code=status.HTTP_201_CREATED)
+@router.post("/me/projects", response_model=ProjectOut, status_code=status.HTTP_201_CREATED)
 def create_project(
     body: ProjectIn,
     user_id: int = Depends(get_current_user_id),
@@ -495,13 +351,7 @@ def create_project(
     return row
 
 
-@router.get("/projects/{item_id}", response_model=ProjectOut)
-def get_project(item_id: int, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
-    profile = _profile_or_404_for_item(db, user_id)
-    return _owned_item_or_404(db, profile, ProfileProject, item_id)
-
-
-@router.patch("/projects/{item_id}", response_model=ProjectOut)
+@router.patch("/me/projects/{item_id}", response_model=ProjectOut)
 def update_project(
     item_id: int,
     body: ProjectPatch,
@@ -517,7 +367,7 @@ def update_project(
     return row
 
 
-@router.delete("/projects/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/me/projects/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_project(item_id: int, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
     profile = _profile_or_404_for_item(db, user_id)
     row = _owned_item_or_404(db, profile, ProfileProject, item_id)
@@ -530,13 +380,7 @@ def delete_project(item_id: int, user_id: int = Depends(get_current_user_id), db
 # Certifications
 # ---------------------------------------------------------------------
 
-@router.get("/certifications", response_model=list[CertificationOut])
-def list_certifications(user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
-    profile = _require_profile(db, user_id)
-    return list(profile.certifications)
-
-
-@router.post("/certifications", response_model=CertificationOut, status_code=status.HTTP_201_CREATED)
+@router.post("/me/certifications", response_model=CertificationOut, status_code=status.HTTP_201_CREATED)
 def create_certification(
     body: CertificationIn,
     user_id: int = Depends(get_current_user_id),
@@ -550,13 +394,7 @@ def create_certification(
     return row
 
 
-@router.get("/certifications/{item_id}", response_model=CertificationOut)
-def get_certification(item_id: int, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
-    profile = _profile_or_404_for_item(db, user_id)
-    return _owned_item_or_404(db, profile, ProfileCertification, item_id)
-
-
-@router.patch("/certifications/{item_id}", response_model=CertificationOut)
+@router.patch("/me/certifications/{item_id}", response_model=CertificationOut)
 def update_certification(
     item_id: int,
     body: CertificationPatch,
@@ -572,7 +410,7 @@ def update_certification(
     return row
 
 
-@router.delete("/certifications/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/me/certifications/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_certification(item_id: int, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
     profile = _profile_or_404_for_item(db, user_id)
     row = _owned_item_or_404(db, profile, ProfileCertification, item_id)
