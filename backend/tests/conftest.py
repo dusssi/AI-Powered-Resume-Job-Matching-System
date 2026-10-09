@@ -19,7 +19,12 @@ from pathlib import Path
 _TEST_DB_DIR = Path(tempfile.mkdtemp(prefix="resume_match_tests_"))
 _TEST_DB_FILE = _TEST_DB_DIR / "test.db"
 
-os.environ["DATABASE_URL"] = f"sqlite:///{_TEST_DB_FILE.as_posix()}"
+# ``check_same_thread=false`` lets the FastAPI TestClient run sync
+# endpoints on its worker threadpool against the same file-based SQLite
+# database (a fresh connection per thread, all pointing at one file).
+os.environ["DATABASE_URL"] = (
+    f"sqlite:///{_TEST_DB_FILE.as_posix()}?check_same_thread=false"
+)
 os.environ["JWT_SECRET_KEY"] = "test-only-secret-not-for-production"
 os.environ["ADZUNA_APP_ID"] = "test-app-id"
 os.environ["ADZUNA_APP_KEY"] = "test-app-key"
