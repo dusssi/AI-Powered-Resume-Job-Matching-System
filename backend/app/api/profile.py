@@ -22,8 +22,8 @@ foreign and missing rows collapse into the same response and no
 existence/ownership information is leaked.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..database.connection import get_db
@@ -33,6 +33,7 @@ from ..models.profile import (
     ProfileEducation,
     ProfileExperience,
     ProfileProject,
+    _utcnow,
 )
 from ..schemas.profile import (
     CertificationIn,
@@ -72,7 +73,17 @@ from ..services.auth import get_current_user_id
 from ..services.completeness import compute_completeness
 
 
-router = APIRouter(prefix="/profile", tags=["Candidate Profile"])
+def _no_store(response: Response) -> None:
+    """Privacy: authenticated profile responses must never be cached."""
+
+    response.headers["Cache-Control"] = "no-store"
+
+
+router = APIRouter(
+    prefix="/profile",
+    tags=["Candidate Profile"],
+    dependencies=[Depends(_no_store)],
+)
 
 # Uniform message for item-level 404s (see module docstring).
 _ITEM_NOT_FOUND = "Not found."
@@ -133,6 +144,35 @@ def _owned_item_or_404(db: Session, profile, model, item_id: int):
     if item is None:
         raise HTTPException(status_code=404, detail=_ITEM_NOT_FOUND)
     return item
+
+
+def _count_children(db: Session, profile_id: int, model) -> int:
+    return (
+        db.scalar(
+            select(func.count())
+            .select_from(model)
+            .where(model.profile_id == profile_id)
+        )
+        or 0
+    )
+
+
+def _enforce_cap(
+    db: Session, profile: CandidateProfile, model, cap: int, label: str
+) -> None:
+    """Reject creating a child beyond the advertised per-collection cap."""
+
+    if _count_children(db, profile.id, model) >= cap:
+        raise HTTPException(
+            status_code=400,
+            detail=f"You can save at most {cap} {label} entries.",
+        )
+
+
+def _touch(profile: CandidateProfile) -> None:
+    """Refresh the parent's updated_at using the model's UTC convention."""
+
+    profile.updated_at = _utcnow()
 
 
 def _to_profile_out(profile: CandidateProfile) -> ProfileOut:
@@ -258,8 +298,10 @@ def create_education(
     db: Session = Depends(get_db),
 ):
     profile = _get_or_create_profile(db, user_id)
+    _enforce_cap(db, profile, ProfileEducation, MAX_EDUCATION, "education")
     row = ProfileEducation(profile_id=profile.id, **body.model_dump())
     db.add(row)
+    _touch(profile)
     db.commit()
     db.refresh(row)
     return row
@@ -276,6 +318,7 @@ def update_education(
     row = _owned_item_or_404(db, profile, ProfileEducation, item_id)
     validated = merge_patch(body, {f: getattr(row, f) for f in EducationIn.model_fields})
     _apply_model(row, validated.model_dump())
+    _touch(profile)
     db.commit()
     db.refresh(row)
     return row
@@ -286,6 +329,7 @@ def delete_education(item_id: int, user_id: int = Depends(get_current_user_id), 
     profile = _profile_or_404_for_item(db, user_id)
     row = _owned_item_or_404(db, profile, ProfileEducation, item_id)
     db.delete(row)
+    _touch(profile)
     db.commit()
     return None
 
@@ -301,8 +345,10 @@ def create_experience(
     db: Session = Depends(get_db),
 ):
     profile = _get_or_create_profile(db, user_id)
+    _enforce_cap(db, profile, ProfileExperience, MAX_EXPERIENCE, "experience")
     row = ProfileExperience(profile_id=profile.id, **body.model_dump())
     db.add(row)
+    _touch(profile)
     db.commit()
     db.refresh(row)
     return row
@@ -319,6 +365,7 @@ def update_experience(
     row = _owned_item_or_404(db, profile, ProfileExperience, item_id)
     validated = merge_patch(body, {f: getattr(row, f) for f in ExperienceIn.model_fields})
     _apply_model(row, validated.model_dump())
+    _touch(profile)
     db.commit()
     db.refresh(row)
     return row
@@ -329,6 +376,7 @@ def delete_experience(item_id: int, user_id: int = Depends(get_current_user_id),
     profile = _profile_or_404_for_item(db, user_id)
     row = _owned_item_or_404(db, profile, ProfileExperience, item_id)
     db.delete(row)
+    _touch(profile)
     db.commit()
     return None
 
@@ -344,8 +392,10 @@ def create_project(
     db: Session = Depends(get_db),
 ):
     profile = _get_or_create_profile(db, user_id)
+    _enforce_cap(db, profile, ProfileProject, MAX_PROJECTS, "projects")
     row = ProfileProject(profile_id=profile.id, **body.model_dump())
     db.add(row)
+    _touch(profile)
     db.commit()
     db.refresh(row)
     return row
@@ -362,6 +412,7 @@ def update_project(
     row = _owned_item_or_404(db, profile, ProfileProject, item_id)
     validated = merge_patch(body, {f: getattr(row, f) for f in ProjectIn.model_fields})
     _apply_model(row, validated.model_dump())
+    _touch(profile)
     db.commit()
     db.refresh(row)
     return row
@@ -372,6 +423,7 @@ def delete_project(item_id: int, user_id: int = Depends(get_current_user_id), db
     profile = _profile_or_404_for_item(db, user_id)
     row = _owned_item_or_404(db, profile, ProfileProject, item_id)
     db.delete(row)
+    _touch(profile)
     db.commit()
     return None
 
@@ -387,8 +439,10 @@ def create_certification(
     db: Session = Depends(get_db),
 ):
     profile = _get_or_create_profile(db, user_id)
+    _enforce_cap(db, profile, ProfileCertification, MAX_CERTIFICATIONS, "certifications")
     row = ProfileCertification(profile_id=profile.id, **body.model_dump())
     db.add(row)
+    _touch(profile)
     db.commit()
     db.refresh(row)
     return row
@@ -405,6 +459,7 @@ def update_certification(
     row = _owned_item_or_404(db, profile, ProfileCertification, item_id)
     validated = merge_patch(body, {f: getattr(row, f) for f in CertificationIn.model_fields})
     _apply_model(row, validated.model_dump())
+    _touch(profile)
     db.commit()
     db.refresh(row)
     return row
@@ -415,5 +470,6 @@ def delete_certification(item_id: int, user_id: int = Depends(get_current_user_i
     profile = _profile_or_404_for_item(db, user_id)
     row = _owned_item_or_404(db, profile, ProfileCertification, item_id)
     db.delete(row)
+    _touch(profile)
     db.commit()
     return None

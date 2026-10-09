@@ -12,7 +12,9 @@ projects and certifications. Collections are read via GET /profile/me.
 Skill routes are PR 2B and are asserted absent here.
 """
 
+import time
 import uuid
+from datetime import datetime
 
 import pytest
 from fastapi import FastAPI
@@ -368,3 +370,132 @@ def test_skill_routes_absent_in_2a(client):
     assert client.post("/profile/me/skills", headers=h, json={"name": "Python"}).status_code == 404
     assert client.get("/profile/me/skills", headers=h).status_code == 404
     assert client.get("/profile/me/skill-suggestions", headers=h).status_code == 404
+
+
+# ---------------------------------------------------------------------
+# Review-driven corrections: collection caps, no-store, updated_at
+# ---------------------------------------------------------------------
+
+def test_education_collection_cap(client):
+    user = _seed_user()
+    h = _auth(user)
+    for i in range(20):
+        r = client.post(
+            "/profile/me/education", headers=h, json={"institution": f"Uni {i}"}
+        )
+        assert r.status_code == 201, r.text
+    over = client.post(
+        "/profile/me/education", headers=h, json={"institution": "One too many"}
+    )
+    assert over.status_code == 400
+    assert over.json()["detail"] == "You can save at most 20 education entries."
+
+
+def test_certifications_collection_cap(client):
+    user = _seed_user()
+    h = _auth(user)
+    for i in range(30):
+        r = client.post(
+            "/profile/me/certifications", headers=h, json={"name": f"Cert {i}"}
+        )
+        assert r.status_code == 201, r.text
+    over = client.post(
+        "/profile/me/certifications", headers=h, json={"name": "Extra"}
+    )
+    assert over.status_code == 400
+    assert over.json()["detail"] == "You can save at most 30 certifications entries."
+
+
+def test_experience_patch_is_current_clears_end_date(client):
+    user = _seed_user()
+    h = _auth(user)
+    exp = client.post(
+        "/profile/me/experience",
+        headers=h,
+        json={
+            "employment_type": "full_time",
+            "company": "Acme",
+            "title": "Engineer",
+            "start_date": "2020-01-01",
+            "end_date": "2021-01-01",
+            "is_current": False,
+        },
+    ).json()
+    assert exp["end_date"] == "2021-01-01"
+    assert exp["is_current"] is False
+
+    patched = client.patch(
+        f"/profile/me/experience/{exp['id']}", headers=h, json={"is_current": True}
+    )
+    assert patched.status_code == 200, patched.text
+    body = patched.json()
+    assert body["is_current"] is True
+    # Setting is_current clears the stored end_date via the merge rule.
+    assert body["end_date"] is None
+
+
+def test_put_preferences_replaces_omitted_lists(client):
+    user = _seed_user()
+    h = _auth(user)
+    client.put(
+        "/profile/me/preferences",
+        headers=h,
+        json={
+            "preferred_domains": ["technology", "finance"],
+            "preferred_roles": ["Backend Engineer"],
+            "preferred_work_modes": ["remote"],
+            "open_to_relocation": True,
+        },
+    )
+    # Replace with a minimal body: omitted lists must be cleared (PUT semantics).
+    r = client.put("/profile/me/preferences", headers=h, json={"career_goals": "Focus."})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["preferred_domains"] == []
+    assert body["preferred_roles"] == []
+    assert body["preferred_work_modes"] == []
+    assert body["preferred_locations"] == []
+    assert body["open_to_relocation"] is False
+    assert body["career_goals"] == "Focus."
+
+
+def test_cache_control_no_store(client):
+    user = _seed_user()
+    h = _auth(user)
+    client.put("/profile/me", headers=h, json={"headline": "X"})
+    me = client.get("/profile/me", headers=h)
+    assert me.status_code == 200
+    assert me.headers["cache-control"] == "no-store"
+    prefs = client.get("/profile/me/preferences", headers=h)
+    assert prefs.status_code == 200
+    assert prefs.headers["cache-control"] == "no-store"
+
+
+def test_updated_at_changes_on_child_writes(client):
+    user = _seed_user()
+    h = _auth(user)
+    client.put("/profile/me", headers=h, json={"headline": "X"})
+
+    def _updated() -> datetime:
+        raw = client.get("/profile/me", headers=h).json()["updated_at"]
+        return datetime.fromisoformat(raw)
+
+    t0 = _updated()
+    time.sleep(0.05)
+    edu = client.post(
+        "/profile/me/education", headers=h, json={"institution": "NIT"}
+    ).json()
+    t1 = _updated()
+    assert t1 > t0  # create bumps the parent timestamp
+
+    time.sleep(0.05)
+    client.patch(
+        f"/profile/me/education/{edu['id']}", headers=h, json={"grade": "9.0"}
+    )
+    t2 = _updated()
+    assert t2 > t1  # patch bumps it
+
+    time.sleep(0.05)
+    client.delete(f"/profile/me/education/{edu['id']}", headers=h)
+    t3 = _updated()
+    assert t3 > t2  # delete bumps it
