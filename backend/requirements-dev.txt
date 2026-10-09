@@ -13,3 +13,11 @@
 
 pytest>=8.0,<10
 httpx>=0.27,<1
+
+# Added for the Stage 2 Candidate Profile API tests (test_profile_api.py):
+# they build a minimal FastAPI app with only the profile router and mint
+# JWTs directly, so they need the web framework and the auth stack --
+# but still no ML libraries or a real database.
+fastapi>=0.115,<1.0
+python-jose[cryptography]>=3.3
+pwdlib[argon2]>=0.2

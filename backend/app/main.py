@@ -2,10 +2,21 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .database.connection import Base, engine
-from .models import User, Resume, Job
+from .models import (
+    User,
+    Resume,
+    Job,
+    CandidateProfile,
+    ProfileEducation,
+    ProfileExperience,
+    ProfileSkill,
+    ProfileProject,
+    ProfileCertification,
+)
 from .api.resume import router as resume_router
 from .api.matching import router as matching_router
 from .api.auth import router as auth_router
+from .api.profile import router as profile_router
 
 
 Base.metadata.create_all(bind=engine)
