@@ -16,6 +16,9 @@ fastapi>=0.115,<1.0
 uvicorn[standard]>=0.30
 python-multipart>=0.0.9
 
+# Request/response validation (profile schemas use Pydantic v2 APIs)
+pydantic>=2.7,<3.0
+
 # Database (PostgreSQL via SQLAlchemy 2.x, psycopg 3 driver)
 sqlalchemy>=2.0,<3.0
 psycopg[binary]>=3.1,<4.0
