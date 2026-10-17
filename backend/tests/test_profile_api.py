@@ -9,7 +9,9 @@ users seeded into the temporary SQLite database.
 PR 2A scope only: options, the parent profile (GET/PUT /profile/me),
 preferences (GET/PUT), and POST/PATCH/DELETE for education, experience,
 projects and certifications. Collections are read via GET /profile/me.
-Skill routes are PR 2B and are asserted absent here.
+Skill routes landed in PR 2B and are covered by
+``test_profile_skills_api.py`` (and by the real-app route assertion in
+``test_app_integration.py``).
 """
 
 import time
@@ -357,19 +359,6 @@ def test_uniform_404_for_item_operations(client):
     assert client.delete(
         "/profile/me/education/999999", headers=owner_h
     ).status_code == 404
-
-
-# ---------------------------------------------------------------------
-# Skills are PR 2B: assert the routes are absent in PR 2A
-# ---------------------------------------------------------------------
-
-def test_skill_routes_absent_in_2a(client):
-    user = _seed_user()
-    h = _auth(user)
-    client.put("/profile/me", headers=h, json={"headline": "X"})
-    assert client.post("/profile/me/skills", headers=h, json={"name": "Python"}).status_code == 404
-    assert client.get("/profile/me/skills", headers=h).status_code == 404
-    assert client.get("/profile/me/skill-suggestions", headers=h).status_code == 404
 
 
 # ---------------------------------------------------------------------

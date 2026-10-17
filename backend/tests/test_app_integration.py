@@ -161,7 +161,7 @@ EXPECTED_MVP_OPERATIONS = {
     ("get", "/jobs/match/{resume_id}"),
 }
 
-# PR 2B skill routes are deliberately NOT part of this application yet.
+# The seven PR 2B skill operations added by the approved contract.
 PR_2B_SKILL_OPERATIONS = {
     ("get", "/profile/me/skills"),
     ("post", "/profile/me/skills"),
@@ -242,11 +242,31 @@ def test_existing_mvp_routes_are_still_registered():
     )
 
 
-def test_pr_2b_skill_routes_are_not_yet_registered():
+def test_pr_2b_skill_routes_are_registered():
     operations = _registered_operations()
+    missing = PR_2B_SKILL_OPERATIONS - operations
 
-    for operation in PR_2B_SKILL_OPERATIONS:
-        assert operation not in operations
+    assert not missing, (
+        "PR 2B skill routes missing from the real application: "
+        f"{sorted(missing)}"
+    )
+
+
+def test_profile_surface_matches_the_approved_contract_exactly():
+    operations = _registered_operations()
+    profile_operations = {
+        operation
+        for operation in operations
+        if operation[1].startswith("/profile")
+    }
+    profile_paths = {path for _method, path in profile_operations}
+
+    # 17 PR 2A operations + 7 PR 2B skill operations.
+    assert profile_operations == (
+        EXPECTED_PROFILE_OPERATIONS | PR_2B_SKILL_OPERATIONS
+    )
+    assert len(profile_operations) == 24
+    assert len(profile_paths) == 15
 
 
 # --- Representative authenticated profile behaviour ------------------------
