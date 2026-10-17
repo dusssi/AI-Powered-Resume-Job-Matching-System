@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
+import SkillGapPanel from "../components/SkillGapPanel"
 import {
   getMatchedJobs,
   getMyResumes,
@@ -23,6 +24,7 @@ function CandidateDashboard() {
   const [historyLoading, setHistoryLoading] = useState(true)
   const [error, setError] = useState("")
   const [historyError, setHistoryError] = useState("")
+  const [openGapJobId, setOpenGapJobId] = useState(null)
 
 
   // Load resume history
@@ -58,6 +60,7 @@ function CandidateDashboard() {
         setJobs([])
         setSearchQuery("")
         setError("")
+        setOpenGapJobId(null)
         setLoading(false)
         return
       }
@@ -65,6 +68,7 @@ function CandidateDashboard() {
       try {
         setLoading(true)
         setError("")
+        setOpenGapJobId(null)
 
         const [resumeData, jobsData] = await Promise.all([
           getResume(resumeId),
@@ -723,6 +727,31 @@ function CandidateDashboard() {
                       >
                         View Job
                       </a>
+
+
+                      {/* Skill Gap (Phase 4) */}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOpenGapJobId((current) =>
+                            current === job.external_id ? null : job.external_id
+                          )
+                        }
+                        aria-expanded={openGapJobId === job.external_id}
+                        aria-controls={`skill-gap-panel-${job.external_id}`}
+                        className="mt-3 block w-full rounded-xl border border-gray-300 px-5 py-3 text-center text-sm font-semibold text-gray-900 transition hover:border-gray-950 hover:bg-gray-50"
+                      >
+                        {openGapJobId === job.external_id
+                          ? "Hide skill gap analysis"
+                          : "Skill gap analysis"}
+                      </button>
+
+
+                      {openGapJobId === job.external_id && (
+                        <div className="mt-3">
+                          <SkillGapPanel job={job} resumeId={resumeId} />
+                        </div>
+                      )}
 
                     </article>
                   )
