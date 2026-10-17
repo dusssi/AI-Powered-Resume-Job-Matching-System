@@ -88,6 +88,8 @@ The endpoint is deterministic and offline: no network access, no ML.
 - **Candidate side**: `ProfileSkill` rows of the caller (profile is required; an empty skill list is a valid, explicitly summarised result — it is not conflated with "no profile").
 - **Job side**: the normalized provider job's text (`create_job_text`, same helper the matching pipeline uses) is run through the existing `extract_skills` (spaCy + controlled vocabulary). Detection is therefore limited to skills the project already recognises, and that limitation is disclosed in `methodology`.
 - **Comparison**: exact set partition on normalized names (`normalize_skill_name`, the same NFKC/whitespace/casefold rule backing `ProfileSkill.normalized_name`), so `"Python"`, `" python "` and full-width `ｐython` all compare equal to a detected `python`.
+- **Malformed provider data**: non-dict entries and non-list payloads are ignored (leading to `job_unavailable` when nothing usable remains); on a matched entry, missing *or null* string fields are coerced to `""` by `normalize_job` (the pre-existing missing-key convention, extended to null values in the Phase 4 review), so a malformed entry yields an honest `no_requirements`/`ok` result instead of a response-validation 500. If the provider repeats an `external_id`, the **first** entry wins deterministically.
+- **Logging**: provider request failures are logged with the resume id and exception class only. The exception message/traceback is deliberately *not* logged because requests' `HTTPError` embeds the provider URL whose query string carries `ADZUNA_APP_ID`/`ADZUNA_APP_KEY`. (The pre-existing `/jobs/match` endpoint still uses the older `logger.exception` pattern — known remaining risk, tracked for a separate focused fix.)
 
 ## How resources are selected and how unverified resources are handled
 
@@ -108,10 +110,12 @@ New backend:
 
 Changed backend:
 - `backend/app/main.py` — registers the two new routers
+- `backend/app/jobs/job_normalizer.py` — missing/null provider string fields are coerced to `""` (review fix; valid strings unchanged)
 
 New tests (backend):
 - `backend/tests/test_skill_gap_service.py` — pure logic: full/partial/empty matches, case/Unicode dedupe, statuses, stable keys, determinism
-- `backend/tests/test_skill_gap_api.py` — endpoint: auth, ownership, missing profile/resume/text, all three statuses, provider failures (HTTP/connection/credentials → 503), malformed provider payloads, `no-store`, exact response keys
+- `backend/tests/test_skill_gap_api.py` — endpoint: auth, ownership, missing profile/resume/text, all three statuses, provider failures (HTTP/connection/credentials → 503), malformed provider payloads (non-dict entries, non-list results, **null string fields**, **duplicate external ids → first wins**), `no-store`, exact response keys
+- `backend/tests/test_job_normalizer.py` — provider normalization contract: valid strings pass through, missing keys and null fields become `""`, unexpected scalars are stringified (review regression for the null-`redirect_url` 500)
 - `backend/tests/test_learning_service.py` — known/unknown/empty/duplicate skills, stable keys, curated-data integrity (URL scheme/hostname, metadata, types, normalized keys, placeholder scan, vocabulary coverage)
 - `backend/tests/test_learning_api.py` — endpoint: auth, curated + fallback, duplicates, validation (extra fields, non-strings, blank/oversize names, 30 cap), stable schema
 - `backend/tests/test_phase4_integration.py` — the **real** `backend.app.main` application: route registration, 401s, end-to-end gap → recommendations flow, foreign-resume 404, `no-store`
@@ -131,7 +135,7 @@ New frontend tests:
 ## Verification (actual results, 2026-10-17)
 
 ```sh
-python -m pytest            # 337 passed (268 pre-existing + 69 Phase 4), SQLite, real JWT
+python -m pytest            # 346 passed (268 pre-existing + 78 Phase 4), SQLite, real JWT
 cd frontend
 npm test                    # 67 passed (47 pre-existing + 20 Phase 4), jsdom
 npm run lint                # clean

@@ -143,10 +143,17 @@ def analyze_skill_gap(
         )
         raise HTTPException(status_code=503, detail=_PROVIDER_UNAVAILABLE)
 
-    except requests.RequestException:
-        logger.exception(
-            "Skill gap analysis: job provider request failed for resume %s",
+    except requests.RequestException as exc:
+        # Deliberately log only the exception class, never the exception
+        # message or traceback: requests' HTTPError embeds the full
+        # provider URL, whose query string carries ADZUNA_APP_ID /
+        # ADZUNA_APP_KEY credentials (set in job_fetcher), and those
+        # must never reach the logs.
+        logger.warning(
+            "Skill gap analysis: job provider request failed for "
+            "resume %s (%s)",
             resume_id,
+            type(exc).__name__,
         )
         raise HTTPException(status_code=503, detail=_PROVIDER_UNAVAILABLE)
 

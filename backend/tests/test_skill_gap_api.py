@@ -497,6 +497,105 @@ def test_malformed_non_list_provider_payload_is_unavailable(client, monkeypatch)
     assert body["status"] == "job_unavailable"
 
 
+def test_provider_job_with_null_fields_returns_a_valid_response(client, monkeypatch):
+    """Review regression: null (not just missing) string fields on a
+    matched job entry must not break the response model with a 500."""
+
+    user = _seed_user()
+    _seed_profile_with_skills(user, ["Python"])
+    resume = _seed_resume(user)
+    _patch_jobs(
+        monkeypatch,
+        [
+            {
+                "id": "IN-NULL",
+                "title": None,
+                "description": None,
+                "company": None,
+                "location": None,
+                "redirect_url": None,
+                "created": None,
+                "contract_time": None,
+                "category": None,
+            }
+        ],
+    )
+
+    response = client.get(_gap_path(resume.id, "IN-NULL"), headers=_auth(user))
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "no_requirements"
+    assert body["job"] == {
+        "external_id": "IN-NULL",
+        "title": "",
+        "company": "",
+        "location": "",
+        "url": "",
+    }
+    assert body["matched_skills"] == []
+    assert body["missing_skills"] == []
+
+
+def test_null_redirect_url_keeps_the_analysis_valid(client, monkeypatch):
+    user = _seed_user()
+    _seed_profile_with_skills(user, ["Python"])
+    resume = _seed_resume(user)
+    job = _raw_job(
+        "IN-NOURLE",
+        "Senior Python Developer",
+        "Experienced with Python, Docker and SQL.",
+    )
+    job["redirect_url"] = None
+    _patch_jobs(monkeypatch, [job])
+
+    body = client.get(
+        _gap_path(resume.id, "IN-NOURLE"), headers=_auth(user)
+    ).json()
+
+    assert body["status"] == "ok"
+    assert body["job"]["url"] == ""
+    assert body["job"]["external_id"] == "IN-NOURLE"
+    assert body["matched_skills"] == ["python"]
+    assert body["missing_skills"] == ["docker", "sql"]
+
+
+def test_duplicate_external_ids_use_first_entry_deterministically(client, monkeypatch):
+    """Review regression: when the provider repeats an id, the first
+    entry wins and the result is stable across repeated calls."""
+
+    user = _seed_user()
+    _seed_profile_with_skills(user, ["Python"])
+    resume = _seed_resume(user)
+    _patch_jobs(
+        monkeypatch,
+        [
+            _raw_job(
+                "IN-DUP",
+                "First Copy",
+                "Python developer with Docker experience.",
+            ),
+            _raw_job(
+                "IN-DUP",
+                "Second Copy",
+                "A different posting focused on Java.",
+            ),
+        ],
+    )
+
+    first = client.get(_gap_path(resume.id, "IN-DUP"), headers=_auth(user)).json()
+    second = client.get(_gap_path(resume.id, "IN-DUP"), headers=_auth(user)).json()
+
+    assert first["status"] == "ok"
+    assert first["job"]["title"] == "First Copy"
+    assert first["matched_skills"] == ["python"]
+    assert first["missing_skills"] == ["docker"]
+    # The second copy's vocabulary skill must never leak into the result.
+    assert "java" not in first["matched_skills"]
+    assert "java" not in first["missing_skills"]
+    assert first == second
+
+
 # ---------------------------------------------------------------------
 # Schema stability
 # ---------------------------------------------------------------------
