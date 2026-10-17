@@ -6,8 +6,12 @@
   data model + validation schemas, plus an embedded completeness score.
   No skills, no frontend, no matching changes, no ML imports.
 - **Deferred to PR 2B:** all **skill** routes (list/get-one/create/update/
-  delete/suggestions/from-resume), the frontend, and the 83% full-profile
-  milestone.
+  delete/suggestions/from-resume) and the 83% full-profile milestone.
+
+> **PR 2B follow-up:** the seven skill routes are now implemented on the
+> PR 2B branch; see [`docs/stage2-pr2b-api.md`](stage2-pr2b-api.md). The
+> PR 2A behaviour described here is otherwise unchanged. The frontend
+> remains deferred.
 
 > Note: the authoritative "Plan v3" document was not present in the repo,
 > workspace, or GitHub at implementation time, so this API was built strictly
@@ -102,26 +106,30 @@ unlocked in PR 2B. `Completeness.percent` is clamped to `[0, 83]`.
 Because **skills (weight 15) are added in PR 2B**, a profile completed
 entirely through PR 2A reaches **68%**, not 83%. `test_full_profile_scores_68_in_2a`
 asserts the achievable 2A maximum of 68 (`missing_sections == ["skills"]`); the
-83% full-profile assertion moves to PR 2B once skill operations land. The
-declared 83 ceiling and this documentation are unchanged.
+83% full-profile assertion now lives in PR 2B
+(`test_full_profile_with_five_skills_reaches_the_83_ceiling`). The declared
+83 ceiling and this documentation are unchanged.
 
 The dedicated `GET /profile/completeness` endpoint was **removed** — it was not
 in the approved contract and the score is already embedded in `ProfileOut`
 returned by `GET /profile/me` (`test_completeness_route_removed_but_embedded`).
 
-## Skill provenance (PR 2B)
+## Skill provenance (implemented in PR 2B)
 
-All skill functionality is deferred to PR 2B under the `/profile/me` namespace:
+All skill functionality is implemented in PR 2B under the `/profile/me` namespace:
 `GET/POST /profile/me/skills`, `GET/PATCH/DELETE /profile/me/skills/{id}`,
 `GET /profile/me/skill-suggestions`, `POST /profile/me/skills/from-resume`.
-Provenance (`candidate` vs `resume_confirmed`) and owner-checked, idempotent
-from-resume confirmation will be implemented there. `test_skill_routes_absent_in_2a`
-guards that none of these exist in PR 2A.
+Provenance (`candidate` vs `resume_confirmed`), duplicate detection, the
+100-skill cap, and owner-checked, atomic, idempotent from-resume
+confirmation are documented in [`docs/stage2-pr2b-api.md`](stage2-pr2b-api.md).
+The real-application route assertion in `test_app_integration.py` now locks
+the complete 17 + 7 operation surface.
 
 ## Two-PR split
 
 - **PR 2A (this branch):** the 17 routes above + completeness + API tests + this doc.
-- **PR 2B (follow-up):** all skill routes, the 83% milestone, and frontend integration.
+- **PR 2B (follow-up):** the seven skill routes and the 83% milestone.
+  Frontend integration remains deferred.
 
 ## Test-infrastructure changes (PR 2A)
 

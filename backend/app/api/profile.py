@@ -1,9 +1,12 @@
-"""Candidate Profile API (Stage 2, PR 2A).
+"""Candidate Profile API (Stage 2, PR 2A + PR 2B).
 
 CRUD over the Stage 1 profile data model plus an embedded completeness
-score. Skill routes are intentionally NOT part of PR 2A -- they land in
-PR 2B. The router is free of any ML import so it (and its tests) never
-pull in spaCy / SentenceTransformer / FAISS.
+score. PR 2A supplies the parent profile and the education / experience /
+projects / certifications collections; PR 2B adds the skill collection,
+resume-derived suggestions, and explicit from-resume confirmation. The
+router is free of any ML import so it (and its tests) never pull in spaCy /
+SentenceTransformer / FAISS; suggestions only read the skill list already
+stored on the resume by the upload pipeline.
 
 Paths follow the approved ``/profile/me`` convention. The parent profile
 and its preference sub-resource are read via ``GET /profile/me`` and
@@ -22,8 +25,16 @@ foreign and missing rows collapse into the same response and no
 existence/ownership information is leaked.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    Response,
+    status,
+)
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database.connection import get_db
@@ -33,8 +44,10 @@ from ..models.profile import (
     ProfileEducation,
     ProfileExperience,
     ProfileProject,
+    ProfileSkill,
     _utcnow,
 )
+from ..models.resume import Resume
 from ..schemas.profile import (
     CertificationIn,
     CertificationOut,
@@ -56,6 +69,7 @@ from ..schemas.profile import (
     MAX_PREFERRED_ROLES,
     MAX_PROJECTS,
     MAX_PROJECT_SKILLS,
+    MAX_SKILLS,
     PreferencesUpdate,
     ProfileBasicsUpdate,
     ProfileOut,
@@ -64,13 +78,26 @@ from ..schemas.profile import (
     ProjectPatch,
     SKILL_NAME_MAX,
     SkillCategory,
+    SkillFromResumeIn,
+    SkillIn,
+    SkillOut,
+    SkillPatch,
     SkillProficiency,
+    SkillSource,
+    SkillSuggestionOut,
     URL_MAX,
     WorkMode,
     merge_patch,
 )
 from ..services.auth import get_current_user_id
 from ..services.completeness import compute_completeness
+from ..services.skills import (
+    is_genuine_rename,
+    new_resume_skills,
+    skills_missing_from_resume,
+    unique_skills,
+)
+from ..utils.text import normalize_skill_name
 
 
 def _no_store(response: Response) -> None:
@@ -89,6 +116,12 @@ router = APIRouter(
 _ITEM_NOT_FOUND = "Not found."
 # Message for parent reads when the caller has no profile yet.
 _PROFILE_NOT_FOUND = "Profile not found."
+# Skill-specific errors (PR 2B).
+_SKILL_CONFLICT = "This skill already exists in your profile."
+_RESUME_NOT_FOUND = "Resume not found."
+_SKILL_NOT_IN_RESUME = (
+    "One or more selected skills are not present in the selected resume."
+)
 
 
 # ---------------------------------------------------------------------
@@ -167,6 +200,72 @@ def _enforce_cap(
             status_code=400,
             detail=f"You can save at most {cap} {label} entries.",
         )
+
+
+def _existing_skill_normalized(db: Session, profile_id: int) -> set[str]:
+    """Return the normalized names of every skill already on the profile."""
+
+    return set(
+        db.scalars(
+            select(ProfileSkill.normalized_name).where(
+                ProfileSkill.profile_id == profile_id
+            )
+        ).all()
+    )
+
+
+def _find_skill_by_normalized(
+    db: Session,
+    profile_id: int,
+    normalized: str,
+    exclude_id: int | None = None,
+):
+    """Find a profile skill by comparison form, optionally excluding one row."""
+
+    statement = select(ProfileSkill).where(
+        ProfileSkill.profile_id == profile_id,
+        ProfileSkill.normalized_name == normalized,
+    )
+
+    if exclude_id is not None:
+        statement = statement.where(ProfileSkill.id != exclude_id)
+
+    return db.scalar(statement)
+
+
+def _owned_resume_or_404(db: Session, user_id: int, resume_id: int) -> Resume:
+    """Resolve a resume owned by the caller, else the uniform resume 404.
+
+    Missing and foreign-owned resumes collapse into one response so the
+    endpoint never reveals whether another user's resume exists.
+    """
+
+    resume = db.scalar(
+        select(Resume).where(Resume.id == resume_id, Resume.user_id == user_id)
+    )
+
+    if resume is None:
+        raise HTTPException(status_code=404, detail=_RESUME_NOT_FOUND)
+
+    return resume
+
+
+def _commit_or_skill_conflict(db: Session) -> None:
+    """Commit, translating the skill unique-constraint race into a 409.
+
+    Any other integrity failure is re-raised (and surfaces as a server
+    error) instead of being misreported as a duplicate skill.
+    """
+
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+
+        if "normalized_name" not in str(getattr(exc, "orig", exc)):
+            raise
+
+        raise HTTPException(status_code=409, detail=_SKILL_CONFLICT)
 
 
 def _touch(profile: CandidateProfile) -> None:
@@ -469,6 +568,221 @@ def update_certification(
 def delete_certification(item_id: int, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
     profile = _profile_or_404_for_item(db, user_id)
     row = _owned_item_or_404(db, profile, ProfileCertification, item_id)
+    db.delete(row)
+    _touch(profile)
+    db.commit()
+    return None
+
+
+# ---------------------------------------------------------------------
+# Skills (PR 2B)
+#
+# Provenance is server-controlled: a manual create is always
+# ``candidate`` with no resume reference, while from-resume confirmation
+# is always ``resume_confirmed`` pointing at the caller's own resume.
+# Request bodies reject ``source`` / ``source_resume_id`` (extra="forbid").
+#
+# A genuine rename (a change beyond case/whitespace) of a
+# ``resume_confirmed`` skill resets its provenance to ``candidate``,
+# because the new name no longer matches what the resume evidenced. A
+# cosmetic rename preserves provenance. Deleting the source resume keeps
+# the skill and its ``resume_confirmed`` source while the FK nulls
+# ``source_resume_id``.
+# ---------------------------------------------------------------------
+
+@router.get("/me/skills", response_model=list[SkillOut])
+def list_skills(
+    user_id: int = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    profile = _require_profile(db, user_id)
+    rows = db.scalars(
+        select(ProfileSkill)
+        .where(ProfileSkill.profile_id == profile.id)
+        .order_by(ProfileSkill.id)
+    ).all()
+    return list(rows)
+
+
+@router.post(
+    "/me/skills",
+    response_model=SkillOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_skill(
+    body: SkillIn,
+    user_id: int = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    profile = _get_or_create_profile(db, user_id)
+
+    if _find_skill_by_normalized(
+        db, profile.id, normalize_skill_name(body.name)
+    ) is not None:
+        raise HTTPException(status_code=409, detail=_SKILL_CONFLICT)
+
+    _enforce_cap(db, profile, ProfileSkill, MAX_SKILLS, "skills")
+
+    row = ProfileSkill(
+        profile_id=profile.id,
+        name=body.name,
+        category=body.category.value,
+        proficiency=body.proficiency.value if body.proficiency else None,
+        source=SkillSource.candidate.value,
+        source_resume_id=None,
+    )
+    db.add(row)
+    _touch(profile)
+    _commit_or_skill_conflict(db)
+    db.refresh(row)
+    return row
+
+
+@router.get("/me/skill-suggestions", response_model=list[SkillSuggestionOut])
+def get_skill_suggestions(
+    resume_id: int = Query(..., ge=1),
+    user_id: int = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    """Suggest resume skills the profile does not already contain.
+
+    Suggestions are read-only: nothing is stored until the candidate
+    explicitly confirms them through ``POST /me/skills/from-resume``.
+    """
+
+    profile = _require_profile(db, user_id)
+    resume = _owned_resume_or_404(db, user_id, resume_id)
+    existing = _existing_skill_normalized(db, profile.id)
+
+    return [
+        SkillSuggestionOut(
+            name=display,
+            category=SkillCategory.technical,
+            resume_id=resume.id,
+        )
+        for display, _normalized in new_resume_skills(resume.skills, existing)
+    ]
+
+
+@router.post("/me/skills/from-resume", response_model=list[SkillOut])
+def confirm_resume_skills(
+    body: SkillFromResumeIn,
+    user_id: int = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    """Explicitly confirm a subset of a resume's skills, atomically.
+
+    Every requested skill must already be present on the caller's resume.
+    Skills already on the profile are left untouched, which makes repeated
+    confirmations idempotent. Validation happens before any row is added,
+    and the batch is written with a single commit, so a failure writes
+    nothing at all.
+    """
+
+    resume = _owned_resume_or_404(db, user_id, body.resume_id)
+
+    if skills_missing_from_resume(body.skills, resume.skills):
+        raise HTTPException(status_code=400, detail=_SKILL_NOT_IN_RESUME)
+
+    profile = _get_or_create_profile(db, user_id)
+
+    existing_rows = db.scalars(
+        select(ProfileSkill)
+        .where(ProfileSkill.profile_id == profile.id)
+        .order_by(ProfileSkill.id)
+    ).all()
+    existing = {row.normalized_name: row for row in existing_rows}
+
+    requested = unique_skills(body.skills)
+    new_skills = [
+        (display, normalized)
+        for display, normalized in requested
+        if normalized not in existing
+    ]
+
+    if len(existing_rows) + len(new_skills) > MAX_SKILLS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"You can save at most {MAX_SKILLS} skills entries.",
+        )
+
+    created: list[tuple[str, ProfileSkill]] = []
+
+    for display, normalized in new_skills:
+        row = ProfileSkill(
+            profile_id=profile.id,
+            name=display,
+            category=body.category.value,
+            proficiency=None,
+            source=SkillSource.resume_confirmed.value,
+            source_resume_id=resume.id,
+        )
+        db.add(row)
+        created.append((normalized, row))
+
+    if created:
+        _touch(profile)
+        _commit_or_skill_conflict(db)
+
+        for _normalized, row in created:
+            db.refresh(row)
+
+    rows = dict(existing)
+    rows.update({normalized: row for normalized, row in created})
+
+    return [rows[normalized] for _display, normalized in requested]
+
+
+@router.get("/me/skills/{item_id}", response_model=SkillOut)
+def get_skill(
+    item_id: int,
+    user_id: int = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    profile = _profile_or_404_for_item(db, user_id)
+    return _owned_item_or_404(db, profile, ProfileSkill, item_id)
+
+
+@router.patch("/me/skills/{item_id}", response_model=SkillOut)
+def update_skill(
+    item_id: int,
+    body: SkillPatch,
+    user_id: int = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    profile = _profile_or_404_for_item(db, user_id)
+    row = _owned_item_or_404(db, profile, ProfileSkill, item_id)
+
+    validated = merge_patch(
+        body, {field: getattr(row, field) for field in SkillIn.model_fields}
+    )
+    renamed = is_genuine_rename(row.name, validated.name)
+
+    if renamed:
+        if _find_skill_by_normalized(
+            db,
+            profile.id,
+            normalize_skill_name(validated.name),
+            exclude_id=row.id,
+        ) is not None:
+            raise HTTPException(status_code=409, detail=_SKILL_CONFLICT)
+
+        # The stored name no longer matches the resume evidence.
+        if row.source == SkillSource.resume_confirmed.value:
+            row.source = SkillSource.candidate.value
+            row.source_resume_id = None
+
+    _apply_model(row, validated.model_dump())
+    _touch(profile)
+    _commit_or_skill_conflict(db)
+    db.refresh(row)
+    return row
+
+
+@router.delete("/me/skills/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_skill(item_id: int, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
+    profile = _profile_or_404_for_item(db, user_id)
+    row = _owned_item_or_404(db, profile, ProfileSkill, item_id)
     db.delete(row)
     _touch(profile)
     db.commit()
