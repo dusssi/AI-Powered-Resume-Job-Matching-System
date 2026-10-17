@@ -547,3 +547,77 @@ def test_phase3_resume_suggestions_are_read_only_until_explicit_confirmation():
         "/profile/me/skills", headers=headers,
         json={"name": "Invented", "source": "resume_confirmed"},
     ).status_code == 422
+
+
+# --- Matching endpoint: provider-error logging (security regression) --------
+
+
+def test_provider_request_error_does_not_log_provider_credentials(
+    monkeypatch, caplog
+):
+    """Security regression for the matching endpoint.
+
+    ``fetch_jobs`` calls ``response.raise_for_status()``, whose
+    ``requests.HTTPError`` embeds the full provider URL -- and that
+    URL's query string carries ``ADZUNA_APP_ID`` / ``ADZUNA_APP_KEY``.
+    The endpoint must keep returning its generic 500 without letting
+    the URL, the credentials, or any exception detail into the logs.
+    Before the fix, ``logger.exception`` wrote the traceback (including
+    the exception string with the credentialed URL) to the log.
+    """
+
+    import logging
+
+    import requests
+
+    from backend.app.models import Resume
+
+    user = _seed_user()
+    session = SessionLocal()
+    try:
+        resume = Resume(
+            user_id=user.id,
+            filename="candidate.pdf",
+            file_path="/tmp/not-a-real-file.pdf",
+            extracted_text="Python SQL Docker",
+            skills=["Python", "SQL", "Docker"],
+        )
+        session.add(resume)
+        session.commit()
+        resume_id = resume.id
+    finally:
+        session.close()
+
+    def _raise_http_error(*args, **kwargs):
+        raise requests.HTTPError(
+            "401 Client Error: Unauthorized for url: "
+            "https://api.adzuna.com/v1/api/jobs/in/search/1"
+            "?app_id=SUPERSECRET_ID&app_key=SUPERSECRET_KEY"
+        )
+
+    monkeypatch.setattr(
+        "backend.app.api.matching.search_live_jobs",
+        _raise_http_error,
+    )
+
+    with caplog.at_level(logging.DEBUG, logger="backend.app.api.matching"):
+        response = client.get(
+            f"/jobs/match/{resume_id}",
+            headers=_auth_headers(user),
+        )
+
+    # Existing behaviour preserved: generic 500, no internals in the body.
+    assert response.status_code == 500
+    assert (
+        response.json()["detail"]
+        == "Job matching failed. Please try again later."
+    )
+    assert "SUPERSECRET" not in response.text
+
+    # The captured log output must contain none of the provider's
+    # URL, query string, or credentials -- not even in a traceback.
+    assert "SUPERSECRET" not in caplog.text
+    assert "api.adzuna.com" not in caplog.text
+    assert "app_id" not in caplog.text
+    assert "app_key" not in caplog.text
+    assert "for url" not in caplog.text

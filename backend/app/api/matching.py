@@ -1,5 +1,6 @@
 import logging
 
+import requests
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -90,7 +91,29 @@ def match_resume_to_jobs(
             detail=str(exc),
         )
 
+    except requests.RequestException as exc:
+        # Deliberately log only the exception class, never the
+        # exception message or traceback: requests' HTTPError embeds
+        # the full provider URL, whose query string carries
+        # ADZUNA_APP_ID / ADZUNA_APP_KEY (set in job_fetcher), and
+        # those must never reach the logs.
+        logger.warning(
+            "Job matching: provider request failed for resume %s "
+            "(user %s, %s)",
+            resume_id,
+            user_id,
+            type(exc).__name__,
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail="Job matching failed. Please try again later.",
+        )
+
     except Exception:
+        # Non-provider failures (embedding/FAISS pipeline, etc.):
+        # tracebacks cannot contain provider URLs or credentials,
+        # so full logging is retained for debuggability.
         logger.exception(
             "Job matching failed for resume %s (user %s)",
             resume_id,
