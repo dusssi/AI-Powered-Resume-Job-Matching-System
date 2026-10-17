@@ -1,10 +1,11 @@
 import { useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { loginUser } from "../services/api"
 
 
 function Login() {
   const navigate = useNavigate()
+  const location = useLocation()
 
   const [form, setForm] = useState({
     email: "",
@@ -63,7 +64,7 @@ function Login() {
         })
       )
 
-      navigate("/upload-resume")
+      navigate(location.state?.from || "/upload-resume", { replace: Boolean(location.state?.sessionExpired) })
     } catch (err) {
       console.error(err)
       setError(err.message || "Login failed.")
@@ -90,17 +91,29 @@ function Login() {
             Login to continue to your AI-powered job matching.
           </p>
 
+          {location.state?.sessionExpired && (
+            <p role="alert" className="mt-6 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              Your session expired. Please sign in again to continue.
+            </p>
+          )}
+          {!location.state?.sessionExpired && location.state?.from && (
+            <p role="status" className="mt-6 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+              Sign in to continue where you left off.
+            </p>
+          )}
+
           <form
             onSubmit={handleSubmit}
             className="mt-8 space-y-5"
           >
 
             <div>
-              <label className="text-sm font-medium text-gray-700">
+              <label htmlFor="login-email" className="text-sm font-medium text-gray-700">
                 Email
               </label>
 
               <input
+                id="login-email"
                 type="email"
                 name="email"
                 value={form.email}
@@ -112,11 +125,12 @@ function Login() {
             </div>
 
             <div>
-              <label className="text-sm font-medium text-gray-700">
+              <label htmlFor="login-password" className="text-sm font-medium text-gray-700">
                 Password
               </label>
 
               <input
+                id="login-password"
                 type="password"
                 name="password"
                 value={form.password}
@@ -128,7 +142,7 @@ function Login() {
             </div>
 
             {error && (
-              <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+              <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
                 {error}
               </div>
             )}

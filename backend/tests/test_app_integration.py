@@ -336,3 +336,214 @@ def test_profile_responses_are_not_cached():
 
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
+
+
+# --- Phase 3 frontend-shaped requests against the genuine app ---------------
+
+
+def test_phase3_basics_and_preferences_replacement_payloads_on_real_app():
+    user = _seed_user()
+    headers = _auth_headers(user)
+
+    options = client.get("/profile/options", headers=headers)
+    assert options.status_code == 200
+    assert "technology" in options.json()["domains"]
+    assert options.json()["limits"]["max_preferred_locations"] == 10
+    assert client.get("/profile/me", headers=headers).json() == {
+        "detail": "Profile not found."
+    }
+
+    # The frontend sends every PUT key. Omitted/empty fields must not be
+    # filled by the browser from response-only data such as completeness.
+    basics = {
+        "headline": "Engineer",
+        "professional_summary": "I build useful tools.",
+        "current_city": "Panipat",
+        "current_state": "Haryana",
+        "current_country": "India",
+        "phone": None,
+        "linkedin_url": None,
+        "portfolio_url": None,
+        "github_url": None,
+        "experience_level": "mid",
+        "total_experience_years": 3.5,
+    }
+    created = client.put("/profile/me", headers=headers, json=basics)
+    assert created.status_code == 200, created.text
+    assert created.json()["headline"] == "Engineer"
+    assert created.json()["completeness"]["percent"] <= 83
+
+    preferences = {
+        "preferred_domains": ["technology"],
+        "preferred_roles": ["Software Engineer"],
+        "preferred_locations": [
+            {"city": "Panipat", "state": "Haryana", "country": "India"}
+        ],
+        "preferred_work_modes": ["remote"],
+        "open_to_relocation": True,
+        "career_goals": "Find a role building useful tools.",
+    }
+    saved = client.put("/profile/me/preferences", headers=headers, json=preferences)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["preferred_locations"] == preferences["preferred_locations"]
+    assert saved.json()["preferred_roles"] == ["Software Engineer"]
+    assert saved.json()["headline"] == "Engineer"
+    assert saved.json()["completeness"] == client.get(
+        "/profile/me", headers=headers
+    ).json()["completeness"]
+
+    cleared = client.put(
+        "/profile/me/preferences", headers=headers,
+        json={
+            "preferred_domains": [], "preferred_roles": [],
+            "preferred_locations": [], "preferred_work_modes": [],
+            "open_to_relocation": False, "career_goals": None,
+        },
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["preferred_roles"] == []
+    assert cleared.json()["preferred_locations"] == []
+    assert cleared.json()["headline"] == "Engineer"
+    assert client.get("/profile/me/preferences", headers=headers).json() == (
+        cleared.json()
+    )
+
+
+def test_phase3_collection_crud_payloads_on_real_app():
+    user = _seed_user()
+    headers = _auth_headers(user)
+    cases = [
+        (
+            "education",
+            {
+                "institution": "North University", "degree": None,
+                "field_of_study": None, "start_date": None, "end_date": None,
+                "is_ongoing": False, "grade": None, "description": None,
+                "sort_order": 0,
+            },
+            {"degree": "M.Tech"}, "degree", "M.Tech",
+        ),
+        (
+            "experience",
+            {
+                "employment_type": "full_time", "company": "Acme",
+                "title": "Engineer", "location": None, "work_mode": "remote",
+                "start_date": "2023-01-01", "end_date": None,
+                "is_current": True, "description": None, "sort_order": 0,
+            },
+            {"description": "Built reliable tools."},
+            "description", "Built reliable tools.",
+        ),
+        (
+            "projects",
+            {
+                "name": "Search Tool", "role": None, "description": None,
+                "url": "https://example.test/search", "start_date": None,
+                "end_date": None, "skills": ["Python", "SQL"],
+                "sort_order": 0,
+            },
+            {"role": "Lead"}, "role", "Lead",
+        ),
+        (
+            "certifications",
+            {
+                "name": "Cloud Certified", "issuing_organization": None,
+                "issue_date": "2025-01-01", "expiry_date": None,
+                "credential_id": None, "credential_url": None,
+            },
+            {"issuing_organization": "Acme"},
+            "issuing_organization", "Acme",
+        ),
+    ]
+
+    for collection, body, patch, edited_field, edited_value in cases:
+        path = f"/profile/me/{collection}"
+        created = client.post(path, headers=headers, json=body)
+        assert created.status_code == 201, (collection, created.text)
+        item_id = created.json()["id"]
+        current = client.get("/profile/me", headers=headers)
+        assert current.status_code == 200
+        assert current.json()[collection][0]["id"] == item_id
+        assert "completeness" in current.json()
+
+        updated = client.patch(
+            f"{path}/{item_id}", headers=headers, json=patch
+        )
+        assert updated.status_code == 200, (collection, updated.text)
+        assert updated.json()[edited_field] == edited_value
+        assert client.get("/profile/me", headers=headers).json()[
+            collection
+        ][0][edited_field] == edited_value
+
+        deleted = client.delete(f"{path}/{item_id}", headers=headers)
+        assert deleted.status_code == 204, (collection, deleted.text)
+        assert client.get("/profile/me", headers=headers).json()[collection] == []
+
+
+def test_phase3_resume_suggestions_are_read_only_until_explicit_confirmation():
+    from backend.app.models import Resume
+
+    user = _seed_user()
+    headers = _auth_headers(user)
+    session = SessionLocal()
+    try:
+        resume = Resume(
+            user_id=user.id,
+            filename="candidate.pdf",
+            file_path="/tmp/not-a-real-file.pdf",
+            extracted_text="Python SQL Docker",
+            skills=["Python", "SQL", "Docker"],
+        )
+        session.add(resume)
+        session.commit()
+        resume_id = resume.id
+    finally:
+        session.close()
+
+    history = client.get("/resumes/my", headers=headers)
+    assert history.status_code == 200
+    assert history.json()["resumes"][0]["resume_id"] == resume_id
+
+    manual = client.post(
+        "/profile/me/skills", headers=headers,
+        json={"name": "Python", "category": "technical", "proficiency": None},
+    )
+    assert manual.status_code == 201, manual.text
+    assert manual.json()["source"] == "candidate"
+    assert manual.json()["source_resume_id"] is None
+    duplicate = client.post(
+        "/profile/me/skills", headers=headers, json={"name": " python "}
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json()["detail"] == "This skill already exists in your profile."
+
+    before = client.get("/profile/me", headers=headers).json()
+    suggestions = client.get(
+        f"/profile/me/skill-suggestions?resume_id={resume_id}", headers=headers
+    )
+    assert suggestions.status_code == 200, suggestions.text
+    assert suggestions.json() == [
+        {"name": "SQL", "category": "technical", "source": "resume", "resume_id": resume_id},
+        {"name": "Docker", "category": "technical", "source": "resume", "resume_id": resume_id},
+    ]
+    assert client.get("/profile/me", headers=headers).json() == before
+    assert len(client.get("/profile/me/skills", headers=headers).json()) == 1
+
+    confirmed = client.post(
+        "/profile/me/skills/from-resume", headers=headers,
+        json={"resume_id": resume_id, "skills": ["SQL", "Docker"], "category": "technical"},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    assert [row["name"] for row in confirmed.json()] == ["SQL", "Docker"]
+    assert all(row["source"] == "resume_confirmed" for row in confirmed.json())
+    assert all(row["source_resume_id"] == resume_id for row in confirmed.json())
+    after = client.get("/profile/me", headers=headers).json()
+    assert len(after["skills"]) == 3
+    assert after["completeness"]["percent"] <= 83
+    assert client.get(
+        f"/profile/me/skill-suggestions?resume_id={resume_id}", headers=headers
+    ).json() == []
+    assert client.post(
+        "/profile/me/skills", headers=headers,
+        json={"name": "Invented", "source": "resume_confirmed"},
+    ).status_code == 422

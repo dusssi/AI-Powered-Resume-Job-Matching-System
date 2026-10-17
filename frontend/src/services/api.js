@@ -1,4 +1,4 @@
-const API_BASE = "http://127.0.0.1:8000"
+import { apiUrl } from "./apiConfig"
 
 
 // Register user
@@ -8,7 +8,7 @@ export async function registerUser(
   password
 ) {
   const response = await fetch(
-    `${API_BASE}/auth/register`,
+    apiUrl("/auth/register"),
     {
       method: "POST",
       headers: {
@@ -40,7 +40,7 @@ export async function loginUser(
   password
 ) {
   const response = await fetch(
-    `${API_BASE}/auth/login`,
+    apiUrl("/auth/login"),
     {
       method: "POST",
       headers: {
@@ -82,7 +82,7 @@ export async function uploadResume(file) {
   formData.append("file", file)
 
   const response = await fetch(
-    `${API_BASE}/resumes/upload`,
+    apiUrl("/resumes/upload"),
     {
       method: "POST",
       headers: {
@@ -120,7 +120,7 @@ export async function getMatchedJobs(
   }
 
   const response = await fetch(
-    `${API_BASE}/jobs/match/${resumeId}?top_k=${topK}`,
+    apiUrl(`/jobs/match/${resumeId}?top_k=${topK}`),
     {
       method: "GET",
       headers: {
@@ -154,7 +154,7 @@ export async function getResume(resumeId) {
   }
 
   const response = await fetch(
-    `${API_BASE}/resumes/${resumeId}`,
+    apiUrl(`/resumes/${resumeId}`),
     {
       method: "GET",
       headers: {
@@ -188,7 +188,7 @@ export async function getMyResumes() {
   }
 
   const response = await fetch(
-    `${API_BASE}/resumes/my`,
+    apiUrl("/resumes/my"),
     {
       method: "GET",
       headers: {
