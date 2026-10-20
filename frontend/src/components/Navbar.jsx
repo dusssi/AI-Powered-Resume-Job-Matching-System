@@ -39,11 +39,10 @@ function Navbar() {
                     <Link to="/profile" className={linkClasses("/profile")} aria-current={isActive("/profile") ? "page" : undefined}>My Profile</Link>
                   </>
                 ) : (
-                  // Recruiter workspaces arrive in a later phase;
-                  // the role is shown so navigation stays honest.
-                  <span className="rounded-lg bg-slate-100 px-3 py-2 text-sm font-medium text-slate-700">
-                    Recruiter workspace
-                  </span>
+                  <>
+                    <Link to="/recruiter" className={linkClasses("/recruiter")} aria-current={isActive("/recruiter") ? "page" : undefined}>Recruiter Dashboard</Link>
+                    <Link to="/recruiter/candidates" className={linkClasses("/recruiter/candidates")} aria-current={isActive("/recruiter/candidates") ? "page" : undefined}>Candidates</Link>
+                  </>
                 )}
                 <button type="button" onClick={handleLogout} className="ml-1 rounded-lg bg-slate-950 px-3 py-2 text-sm font-semibold text-white hover:bg-slate-800">Logout</button>
               </>

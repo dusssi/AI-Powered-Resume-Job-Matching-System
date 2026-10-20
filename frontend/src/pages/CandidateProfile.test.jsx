@@ -67,6 +67,26 @@ describe("Candidate Profile page", () => {
     expect(screen.getByText("Basics saved.")).toBeTruthy()
   })
 
+  it("keeps an unrelated 404 as a retryable error instead of inventing an empty profile", async () => {
+    api.getProfile.mockRejectedValueOnce(new api.ProfileApiError(404, "Not found."))
+    renderProfile()
+
+    expect(await screen.findByText("We couldn't load your profile")).toBeTruthy()
+    expect(screen.getByText("Not found.")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy()
+    expect(screen.queryByText(/No profile yet/)).toBeNull()
+    expect(screen.queryByRole("region", { name: "The essentials" })).toBeNull()
+  })
+
+  it("keeps a server failure on the first read as an error, not a new profile", async () => {
+    api.getProfile.mockRejectedValueOnce(new api.ProfileApiError(500, "Database unavailable."))
+    renderProfile()
+
+    expect(await screen.findByText("Database unavailable.")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy()
+    expect(screen.queryByText(/No profile yet/)).toBeNull()
+  })
+
   it("blocks invalid basics locally and shows server 422 fields without clearing the draft", async () => {
     api.saveProfileBasics.mockRejectedValueOnce(new api.ProfileApiError(422, "headline: Too long", [
       { loc: ["body", "headline"], msg: "Too long" },

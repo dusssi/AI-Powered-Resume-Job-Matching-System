@@ -107,11 +107,17 @@ def _seed_user(role, name):
         session.close()
 
 
-def _seed_candidate(name, skills, resume_text=""):
+def _seed_candidate(
+    name,
+    skills,
+    resume_text="",
+    city=None,
+    resume_filename="resume.pdf",
+):
     user = _seed_user("candidate", name)
     session = SessionLocal()
     try:
-        profile = CandidateProfile(user_id=user.id)
+        profile = CandidateProfile(user_id=user.id, current_city=city)
         session.add(profile)
         session.flush()
         for skill in skills:
@@ -127,7 +133,7 @@ def _seed_candidate(name, skills, resume_text=""):
             session.add(
                 Resume(
                     user_id=user.id,
-                    filename="resume.pdf",
+                    filename=resume_filename,
                     file_path="/tmp/not-a-real-file.pdf",
                     extracted_text=resume_text,
                     skills=skills,
@@ -185,6 +191,8 @@ def _patch_embeddings(monkeypatch):
 
 def test_recruiter_routes_require_authentication(client):
     assert client.get("/recruiter/jobs").status_code == 401
+    assert client.get("/recruiter/candidates").status_code == 401
+    assert client.get("/recruiter/candidates?job_id=1").status_code == 401
 
 
 def test_candidate_is_forbidden_from_recruiter_routes(client):
@@ -193,6 +201,12 @@ def test_candidate_is_forbidden_from_recruiter_routes(client):
         "/recruiter/jobs", headers=_auth(candidate)
     )
     assert response.status_code == 403
+
+    directory = client.get(
+        "/recruiter/candidates?job_id=1",
+        headers=_auth(candidate),
+    )
+    assert directory.status_code == 403
 
 
 def test_wrong_role_cannot_create_posting(client):
@@ -372,6 +386,7 @@ def test_blind_posting_masks_candidate_identifiers(client):
         "Jane Doe",
         ["Python"],
         resume_text="Jane Doe python developer",
+        city="Pune",
     )
 
     response = client.get(
@@ -381,9 +396,11 @@ def test_blind_posting_masks_candidate_identifiers(client):
 
     entry = response.json()["candidates"][0]
 
-    # Direct identifiers are masked...
+    # Direct identifiers are masked, including the flattened location...
     assert entry["name"] == "Hidden candidate"
     assert entry["current_location"] is None
+    assert "Jane Doe" not in response.text
+    assert "Pune" not in response.text
     # ...but job-relevant qualifications remain visible.
     assert "Python" in entry["skills"]
     assert entry["explanation"]
@@ -393,7 +410,11 @@ def test_blind_detail_withholds_raw_resume_text(client):
     recruiter = _seed_user("recruiter", "Riley")
     posting = _seed_posting(recruiter.id, is_blind=True)
     candidate = _seed_candidate(
-        "Jane Doe", ["Python"], resume_text="Jane Doe python"
+        "Jane Doe",
+        ["Python"],
+        resume_text="Jane Doe python",
+        city="Pune",
+        resume_filename="jane-doe-resume.pdf",
     )
 
     detail = client.get(
@@ -405,7 +426,117 @@ def test_blind_detail_withholds_raw_resume_text(client):
     body = detail.json()
     assert body["name"] == "Hidden candidate"
     assert body["phone"] is None
+    assert body["current_city"] is None
+    assert body["current_state"] is None
+    assert body["current_country"] is None
+    assert body["linkedin_url"] is None
+    assert body["github_url"] is None
+    assert "email" not in body
+    assert "resume_text" not in body
     assert "resumes" in body
+
+    # Resume metadata stays available for review, but the filename
+    # (often "jane-doe-resume.pdf") is withheld along with the raw text.
+    resume = body["resumes"][0]
+    assert resume["filename"] is None
+    assert resume["resume_id"] > 0
+
+    for token in ("Jane Doe", "Pune", "jane-doe-resume.pdf"):
+        assert token not in detail.text
+
+
+def test_blind_candidate_directory_with_owned_posting_masks_identifiers(client):
+    recruiter = _seed_user("recruiter", "Riley")
+    posting = _seed_posting(recruiter.id, is_blind=True)
+    candidate = _seed_candidate(
+        "Jane Doe",
+        ["Python"],
+        resume_text="Jane Doe python",
+        city="Pune",
+        resume_filename="jane-doe-resume.pdf",
+    )
+
+    response = client.get(
+        f"/recruiter/candidates?job_id={posting.id}",
+        headers=_auth(recruiter),
+    )
+
+    assert response.status_code == 200
+    [entry] = response.json()
+
+    # Direct identifiers are masked...
+    assert entry["name"] == "Hidden candidate"
+    assert entry["current_city"] is None
+    assert entry["current_state"] is None
+    assert entry["current_country"] is None
+    assert "email" not in entry
+    # ...while the internal id and job-relevant facts remain usable.
+    assert entry["user_id"] == candidate.id
+    assert entry["skills"] == ["Python"]
+    assert entry["resume_count"] == 1
+    assert entry["latest_resume_id"]
+
+    for token in ("Jane Doe", "Pune", "jane-doe-resume.pdf"):
+        assert token not in response.text
+
+
+def test_blind_candidate_directory_rejects_foreign_posting(client):
+    recruiter = _seed_user("recruiter", "Riley")
+    owner = _seed_user("recruiter", "Other Recruiter")
+    foreign = _seed_posting(owner.id, is_blind=True)
+    _seed_candidate("Jane Doe", ["Python"], city="Pune")
+
+    response = client.get(
+        f"/recruiter/candidates?job_id={foreign.id}",
+        headers=_auth(recruiter),
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Job posting not found."
+    # Ownership failure never falls back to an unmasked directory.
+    assert "Jane Doe" not in response.text
+
+
+def test_non_blind_candidate_directory_with_owned_posting_reveals_identifiers(client):
+    recruiter = _seed_user("recruiter", "Riley")
+    posting = _seed_posting(recruiter.id, is_blind=False)
+    _seed_candidate("Jane Doe", ["Python"], city="Pune")
+
+    response = client.get(
+        f"/recruiter/candidates?job_id={posting.id}",
+        headers=_auth(recruiter),
+    )
+
+    assert response.status_code == 200
+    [entry] = response.json()
+    assert entry["name"] == "Jane Doe"
+    assert entry["current_city"] == "Pune"
+
+
+def test_blind_shortlist_masks_candidate_name(client):
+    recruiter = _seed_user("recruiter", "Riley")
+    posting = _seed_posting(recruiter.id, is_blind=True)
+    candidate = _seed_candidate("Jane Doe", ["Python"])
+    headers = _auth(recruiter)
+
+    created = client.post(
+        f"/recruiter/jobs/{posting.id}/shortlist/{candidate.id}",
+        headers=headers,
+        json={"status": "shortlisted", "note": "Strong fit"},
+    )
+
+    assert created.status_code == 201, created.text
+    assert created.json()["candidate_name"] == "Hidden candidate"
+    assert created.json()["note"] == "Strong fit"
+    assert "Jane Doe" not in created.text
+
+    listed = client.get(
+        f"/recruiter/jobs/{posting.id}/shortlist", headers=headers
+    )
+    assert listed.status_code == 200
+    assert listed.json()[0]["candidate_name"] == "Hidden candidate"
+    assert listed.json()[0]["candidate_user_id"] == candidate.id
+    assert "Jane Doe" not in listed.text
 
 
 def test_non_blind_posting_reveals_identifiers(client):

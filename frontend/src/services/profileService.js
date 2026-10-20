@@ -1,13 +1,47 @@
 import { notifySessionExpired } from "./authService"
 import { apiUrl } from "./apiConfig"
 
+// The backend's GET /profile/me returns 404 with this exact detail
+// when the signed-in candidate has not created a profile yet. It is
+// an initialization state, not a failed read. Keep the marker in one
+// place so the page does not depend on a presentation string check.
+export const PROFILE_NOT_FOUND_DETAIL = "Profile not found."
+
 export class ProfileApiError extends Error {
-  constructor(status, message, issues = []) {
+  constructor(status, message, issues = [], detail = null) {
     super(message)
     this.name = "ProfileApiError"
     this.status = status
     this.issues = issues
+    // Raw server `detail` (when it is a string), kept separately from
+    // the user-facing message so callers can classify responses
+    // without parsing display text.
+    this.detail = typeof detail === "string" ? detail : null
   }
+}
+
+/**
+ * True only for the first-time-profile response from GET /profile/me.
+ *
+ * A 404 is not enough on its own: an unrelated missing route, a proxy
+ * 404, or any other API failure must still surface as an error. The
+ * server detail (or the already-normalized message for callers that
+ * construct the error directly) must identify the missing profile.
+ */
+export function isMissingProfileError(error) {
+  if (!error || error.status !== 404) return false
+
+  const detail =
+    typeof error.detail === "string" && error.detail.trim()
+      ? error.detail
+      : typeof error.message === "string"
+        ? error.message
+        : ""
+
+  return detail
+    .trim()
+    .replace(/[.!?]+$/, "")
+    .toLowerCase() === "profile not found"
 }
 
 function responseMessage(status, data) {
@@ -82,6 +116,7 @@ async function request(path, { method = "GET", body, signal } = {}) {
       response.status,
       responseMessage(response.status, data),
       Array.isArray(data?.detail) ? data.detail : [],
+      typeof data?.detail === "string" ? data.detail : null,
     )
   }
 

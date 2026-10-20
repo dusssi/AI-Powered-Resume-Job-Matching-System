@@ -76,6 +76,9 @@ _NO_STORE_FIELDS = (
     "current_city",
     "current_state",
     "current_country",
+    # Ranked results flatten the location into one field, so it needs
+    # the same treatment as the structured city/state/country values.
+    "current_location",
 )
 
 
@@ -204,6 +207,18 @@ def _apply_blind(data: dict, blind: bool) -> dict:
     # Raw resume text is withheld in blind mode (it usually
     # contains the candidate's name and contact details).
     masked.pop("resume_text", None)
+
+    # Resume filenames frequently contain the candidate's name, so the
+    # metadata list keeps only neutral facts (id, upload time, parsed
+    # skills and size) while the filename is removed entirely.
+    resumes = masked.get("resumes")
+    if isinstance(resumes, list):
+        masked["resumes"] = [
+            {**resume, "filename": None}
+            if isinstance(resume, dict)
+            else resume
+            for resume in resumes
+        ]
 
     return masked
 
@@ -339,9 +354,21 @@ def search_candidates(
     location: str | None = Query(default=None, max_length=200),
     experience_level: str | None = Query(default=None, max_length=30),
     domain: str | None = Query(default=None, max_length=80),
+    job_id: int | None = Query(default=None, ge=1),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    # The directory is job-agnostic by default, but when the caller
+    # supplies an owned posting its blind-hiring flag applies to the
+    # results. Ownership is enforced by _get_owned_posting, so a
+    # recruiter cannot learn another recruiter's posting mode.
+    posting = (
+        _get_owned_posting(db, user.id, job_id)
+        if job_id is not None
+        else None
+    )
+    blind = bool(posting is not None and posting.is_blind)
+
     summaries = _candidate_summaries(db)
 
     filtered = filter_candidates(
@@ -354,21 +381,27 @@ def search_candidates(
     )
 
     return [
-        {
-            "user_id": item["user_id"],
-            "name": item["name"],
-            "headline": item["headline"],
-            "current_city": item["current_city"],
-            "current_state": item["current_state"],
-            "current_country": item["current_country"],
-            "experience_level": item["experience_level"],
-            "total_experience_years": item["total_experience_years"],
-            "skills": item["skills"],
-            "resume_count": item["resume_count"],
-            "latest_resume_id": item["resume_id"],
-        }
+        _candidate_summary_out(item, blind=blind)
         for item in filtered
     ]
+
+
+def _candidate_summary_out(item: dict, *, blind: bool) -> dict:
+    data = {
+        "user_id": item["user_id"],
+        "name": item["name"],
+        "headline": item["headline"],
+        "current_city": item["current_city"],
+        "current_state": item["current_state"],
+        "current_country": item["current_country"],
+        "experience_level": item["experience_level"],
+        "total_experience_years": item["total_experience_years"],
+        "skills": item["skills"],
+        "resume_count": item["resume_count"],
+        "latest_resume_id": item["resume_id"],
+    }
+
+    return _apply_blind(data, blind)
 
 
 # ---------------------------------------------------------------------
@@ -583,7 +616,7 @@ def list_shortlist(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    _get_owned_posting(db, user.id, posting_id)
+    posting = _get_owned_posting(db, user.id, posting_id)
 
     rows = db.scalars(
         select(Shortlist)
@@ -599,7 +632,11 @@ def list_shortlist(
     }
 
     return [
-        _shortlist_out(row, names.get(row.candidate_user_id, "Candidate"))
+        _shortlist_out(
+            row,
+            names.get(row.candidate_user_id, "Candidate"),
+            blind=posting.is_blind,
+        )
         for row in rows
     ]
 
@@ -616,7 +653,7 @@ def upsert_shortlist(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    _get_owned_posting(db, user.id, posting_id)
+    posting = _get_owned_posting(db, user.id, posting_id)
 
     candidate = db.scalar(
         select(User).where(
@@ -653,7 +690,11 @@ def upsert_shortlist(
     db.commit()
     db.refresh(row)
 
-    return _shortlist_out(row, candidate.name)
+    return _shortlist_out(
+        row,
+        candidate.name,
+        blind=posting.is_blind,
+    )
 
 
 @router.delete(
@@ -682,12 +723,20 @@ def remove_shortlist(
     return None
 
 
-def _shortlist_out(row: Shortlist, candidate_name: str) -> dict:
+def _shortlist_out(
+    row: Shortlist,
+    candidate_name: str,
+    *,
+    blind: bool = False,
+) -> dict:
+    # Blind hiring is job-scoped and must cover the review list too:
+    # otherwise the shortlist response would reveal the name hidden by
+    # the ranking and detail endpoints for the same posting.
     return {
         "id": row.id,
         "job_posting_id": row.job_posting_id,
         "candidate_user_id": row.candidate_user_id,
-        "candidate_name": candidate_name,
+        "candidate_name": "Hidden candidate" if blind else candidate_name,
         "status": row.status,
         "note": row.note,
         "created_at": row.created_at,
