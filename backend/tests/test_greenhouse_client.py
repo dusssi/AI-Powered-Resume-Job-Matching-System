@@ -113,7 +113,7 @@ def test_429_is_sanitized():
         client.request("GET", "/v3/job_posts")
 
 
-@pytest.mark.parametrize("path", ["https://evil.example/v3/jobs", "//evil.example/v3/jobs", "/v1/jobs", "v3/jobs"])
+@pytest.mark.parametrize("path", ["https://evil.example/v3/jobs", "//evil.example/v3/jobs", "/v1/jobs", "v3/jobs", "/v3/../v3/jobs", "/v3/%2e%2e/v3/jobs", "/v3/jobs%2f..%2fsecret", "/v3//jobs", "/v3/jobs?next=/v3/other", "/v3/jobs#fragment"])
 def test_rejects_non_v3_or_external_paths(path):
     client = GreenhouseClient(config(), session=FakeSession())
 
