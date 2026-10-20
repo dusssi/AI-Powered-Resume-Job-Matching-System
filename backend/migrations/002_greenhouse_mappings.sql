@@ -7,6 +7,12 @@
 -- identity/synchronization only; they do not overwrite job_postings or shortlist
 -- decisions. OAuth tokens and candidate payloads are deliberately not stored.
 --
+-- A Greenhouse candidate/job can remain unmapped while sync_status='pending'.
+-- Application rows also remain valid when their local records are not mapped yet;
+-- external IDs are retained so imports can be retried without matching by name/email.
+--
+-- updated_at is application-managed: every UPDATE must set it explicitly.
+--
 -- Rollback (only after confirming these tables contain no data needed for audit):
 --   DROP TABLE IF EXISTS greenhouse_application_mappings;
 --   DROP TABLE IF EXISTS greenhouse_record_mappings;
@@ -40,10 +46,15 @@ CREATE TABLE IF NOT EXISTS greenhouse_record_mappings (
         )
 );
 
-CREATE INDEX IF NOT EXISTS ix_greenhouse_record_local_user_id
-    ON greenhouse_record_mappings (local_user_id);
-CREATE INDEX IF NOT EXISTS ix_greenhouse_record_local_job_posting_id
-    ON greenhouse_record_mappings (local_job_posting_id);
+-- Prevent two external records of the same kind from silently mapping to one
+-- local target. NULL targets are allowed for records awaiting explicit mapping.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_greenhouse_record_local_user
+    ON greenhouse_record_mappings (local_user_id)
+    WHERE object_type = 'candidate' AND local_user_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_greenhouse_record_local_job
+    ON greenhouse_record_mappings (local_job_posting_id)
+    WHERE object_type = 'job' AND local_job_posting_id IS NOT NULL;
+
 CREATE INDEX IF NOT EXISTS ix_greenhouse_record_sync_status
     ON greenhouse_record_mappings (sync_status);
 
