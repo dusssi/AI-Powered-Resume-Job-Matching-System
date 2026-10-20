@@ -9,7 +9,7 @@ import os
 import time
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urljoin
+from urllib.parse import unquote, urljoin
 
 import requests
 
@@ -119,8 +119,20 @@ class GreenhouseClient:
             or path.startswith("//")
             or "://" in path
             or "\\" in path
+            or "?" in path
+            or "#" in path
         ):
             raise GreenhouseError("Greenhouse API path must be a relative Harvest v3 path.")
+
+        # Reject traversal even when dot segments or separators are URL-encoded.
+        decoded_path = unquote(path)
+        segments = decoded_path.split("/")
+        if (
+            any(segment in {".", ".."} for segment in segments)
+            or any("/" in segment or "\\" in segment for segment in segments)
+            or "//" in decoded_path
+        ):
+            raise GreenhouseError("Greenhouse API path must not contain traversal segments.")
         return path
 
     def request(
