@@ -12,6 +12,10 @@ from .models import (
     ProfileSkill,
     ProfileProject,
     ProfileCertification,
+    MatchedJob,
+    JobPosting,
+    Shortlist,
+    LearningItem,
 )
 from .api.resume import router as resume_router
 from .api.matching import router as matching_router
@@ -19,6 +23,8 @@ from .api.auth import router as auth_router
 from .api.profile import router as profile_router
 from .api.skill_gap import router as skill_gap_router
 from .api.learning import router as learning_router
+from .api.learning_progress import router as learning_progress_router
+from .api.recruiter import router as recruiter_router
 
 
 Base.metadata.create_all(bind=engine)
@@ -55,3 +61,5 @@ app.include_router(auth_router)
 app.include_router(profile_router)
 app.include_router(skill_gap_router)
 app.include_router(learning_router)
+app.include_router(learning_progress_router)
+app.include_router(recruiter_router)

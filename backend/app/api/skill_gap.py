@@ -1,24 +1,31 @@
-"""Skill-gap analysis API (Phase 4).
+"""Skill-gap analysis API (Phase 4 + snapshot resilience).
 
-For a resume and one of its previously matched (live) jobs, compare the
-candidate's confirmed profile skills with the skills detected in the
-job description using the application's existing vocabulary extractor.
+For a resume and one of its previously matched (live) jobs, compare
+the candidate's confirmed profile skills with the skills detected in
+the job description using the application's existing vocabulary
+extractor.
 
-Why the job is re-fetched
--------------------------
-Matched jobs are **not persisted**: the MVP job-matching pipeline fetches
-Adzuna live on every request and returns only references
-(``external_id``/title/company/location/url) plus scores. To analyse a
-selected job honestly, this endpoint re-derives the *same* search query
-the match pipeline derived from the same resume
-(``build_job_query``) and re-requests the *same* provider page
+How the job is located
+----------------------
+Matched jobs are snapshotted when the match pipeline runs
+(``services.match_snapshot``). This endpoint first looks for the
+stored snapshot for ``(resume_id, job_external_id)`` and analyses
+that exact job text, so a selected job can still be explained even
+after the live listing has disappeared from the provider.
+
+Only when no snapshot exists does the endpoint re-derive the same
+search query the match pipeline derived from the same resume
+(``build_job_query``) and re-request the same provider page
 (``results_per_page=20``, location ``India``) that
-``build_live_job_index`` uses, then locates the job by ``external_id``.
+``build_live_job_index`` uses, then locates the job by
+``external_id``.
 
-If the provider no longer returns that job, the response says so
-(``status="job_unavailable"``) instead of computing an ungrounded gap.
-Provider network/configuration failures are reported as ``503`` so they
-are never confused with a valid empty result.
+If the job can be found neither in the snapshot store nor in the
+provider's current results, the response is explicitly
+``job_unavailable`` with empty matched/missing lists rather than a
+computed (and therefore ungrounded) gap. Provider network/
+configuration failures are reported as ``503`` so they are never
+confused with a valid empty result.
 """
 
 import logging
@@ -38,6 +45,10 @@ from ..models.profile import CandidateProfile
 from ..models.resume import Resume
 from ..schemas.skill_gap import SkillGapOut
 from ..services.auth import get_current_user_id
+from ..services.match_snapshot import (
+    find_job_snapshot,
+    snapshot_as_job,
+)
 from ..services.skill_gap import build_skill_gap
 
 logger = logging.getLogger(__name__)
@@ -79,6 +90,10 @@ def _find_job(raw_jobs, external_id: str) -> dict | None:
             return normalize_job(raw)
 
     return None
+
+
+def _job_skills(job: dict | None):
+    return extract_skills(create_job_text(job)) if job is not None else None
 
 
 @router.get("/skill-gap/{resume_id}", response_model=SkillGapOut)
@@ -125,41 +140,51 @@ def analyze_skill_gap(
         (skill.name, skill.normalized_name) for skill in profile.skills
     ]
 
-    # Re-derive the exact search query the match pipeline used.
-    keyword = build_job_query(resume.extracted_text)
+    # Prefer the stored snapshot of the exact job the candidate
+    # matched, so the analysis stays available offline. Only when no
+    # snapshot exists do we re-request the provider.
+    snapshot = find_job_snapshot(
+        db, resume_id=resume_id, external_id=job_external_id
+    )
 
-    try:
-        raw_jobs = fetch_jobs(
-            keyword,
-            MATCH_PIPELINE_LOCATION,
-            MATCH_PIPELINE_RESULTS_PER_PAGE,
-        )
-    except ValueError:
-        # Missing provider credentials: a server configuration problem,
-        # distinct from a valid empty result.
-        logger.warning(
-            "Skill gap analysis: job provider unavailable for resume %s",
-            resume_id,
-        )
-        raise HTTPException(status_code=503, detail=_PROVIDER_UNAVAILABLE)
+    if snapshot is not None:
+        job = snapshot_as_job(snapshot)
+    else:
+        # Re-derive the exact search query the match pipeline used.
+        keyword = build_job_query(resume.extracted_text)
 
-    except requests.RequestException as exc:
-        # Deliberately log only the exception class, never the exception
-        # message or traceback: requests' HTTPError embeds the full
-        # provider URL, whose query string carries ADZUNA_APP_ID /
-        # ADZUNA_APP_KEY credentials (set in job_fetcher), and those
-        # must never reach the logs.
-        logger.warning(
-            "Skill gap analysis: job provider request failed for "
-            "resume %s (%s)",
-            resume_id,
-            type(exc).__name__,
-        )
-        raise HTTPException(status_code=503, detail=_PROVIDER_UNAVAILABLE)
+        try:
+            raw_jobs = fetch_jobs(
+                keyword,
+                MATCH_PIPELINE_LOCATION,
+                MATCH_PIPELINE_RESULTS_PER_PAGE,
+            )
+        except ValueError:
+            # Missing provider credentials: a server configuration problem,
+            # distinct from a valid empty result.
+            logger.warning(
+                "Skill gap analysis: job provider unavailable for resume %s",
+                resume_id,
+            )
+            raise HTTPException(status_code=503, detail=_PROVIDER_UNAVAILABLE)
 
-    job = _find_job(raw_jobs, job_external_id)
+        except requests.RequestException as exc:
+            # Deliberately log only the exception class, never the exception
+            # message or traceback: requests' HTTPError embeds the full
+            # provider URL, whose query string carries ADZUNA_APP_ID /
+            # ADZUNA_APP_KEY credentials (set in job_fetcher), and those
+            # must never reach the logs.
+            logger.warning(
+                "Skill gap analysis: job provider request failed for "
+                "resume %s (%s)",
+                resume_id,
+                type(exc).__name__,
+            )
+            raise HTTPException(status_code=503, detail=_PROVIDER_UNAVAILABLE)
 
-    job_skills = extract_skills(create_job_text(job)) if job is not None else None
+        job = _find_job(raw_jobs, job_external_id)
+
+    job_skills = _job_skills(job)
 
     return build_skill_gap(
         resume_id=resume_id,
