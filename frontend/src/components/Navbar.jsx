@@ -1,17 +1,19 @@
 import { Link, useLocation, useNavigate } from "react-router-dom"
 
+import { useAuth } from "../context/authContext"
+
 function Navbar() {
   const location = useLocation()
   const navigate = useNavigate()
-  const isLoggedIn = Boolean(localStorage.getItem("access_token"))
+  const { isAuthenticated, user, logout } = useAuth()
+  const isCandidate = user?.role === "candidate"
   const isActive = (path) => location.pathname === path
   const linkClasses = (path) => `rounded-lg px-3 py-2 text-sm font-medium transition focus-visible:ring-2 focus-visible:ring-teal-600 ${
     isActive(path) ? "bg-slate-100 text-slate-950" : "text-slate-600 hover:bg-slate-50 hover:text-slate-950"
   }`
 
   function handleLogout() {
-    localStorage.removeItem("access_token")
-    localStorage.removeItem("user")
+    logout()
     navigate("/login")
   }
 
@@ -27,11 +29,22 @@ function Navbar() {
           <Link to="/" className="shrink-0 text-lg font-bold tracking-tight text-slate-950">ResumeMatch AI</Link>
           <div className="flex flex-wrap items-center gap-1">
             <Link to="/" className={linkClasses("/")} aria-current={isActive("/") ? "page" : undefined}>Home</Link>
-            {isLoggedIn ? (
+            {isAuthenticated ? (
               <>
-                <Link to="/upload-resume" className={linkClasses("/upload-resume")} aria-current={isActive("/upload-resume") ? "page" : undefined}>Upload Resume</Link>
-                <Link to="/dashboard" className={linkClasses("/dashboard")} aria-current={isActive("/dashboard") ? "page" : undefined}>Dashboard</Link>
-                <Link to="/profile" className={linkClasses("/profile")} aria-current={isActive("/profile") ? "page" : undefined}>My Profile</Link>
+                {isCandidate ? (
+                  <>
+                    <Link to="/upload-resume" className={linkClasses("/upload-resume")} aria-current={isActive("/upload-resume") ? "page" : undefined}>Upload Resume</Link>
+                    <Link to="/dashboard" className={linkClasses("/dashboard")} aria-current={isActive("/dashboard") ? "page" : undefined}>Dashboard</Link>
+                    <Link to="/learning" className={linkClasses("/learning")} aria-current={isActive("/learning") ? "page" : undefined}>My Learning</Link>
+                    <Link to="/profile" className={linkClasses("/profile")} aria-current={isActive("/profile") ? "page" : undefined}>My Profile</Link>
+                  </>
+                ) : (
+                  // Recruiter workspaces arrive in a later phase;
+                  // the role is shown so navigation stays honest.
+                  <span className="rounded-lg bg-slate-100 px-3 py-2 text-sm font-medium text-slate-700">
+                    Recruiter workspace
+                  </span>
+                )}
                 <button type="button" onClick={handleLogout} className="ml-1 rounded-lg bg-slate-950 px-3 py-2 text-sm font-semibold text-white hover:bg-slate-800">Logout</button>
               </>
             ) : (

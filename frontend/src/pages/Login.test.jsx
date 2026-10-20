@@ -1,25 +1,44 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { AuthProvider } from "../context/AuthProvider"
 import Login from "./Login"
 import { loginUser } from "../services/api"
+import { getStoredUser } from "../services/authService"
 
-vi.mock("../services/api", () => ({ loginUser: vi.fn() }))
+vi.mock("../services/api", () => ({
+  loginUser: vi.fn(),
+  getCurrentUser: vi.fn(),
+}))
 
 function renderLogin(state) {
-  return render(<MemoryRouter initialEntries={[{ pathname: "/login", state }]}>
-    <Routes>
-      <Route path="/login" element={<Login />} />
-      <Route path="/profile" element={<p>Profile destination</p>} />
-      <Route path="/upload-resume" element={<p>Upload destination</p>} />
-    </Routes>
-  </MemoryRouter>)
+  return render(
+    <MemoryRouter initialEntries={[{ pathname: "/login", state }]}>
+      <AuthProvider>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route path="/profile" element={<p>Profile destination</p>} />
+          <Route path="/upload-resume" element={<p>Upload destination</p>} />
+        </Routes>
+      </AuthProvider>
+    </MemoryRouter>
+  )
 }
 
 beforeEach(() => {
   vi.resetAllMocks()
+  // Match the real backend contract: the identity, including
+  // the authoritative role, is nested under `user`.
   loginUser.mockResolvedValue({
-    access_token: "new-jwt", user_id: 7, name: "Candidate", email: "candidate@example.test",
+    message: "Login successful.",
+    user: {
+      user_id: 7,
+      name: "Candidate",
+      email: "candidate@example.test",
+      role: "candidate",
+    },
+    access_token: "new-jwt",
+    token_type: "bearer",
   })
 })
 
@@ -41,5 +60,19 @@ describe("login flow after a protected profile route", () => {
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "password" } })
     fireEvent.click(screen.getByRole("button", { name: "Login" }))
     await waitFor(() => expect(screen.getByText("Upload destination")).toBeTruthy())
+  })
+
+  it("stores the signed-in user's identity and authoritative role", async () => {
+    renderLogin()
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "candidate@example.test" } })
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "password" } })
+    fireEvent.click(screen.getByRole("button", { name: "Login" }))
+    await waitFor(() => expect(localStorage.getItem("access_token")).toBe("new-jwt"))
+    expect(getStoredUser()).toEqual({
+      user_id: 7,
+      name: "Candidate",
+      email: "candidate@example.test",
+      role: "candidate",
+    })
   })
 })

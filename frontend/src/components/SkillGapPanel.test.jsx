@@ -3,11 +3,16 @@ import { render, screen, waitFor, within } from "@testing-library/react"
 import { fireEvent } from "@testing-library/react"
 import SkillGapPanel from "./SkillGapPanel"
 import * as service from "../services/skillGapService"
+import { saveLearningItem } from "../services/learningProgressService"
 
 vi.mock("../services/skillGapService", async (importOriginal) => ({
   ...(await importOriginal()),
   getSkillGap: vi.fn(),
   getLearningRecommendations: vi.fn(),
+}))
+
+vi.mock("../services/learningProgressService", () => ({
+  saveLearningItem: vi.fn(),
 }))
 
 const job = {
@@ -222,5 +227,20 @@ describe("SkillGapPanel", () => {
     expect(service.getLearningRecommendations).toHaveBeenCalledTimes(2)
     // The gap itself is not re-fetched.
     expect(service.getSkillGap).toHaveBeenCalledTimes(1)
+  })
+
+  it("saves a curated recommendation to the learning plan", async () => {
+    service.getSkillGap.mockResolvedValue(gapOk)
+    service.getLearningRecommendations.mockResolvedValue({ skill_count: 2, recommendations: recs })
+    saveLearningItem.mockResolvedValueOnce({ id: 5, skill: "docker", status: "saved" })
+    renderPanel()
+
+    const panel = await region("Skill gap analysis for Senior Python Developer")
+    const saveButton = await within(panel).findByRole("button", { name: "Save to My Learning" })
+    fireEvent.click(saveButton)
+
+    await waitFor(() => expect(saveLearningItem).toHaveBeenCalledWith("docker"))
+    expect(await within(panel).findByText("Saved to My Learning")).toBeTruthy()
+    expect(await within(panel).findByText(/Saved "docker" to My Learning/)).toBeTruthy()
   })
 })
