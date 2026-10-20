@@ -1,77 +1,79 @@
 @import "tailwindcss";
 
 @theme {
-  /* Typography */
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system,
-    "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 
-  /* Brand: restrained indigo / deep navy */
-  --color-brand-50: #eef2ff;
-  --color-brand-100: #e0e7ff;
-  --color-brand-200: #c7d2fe;
-  --color-brand-300: #a5b4fc;
-  --color-brand-400: #818cf8;
-  --color-brand-500: #6366f1;
-  --color-brand-600: #4f46e5;
-  --color-brand-700: #4338ca;
-  --color-brand-800: #3730a3;
-  --color-brand-900: #312e81;
-  --color-brand-950: #1e1b4b;
+  /* CareerMatch AI palette */
+  --color-brand-50: #edf4ef;
+  --color-brand-100: #d9e8dd;
+  --color-brand-200: #b7d1bf;
+  --color-brand-300: #8fb49c;
+  --color-brand-400: #68977a;
+  --color-brand-500: #407856;
+  --color-brand-600: #245c45;
+  --color-brand-700: #1d4d3a;
+  --color-brand-800: #193e30;
+  --color-brand-900: #153329;
+  --color-brand-950: #111312;
 
-  /* Neutral "ink" scale for text on light surfaces */
-  --color-ink-50: #f8fafc;
-  --color-ink-100: #f1f5f9;
-  --color-ink-200: #e2e8f0;
-  --color-ink-300: #cbd5e1;
-  --color-ink-400: #94a3b8;
-  --color-ink-500: #64748b;
-  --color-ink-600: #475569;
-  --color-ink-700: #334155;
-  --color-ink-800: #1e293b;
-  --color-ink-900: #0f172a;
-  --color-ink-950: #020617;
+  --color-ink-50: #f8f7f2;
+  --color-ink-100: #efeee8;
+  --color-ink-200: #e5e5df;
+  --color-ink-300: #d1d2cb;
+  --color-ink-400: #a1a59f;
+  --color-ink-500: #737873;
+  --color-ink-600: #5f655f;
+  --color-ink-700: #424842;
+  --color-ink-800: #292e2a;
+  --color-ink-900: #191d1a;
+  --color-ink-950: #111312;
 
-  /* Surface */
   --color-surface: #ffffff;
-  --color-canvas: #f6f7f9;
+  --color-canvas: #f8f7f2;
+  --color-champagne: #c7ad79;
+
+  /* Map existing Tailwind neutral utilities onto the product palette so
+     legacy feature screens share the new visual system without rewrites. */
+  --color-gray-50: #f8f7f2;
+  --color-gray-100: #efeee8;
+  --color-gray-200: #e5e5df;
+  --color-gray-300: #d1d2cb;
+  --color-gray-400: #a1a59f;
+  --color-gray-500: #737873;
+  --color-gray-600: #5f655f;
+  --color-gray-700: #424842;
+  --color-gray-800: #292e2a;
+  --color-gray-900: #191d1a;
+  --color-gray-950: #111312;
 }
 
-html {
-  scroll-behavior: smooth;
-}
-
-body {
-  font-family: var(--font-sans);
-  background-color: var(--color-canvas);
-  color: var(--color-ink-900);
-  -webkit-font-smoothing: antialiased;
+:root {
+  color-scheme: light;
+  font-synthesis: none;
   text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-/* Visible, consistent keyboard focus for every interactive
-   element. Uses the brand accent so focus is obvious. */
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  min-width: 320px;
+  font-family: var(--font-sans);
+  background: var(--color-canvas);
+  color: var(--color-ink-950);
+}
+
 :focus-visible {
-  outline: 2px solid var(--color-brand-600);
-  outline-offset: 2px;
-  border-radius: 4px;
+  outline: 2px solid #245c45;
+  outline-offset: 3px;
 }
 
-::selection {
-  background: var(--color-brand-100);
-  color: var(--color-brand-950);
-}
+::selection { background: #d9e8dd; color: #111312; }
+* { scrollbar-width: thin; scrollbar-color: #d1d2cb transparent; }
 
-/* Thin, quiet scrollbars */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-ink-300) transparent;
-}
-
-/* Reduce motion for users who prefer it. */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

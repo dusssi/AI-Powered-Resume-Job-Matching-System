@@ -65,7 +65,7 @@ describe("recruiter route access", () => {
     visit("/recruiter")
     render(<AppRoutes />)
 
-    expect(await screen.findByRole("heading", { name: /Find the Right Job with/ })).toBeTruthy()
+    expect(await screen.findByRole("heading", { name: /A clearer path from your skills to your next role/ })).toBeTruthy()
     expect(recruiter.listJobPostings).not.toHaveBeenCalled()
     visit("/")
   })
@@ -75,7 +75,7 @@ describe("recruiter route access", () => {
     visit("/recruiter/jobs/7/candidates/11")
     render(<AppRoutes />)
 
-    expect(await screen.findByRole("heading", { name: /Find the Right Job with/ })).toBeTruthy()
+    expect(await screen.findByRole("heading", { name: /A clearer path from your skills to your next role/ })).toBeTruthy()
     expect(recruiter.getJobPosting).not.toHaveBeenCalled()
     visit("/")
   })
@@ -87,7 +87,7 @@ describe("recruiter route access", () => {
 
     expect(await screen.findByText("No job postings yet")).toBeTruthy()
     expect(recruiter.listJobPostings).toHaveBeenCalledTimes(1)
-    expect(screen.getAllByRole("link", { name: "Recruiter Dashboard" }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole("link", { name: "Workspace" }).length).toBeGreaterThan(0)
     expect(screen.getByRole("link", { name: "Candidates" })).toBeTruthy()
     visit("/")
   })
@@ -97,7 +97,7 @@ describe("recruiter route access", () => {
     visit("/profile")
     render(<AppRoutes />)
 
-    expect(await screen.findByRole("heading", { name: /Find the Right Job with/ })).toBeTruthy()
+    expect(await screen.findByRole("heading", { name: /A clearer path from your skills to your next role/ })).toBeTruthy()
     visit("/")
   })
 })

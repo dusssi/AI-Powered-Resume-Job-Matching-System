@@ -200,11 +200,9 @@ Hybrid Score =
 0.30 × Skill Score
 ```
 
-The semantic component captures contextual similarity between the resume and job information using Sentence-BERT.
+The semantic component captures contextual similarity between the resume and job information using normalized Sentence-BERT embeddings and FAISS inner-product (cosine) similarity. Cosine similarity can be negative; it is not inherently a 0–100 percentage.
 
-The skill component measures explicit technical skill compatibility.
-
-The two scores are combined to produce the final hybrid ranking.
+The skill component measures explicit technical skill compatibility as a proportion from 0 to 1. The two components are combined without changing their scale to produce the final hybrid ranking. The UI displays the signed numeric value as a percent-style fraction label (for example, -12% means -0.12), while decorative bars are bounded to their tracks and are not a substitute for the signed value.
 
 ---
 
@@ -763,22 +761,16 @@ Activate the backend virtual environment:
 .\backend\.venv\Scripts\Activate.ps1
 ```
 
-Install required packages:
+Install the declared backend dependencies from the repository root:
 
 ```powershell
-pip install fastapi
-pip install uvicorn
-pip install sqlalchemy
-pip install psycopg
-pip install pymupdf
-pip install spacy
-pip install sentence-transformers
-pip install faiss-cpu
-pip install numpy
-pip install python-jose
-pip install "pwdlib[argon2]"
-pip install email-validator
-pip install python-dotenv
+python -m pip install -r backend/requirements.txt
+```
+
+For tests, also install:
+
+```powershell
+python -m pip install -r backend/requirements-dev.txt
 ```
 
 ---

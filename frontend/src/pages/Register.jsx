@@ -99,13 +99,13 @@ function Register() {
 
 
   return (
-    <div className="min-h-screen bg-gray-50 px-6 py-12">
+    <div className="min-h-[calc(100vh-64px)] bg-canvas px-5 py-10 sm:px-6 sm:py-16">
       <div className="mx-auto max-w-md">
 
-        <div className="rounded-2xl bg-white p-8 shadow-sm">
+        <div className="rounded-2xl border border-ink-200 bg-white p-6 shadow-sm sm:p-8">
 
           <p className="text-sm font-semibold uppercase tracking-wider text-gray-500">
-            ResumeMatch AI
+            CareerMatch AI
           </p>
 
           <h1 className="mt-2 text-3xl font-bold text-gray-900">
@@ -135,7 +135,7 @@ function Register() {
                 onChange={handleChange}
                 placeholder="Dushyant Kumar"
                 autoComplete="name"
-                className="mt-2 w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-black"
+                className="mt-2 min-h-11 w-full rounded-lg border border-ink-200 bg-white px-3 py-2.5 text-ink-950 placeholder:text-ink-400 focus:border-brand-600"
               />
             </div>
 
@@ -152,7 +152,7 @@ function Register() {
                 onChange={handleChange}
                 placeholder="you@example.com"
                 autoComplete="email"
-                className="mt-2 w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-black"
+                className="mt-2 min-h-11 w-full rounded-lg border border-ink-200 bg-white px-3 py-2.5 text-ink-950 placeholder:text-ink-400 focus:border-brand-600"
               />
             </div>
 
@@ -169,7 +169,7 @@ function Register() {
                 onChange={handleChange}
                 placeholder="At least 6 characters"
                 autoComplete="new-password"
-                className="mt-2 w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-black"
+                className="mt-2 min-h-11 w-full rounded-lg border border-ink-200 bg-white px-3 py-2.5 text-ink-950 placeholder:text-ink-400 focus:border-brand-600"
               />
             </div>
 
@@ -186,7 +186,7 @@ function Register() {
                 onChange={handleChange}
                 placeholder="Re-enter your password"
                 autoComplete="new-password"
-                className="mt-2 w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-black"
+                className="mt-2 min-h-11 w-full rounded-lg border border-ink-200 bg-white px-3 py-2.5 text-ink-950 placeholder:text-ink-400 focus:border-brand-600"
               />
             </div>
 
@@ -208,7 +208,7 @@ function Register() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full rounded-xl bg-black px-6 py-3 font-semibold text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
+              className="min-h-11 w-full rounded-lg bg-brand-600 px-5 py-3 font-semibold text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {loading
                 ? "Creating account..."

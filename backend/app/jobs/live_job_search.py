@@ -1,12 +1,12 @@
 import numpy as np
 
-from backend.app.ai.embedding_service import generate_embedding
-from backend.app.ai.skill_extractor import extract_skills
-from backend.app.ai.matching_service import calculate_skill_match
-from backend.app.ai.matching_service import calculate_hybrid_score
-from backend.app.jobs.live_job_index import build_live_job_index
-from backend.app.jobs.query_builder import build_job_query
-from backend.app.jobs.job_text import create_job_text
+from ..ai.embedding_service import generate_embedding
+from ..ai.skill_extractor import extract_skills
+from ..ai.matching_service import calculate_skill_match
+from ..ai.matching_service import calculate_hybrid_score
+from .live_job_index import build_live_job_index
+from .query_builder import build_job_query
+from .job_text import create_job_text
 
 
 def rank_live_jobs(

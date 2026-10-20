@@ -1,4 +1,4 @@
-from backend.app.ai.skill_extractor import extract_skills
+from ..ai.skill_extractor import extract_skills
 
 
 ROLE_RULES = [
