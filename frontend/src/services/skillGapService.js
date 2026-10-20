@@ -1,3 +1,4 @@
+import { notifySessionExpired } from "./authService"
 import { apiUrl } from "./apiConfig"
 
 export class SkillGapApiError extends Error {
@@ -76,6 +77,10 @@ async function request(path, { method = "GET", body, signal } = {}) {
   }
 
   if (!response.ok) {
+    if (response.status === 401) {
+      notifySessionExpired()
+    }
+
     throw new SkillGapApiError(response.status, responseMessage(response.status, data))
   }
 

@@ -1,10 +1,22 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    status,
+)
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database.connection import get_db
-from ..models.user import User
-from ..schemas.auth import RegisterRequest, LoginRequest
+from ..models.user import ROLE_CANDIDATE, User
+from ..schemas.auth import (
+    AuthUserOut,
+    LoginRequest,
+    LoginResponse,
+    RegisterRequest,
+    RegisterResponse,
+)
+from ..services.auth import get_current_user
 from ..services.security import (
     create_access_token,
     hash_password,
@@ -18,13 +30,29 @@ router = APIRouter(
 )
 
 
-@router.post("/register")
+def _user_out(user: User) -> AuthUserOut:
+    return AuthUserOut(
+        user_id=user.id,
+        name=user.name,
+        email=user.email,
+        role=user.role,
+    )
+
+
+@router.post(
+    "/register",
+    response_model=RegisterResponse,
+    status_code=status.HTTP_201_CREATED,
+)
 def register_user(
     data: RegisterRequest,
     db: Session = Depends(get_db),
 ):
     name = data.name.strip()
     email = str(data.email).strip().lower()
+    # Blank / None role falls back to candidate; the schema
+    # already rejects any value outside the allowed set.
+    role = data.role or ROLE_CANDIDATE
 
     if not name:
         raise HTTPException(
@@ -52,21 +80,20 @@ def register_user(
         name=name,
         email=email,
         password_hash=hash_password(data.password),
+        role=role,
     )
 
     db.add(user)
     db.commit()
     db.refresh(user)
 
-    return {
-        "message": "Account created successfully.",
-        "user_id": user.id,
-        "name": user.name,
-        "email": user.email,
-    }
+    return RegisterResponse(
+        message="Account created successfully.",
+        user=_user_out(user),
+    )
 
 
-@router.post("/login")
+@router.post("/login", response_model=LoginResponse)
 def login_user(
     data: LoginRequest,
     db: Session = Depends(get_db),
@@ -95,13 +122,23 @@ def login_user(
     access_token = create_access_token(
         user_id=user.id,
         email=user.email,
+        role=user.role,
     )
 
-    return {
-        "message": "Login successful.",
-        "user_id": user.id,
-        "name": user.name,
-        "email": user.email,
-        "access_token": access_token,
-        "token_type": "bearer",
-    }
+    return LoginResponse(
+        message="Login successful.",
+        user=_user_out(user),
+        access_token=access_token,
+        token_type="bearer",
+    )
+
+
+@router.get("/me", response_model=AuthUserOut)
+def get_me(user: User = Depends(get_current_user)):
+    """Return the authenticated user's identity and role.
+
+    Used by the frontend to restore the session (role-aware
+    navigation) after a reload without trusting stored state.
+    """
+
+    return _user_out(user)

@@ -46,6 +46,7 @@ def verify_password(
 def create_access_token(
     user_id: int,
     email: str,
+    role: str | None = None,
 ) -> str:
     expire = datetime.now(timezone.utc) + timedelta(
         minutes=ACCESS_TOKEN_EXPIRE_MINUTES
@@ -56,6 +57,12 @@ def create_access_token(
         "email": email,
         "exp": expire,
     }
+
+    # The role claim is a convenience copy for the frontend. It is
+    # never trusted for authorization: the backend re-reads the
+    # authoritative role from the database on every guarded call.
+    if role:
+        payload["role"] = role
 
     return jwt.encode(
         payload,

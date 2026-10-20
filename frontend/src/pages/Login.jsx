@@ -1,11 +1,13 @@
 import { useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
+import { useAuth } from "../context/authContext"
 import { loginUser } from "../services/api"
 
 
 function Login() {
   const navigate = useNavigate()
   const location = useLocation()
+  const { login } = useAuth()
 
   const [form, setForm] = useState({
     email: "",
@@ -46,23 +48,11 @@ function Login() {
         form.password,
       )
 
-      console.log("Login successful")
-
-      // Store JWT access token
-      localStorage.setItem(
-        "access_token",
-        data.access_token
-      )
-
-      // Store user information
-      localStorage.setItem(
-        "user",
-        JSON.stringify({
-          user_id: data.user_id,
-          name: data.name,
-          email: data.email,
-        })
-      )
+      // The backend returns the identity (including the
+      // authoritative role) nested under `user`. Storing it
+      // through the auth context keeps the token and the
+      // signed-in user in sync.
+      login(data.user, data.access_token)
 
       navigate(location.state?.from || "/upload-resume", { replace: Boolean(location.state?.sessionExpired) })
     } catch (err) {

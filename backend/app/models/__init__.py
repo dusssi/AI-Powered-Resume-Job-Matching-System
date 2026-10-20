@@ -9,6 +9,9 @@ from .profile import (
     ProfileProject,
     ProfileSkill,
 )
+from .matched_job import MatchedJob
+from .recruiter import JobPosting, Shortlist
+from .learning import LearningItem
 
 __all__ = [
     "User",
@@ -20,4 +23,8 @@ __all__ = [
     "ProfileSkill",
     "ProfileProject",
     "ProfileCertification",
+    "MatchedJob",
+    "JobPosting",
+    "Shortlist",
+    "LearningItem",
 ]

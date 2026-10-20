@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react"
-import { useNavigate, useSearchParams } from "react-router-dom"
+import { Link, useNavigate, useSearchParams } from "react-router-dom"
 import SkillGapPanel from "../components/SkillGapPanel"
+import Field from "../components/ui/Field"
+import Select from "../components/ui/Select"
 import {
   getMatchedJobs,
   getMyResumes,
@@ -25,6 +27,7 @@ function CandidateDashboard() {
   const [error, setError] = useState("")
   const [historyError, setHistoryError] = useState("")
   const [openGapJobId, setOpenGapJobId] = useState(null)
+  const [topK, setTopK] = useState(5)
 
 
   // Load resume history
@@ -72,7 +75,7 @@ function CandidateDashboard() {
 
         const [resumeData, jobsData] = await Promise.all([
           getResume(resumeId),
-          getMatchedJobs(resumeId, 5),
+          getMatchedJobs(resumeId, topK),
         ])
 
         setResume(resumeData)
@@ -90,7 +93,7 @@ function CandidateDashboard() {
     }
 
     loadDashboard()
-  }, [resumeId])
+  }, [resumeId, topK])
 
 
   const handleResumeSelect = (id) => {
@@ -485,6 +488,13 @@ function CandidateDashboard() {
 
               </div>
 
+              <p className="mt-6 text-xs leading-5 text-gray-500">
+                ResumeMatch AI detects technical skills from your
+                resume text. Education, experience and other
+                sections are not structurally parsed from the
+                PDF — add them in your profile to include them.
+              </p>
+
             </section>
 
 
@@ -510,16 +520,33 @@ function CandidateDashboard() {
                 </div>
 
 
-                <div className="rounded-xl border border-gray-200 bg-white px-5 py-3 shadow-sm">
+                <div className="flex flex-wrap items-end gap-3">
+                  <div className="rounded-xl border border-gray-200 bg-white px-5 py-3 shadow-sm">
 
-                  <p className="text-xs font-medium uppercase tracking-wide text-gray-500">
-                    Live Matches
-                  </p>
+                    <p className="text-xs font-medium uppercase tracking-wide text-gray-500">
+                      Live Matches
+                    </p>
 
-                  <p className="mt-1 text-2xl font-bold text-gray-950">
-                    {jobs.length}
-                  </p>
+                    <p className="mt-1 text-2xl font-bold text-gray-950">
+                      {jobs.length}
+                    </p>
 
+                  </div>
+
+                  <Field label="Results to show">
+                    <Select
+                      value={String(topK)}
+                      onChange={(event) =>
+                        setTopK(Number(event.target.value))
+                      }
+                      className="w-auto"
+                    >
+                      <option value="5">Top 5</option>
+                      <option value="10">Top 10</option>
+                      <option value="15">Top 15</option>
+                      <option value="20">Top 20</option>
+                    </Select>
+                  </Field>
                 </div>
 
               </div>
@@ -588,7 +615,12 @@ function CandidateDashboard() {
                         <div className="min-w-0">
 
                           <h3 className="text-xl font-bold leading-tight text-gray-950">
-                            {job.title}
+                            <Link
+                              to={`/jobs/${job.external_id}?resume_id=${resumeId}`}
+                              className="transition hover:text-brand-700 hover:underline"
+                            >
+                              {job.title}
+                            </Link>
                           </h3>
 
                           <p className="mt-2 font-medium text-gray-700">

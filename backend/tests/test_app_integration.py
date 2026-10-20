@@ -596,7 +596,7 @@ def test_provider_request_error_does_not_log_provider_credentials(
         )
 
     monkeypatch.setattr(
-        "backend.app.api.matching.search_live_jobs",
+        "backend.app.api.matching.rank_live_jobs",
         _raise_http_error,
     )
 

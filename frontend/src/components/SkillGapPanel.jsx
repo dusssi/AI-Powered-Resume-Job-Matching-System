@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { saveLearningItem } from "../services/learningProgressService"
 import {
   getLearningRecommendations,
   getSkillGap,
@@ -24,6 +25,8 @@ function SkillChip({ children }) {
 function SkillGapPanel({ job, resumeId }) {
   const [gapState, setGapState] = useState({ loading: true, error: "", gap: null })
   const [recsState, setRecsState] = useState({ loading: false, error: "", items: null })
+  const [savedSkills, setSavedSkills] = useState([])
+  const [saveFeedback, setSaveFeedback] = useState(null)
   const [retryKey, setRetryKey] = useState(0)
   const [recsRetryKey, setRecsRetryKey] = useState(0)
 
@@ -39,6 +42,8 @@ function SkillGapPanel({ job, resumeId }) {
     async function load() {
       setGapState({ loading: true, error: "", gap: null })
       setRecsState({ loading: false, error: "", items: null })
+      setSavedSkills([])
+      setSaveFeedback(null)
 
       try {
         const data = await getSkillGap(resumeId, job.external_id, { signal: controller.signal })
@@ -105,6 +110,29 @@ function SkillGapPanel({ job, resumeId }) {
 
   function retry() {
     setRetryKey((current) => current + 1)
+  }
+
+  async function handleSave(rec) {
+    setSaveFeedback(null)
+
+    try {
+      await saveLearningItem(rec.skill)
+      setSavedSkills((current) =>
+        current.includes(rec.skill)
+          ? current
+          : [...current, rec.skill]
+      )
+      setSaveFeedback({
+        type: "notice",
+        message: `Saved "${rec.skill}" to My Learning.`,
+      })
+    } catch (error) {
+      setSaveFeedback({
+        type: "error",
+        message:
+          error?.message || "Could not save this resource.",
+      })
+    }
   }
 
 
@@ -178,7 +206,9 @@ function SkillGapPanel({ job, resumeId }) {
     <div
       id={panelId}
       role="region"
-      aria-label={`Skill gap analysis for ${job.title || "this job"}`}
+      aria-label={`Skill gap analysis for ${
+        gap.job?.title || job.title || "this job"
+      }`}
       className="space-y-4 rounded-xl border border-gray-200 bg-white p-5"
     >
       {/* Transparent comparison method */}
@@ -247,6 +277,17 @@ function SkillGapPanel({ job, resumeId }) {
             <div>
               <h3 className="text-sm font-semibold text-gray-900">Learning recommendations</h3>
 
+            {saveFeedback?.type === "notice" && (
+              <p role="status" className="mt-2 text-sm text-emerald-700">
+                {saveFeedback.message}
+              </p>
+            )}
+            {saveFeedback?.type === "error" && (
+              <p role="alert" className="mt-2 text-sm text-red-700">
+                {saveFeedback.message}
+              </p>
+            )}
+
               {recsState.loading ? (
                 <p role="status" className="mt-2 text-sm text-gray-500">
                   Loading recommendations...
@@ -284,6 +325,19 @@ function SkillGapPanel({ job, resumeId }) {
                           <p className="mt-1 text-sm leading-5 text-gray-600">
                             {rec.resource.relevance}
                           </p>
+                          {savedSkills.includes(rec.skill) ? (
+                            <span className="mt-2 inline-block rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800">
+                              Saved to My Learning
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleSave(rec)}
+                              className="mt-2 rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-900 transition hover:border-gray-900 hover:bg-gray-50"
+                            >
+                              Save to My Learning
+                            </button>
+                          )}
                         </>
                       ) : (
                         <>

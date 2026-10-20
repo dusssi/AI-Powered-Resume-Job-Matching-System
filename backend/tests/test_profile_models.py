@@ -82,7 +82,9 @@ def test_all_profile_tables_are_registered_and_created():
 
 def test_existing_tables_are_unchanged():
     expected = {
-        "users": {"id", "name", "email", "password_hash", "created_at"},
+        # ``role`` was added for FR-02 (role-based access);
+        # every pre-existing column is preserved.
+        "users": {"id", "name", "email", "password_hash", "role", "created_at"},
         "resumes": {
             "id", "user_id", "filename", "file_path",
             "extracted_text", "skills", "uploaded_at",

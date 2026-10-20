@@ -160,4 +160,31 @@ describe("candidate dashboard with skill gap (Phase 4)", () => {
     expect(screen.getByText("Senior Python Developer")).toBeTruthy()
     expect(screen.getByRole("link", { name: "View Job" })).toBeTruthy()
   })
+
+  it("lets candidates request more matches through the results control", async () => {
+    renderDashboard()
+    await screen.findByText("Senior Python Developer")
+    // The default stays five to preserve the MVP behaviour.
+    expect(api.getMatchedJobs).toHaveBeenCalledWith("9", 5)
+
+    fireEvent.change(screen.getByLabelText("Results to show"), {
+      target: { value: "10" },
+    })
+
+    await waitFor(() =>
+      expect(api.getMatchedJobs).toHaveBeenCalledWith("9", 10)
+    )
+  })
+
+  it("links each match to its honest job detail page", async () => {
+    renderDashboard()
+    await screen.findByText("Senior Python Developer")
+
+    const titleLink = screen.getByRole("link", {
+      name: "Senior Python Developer",
+    })
+    expect(titleLink.getAttribute("href")).toBe(
+      "/jobs/IN-PY-1?resume_id=9"
+    )
+  })
 })

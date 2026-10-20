@@ -9,15 +9,18 @@ from backend.app.jobs.query_builder import build_job_query
 from backend.app.jobs.job_text import create_job_text
 
 
-def search_live_jobs(
+def rank_live_jobs(
     resume_text: str,
     location: str = "India",
     top_k: int = 5,
 ):
-    """
-    Search live jobs from Adzuna and rank them using
-    Sentence-BERT semantic similarity, FAISS, and
-    hybrid skill matching.
+    """Search live jobs from Adzuna and rank them.
+
+    Returns ``(results, jobs)`` where ``results`` is the ranked,
+    trimmed list of match payloads and ``jobs`` is the full list
+    of normalized provider jobs the results were drawn from, so a
+    caller can persist the complete job record (including the
+    description) alongside each result.
     """
 
     # Build a job-search query from the resume.
@@ -92,4 +95,22 @@ def search_live_jobs(
         reverse=True,
     )
 
-    return results[:top_k]
+    return results[:top_k], jobs
+
+
+def search_live_jobs(
+    resume_text: str,
+    location: str = "India",
+    top_k: int = 5,
+):
+    """Search live jobs from Adzuna and rank them using
+    Sentence-BERT semantic similarity, FAISS, and hybrid skill
+    matching. Returns only the ranked match payloads."""
+
+    results, _jobs = rank_live_jobs(
+        resume_text=resume_text,
+        location=location,
+        top_k=top_k,
+    )
+
+    return results
