@@ -117,7 +117,7 @@ def test_429_is_sanitized():
 def test_rejects_non_v3_or_external_paths(path):
     client = GreenhouseClient(config(), session=FakeSession())
 
-    with pytest.raises(GreenhouseError, match="relative Harvest v3"):
+    with pytest.raises(GreenhouseError, match="Greenhouse API path"):
         client.request("GET", path)
 
 
