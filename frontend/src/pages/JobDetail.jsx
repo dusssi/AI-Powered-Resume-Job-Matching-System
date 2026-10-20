@@ -7,9 +7,11 @@ import Card from "../components/ui/Card"
 import Skeleton from "../components/ui/Skeleton"
 import SkillGapPanel from "../components/SkillGapPanel"
 import { getMatchedJobs } from "../services/api"
+import { formatScore, scoreBarWidth } from "../utils/scores"
+import { safeExternalUrl } from "../utils/externalLinks"
 
 function ScoreBar({ label, weight, value }) {
-  const percent = Math.round((value ?? 0) * 100)
+  const percent = formatScore(value)
 
   return (
     <div>
@@ -20,12 +22,12 @@ function ScoreBar({ label, weight, value }) {
             ({weight} weight)
           </span>
         </p>
-        <p className="text-sm font-semibold text-ink-900">{percent}%</p>
+        <p className="text-sm font-semibold text-ink-900">{percent}</p>
       </div>
       <div className="mt-1.5 h-2 w-full rounded-full bg-ink-100">
         <div
           className="h-2 rounded-full bg-brand-600"
-          style={{ width: `${percent}%` }}
+          style={{ width: scoreBarWidth(value) }}
         />
       </div>
     </div>
@@ -136,7 +138,7 @@ function JobDetailPage() {
 
         <header className="mb-8 mt-4">
           <p className="text-sm font-medium uppercase tracking-wide text-ink-500">
-            ResumeMatch AI
+            CareerMatch AI
           </p>
           <h1 className="mt-1 text-3xl font-bold tracking-tight text-ink-950">
             Job match details
@@ -181,15 +183,17 @@ function JobDetailPage() {
                     {job.location ? ` · ${job.location}` : ""}
                   </p>
                 </div>
-                {job.url && (
+                {safeExternalUrl(job.url) ? (
                   <a
-                    href={job.url}
+                    href={safeExternalUrl(job.url)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-700"
                   >
                     View job
                   </a>
+                ) : (
+                  <p className="text-sm text-ink-500">External listing link unavailable</p>
                 )}
               </div>
             </Card>
@@ -208,7 +212,7 @@ function JobDetailPage() {
                   Overall match score
                 </p>
                 <p className="text-4xl font-bold text-brand-700">
-                  {Math.round(job.hybrid_score * 100)}%
+                  {formatScore(job.hybrid_score)}
                 </p>
               </div>
 

@@ -120,26 +120,25 @@ function CandidateProfile() {
   const completeness = profile?.completeness
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-16">
-      <main id="profile-main" className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 sm:pt-9 lg:px-8">
-        <header className="relative overflow-hidden rounded-3xl bg-slate-950 px-6 py-9 text-white sm:px-10 sm:py-12">
-          <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-20 size-72 rounded-full bg-teal-500/15 blur-3xl" />
+    <div className="min-h-screen bg-ink-50 pb-16">
+      <main id="profile-main" tabIndex={-1} className="mx-auto max-w-7xl scroll-mt-24 px-4 pt-6 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 sm:px-6 sm:pt-9 lg:px-8">
+        <header className="relative overflow-hidden rounded-2xl bg-ink-950 px-6 py-9 text-white sm:px-10 sm:py-12">
           <div className="relative max-w-3xl">
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-teal-300">Your candidate space</p>
+            <p className="text-xs font-bold uppercase tracking-[0.2em] text-brand-300">Your candidate space</p>
             <h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">Your story. Your next move.</h1>
-            <p className="mt-4 max-w-2xl text-sm leading-7 text-slate-300 sm:text-base">
+            <p className="mt-4 max-w-2xl text-sm leading-7 text-ink-300 sm:text-base">
               Keep your experience, skills and ambitions in one place. Update each section when you are ready.
             </p>
             <div className="mt-6 flex flex-wrap gap-3 text-sm font-medium">
-              <Link to="/dashboard" className="rounded-xl bg-white px-4 py-2.5 text-slate-900 hover:bg-slate-100">View dashboard</Link>
-              <Link to="/upload-resume" className="rounded-xl border border-slate-500 px-4 py-2.5 text-white hover:border-white">Upload a resume</Link>
+              <Link to="/dashboard" className="rounded-xl bg-white px-4 py-2.5 text-ink-900 hover:bg-ink-100">View dashboard</Link>
+              <Link to="/upload-resume" className="rounded-xl border border-ink-500 px-4 py-2.5 text-white hover:border-white">Upload a resume</Link>
             </div>
           </div>
         </header>
 
         {loading && (
-          <div role="status" className="mt-8 rounded-2xl border border-slate-200 bg-white px-6 py-14 text-center text-slate-700">
-            <span aria-hidden="true" className="mx-auto block size-9 animate-spin rounded-full border-4 border-slate-200 border-t-teal-700" />
+          <div role="status" className="mt-8 rounded-2xl border border-ink-200 bg-white px-6 py-14 text-center text-ink-700">
+            <span aria-hidden="true" className="mx-auto block size-9 animate-spin rounded-full border-4 border-ink-200 border-t-brand-700" />
             <span className="mt-4 block font-medium">Loading your profile...</span>
           </div>
         )}
@@ -155,45 +154,45 @@ function CandidateProfile() {
         {!loading && !loadError && options && (
           <div className="mt-8 grid items-start gap-6 lg:grid-cols-[minmax(0,250px)_minmax(0,1fr)]">
             <aside className="space-y-5 lg:sticky lg:top-6">
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                <p className="text-xs font-bold uppercase tracking-widest text-slate-500">Profile completeness</p>
-                <p className="mt-3 text-3xl font-bold tracking-tight text-slate-950">
+              <div className="rounded-2xl border border-ink-200 bg-white p-5 shadow-sm">
+                <p className="text-xs font-bold uppercase tracking-widest text-ink-500">Profile completeness</p>
+                <p className="mt-3 text-3xl font-bold tracking-tight text-ink-950">
                   {completeness ? `${completeness.percent}%` : "Not started"}
                 </p>
                 {completeness && (
                   <>
-                    <progress className="mt-4 w-full accent-teal-700" value={completeness.percent} max="100" aria-label="Profile completeness" />
+                    <progress className="mt-4 w-full accent-brand-700" value={completeness.percent} max="100" aria-label="Profile completeness" />
                     {completeness.missing_sections.length > 0 ? (
-                      <p className="mt-3 text-xs leading-5 text-slate-600">
+                      <p className="mt-3 text-xs leading-5 text-ink-600">
                         Still to add: {completeness.missing_sections.map(displayOption).join(", ")}.
                       </p>
                     ) : (
-                      <p className="mt-3 text-xs text-teal-800">All available sections are complete.</p>
+                      <p className="mt-3 text-xs text-brand-800">All available sections are complete.</p>
                     )}
                   </>
                 )}
-                {!completeness && <p className="mt-3 text-xs leading-5 text-slate-600">Save a section to see the server's progress score.</p>}
-                <p className="mt-3 border-t border-slate-100 pt-3 text-xs text-slate-500">The current backend score has an 83% ceiling; it is never calculated in your browser.</p>
+                {!completeness && <p className="mt-3 text-xs leading-5 text-ink-600">Save a section to see the server's progress score.</p>}
+                <p className="mt-3 border-t border-ink-100 pt-3 text-xs text-ink-500">The current backend score has an 83% ceiling; it is never calculated in your browser.</p>
               </div>
-              <nav aria-label="Profile sections" className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
-                <p className="px-3 py-2 text-xs font-bold uppercase tracking-widest text-slate-500">Jump to</p>
+              <nav aria-label="Profile sections" className="rounded-2xl border border-ink-200 bg-white p-3 shadow-sm">
+                <p className="px-3 py-2 text-xs font-bold uppercase tracking-widest text-ink-500">Jump to</p>
                 {sections.map(([id, label]) => (
                   <a key={id} href={`#${id}`}
-                    className="block rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-teal-50 hover:text-teal-900">{label}</a>
+                    className="block rounded-lg px-3 py-2 text-sm font-medium text-ink-700 hover:bg-brand-50 hover:text-brand-900">{label}</a>
                 ))}
               </nav>
             </aside>
 
             <div className="min-w-0 space-y-6">
               {!profile && (
-                <div role="status" className="rounded-2xl border border-teal-200 bg-teal-50 p-5 text-sm text-teal-950">
+                <div role="status" className="rounded-2xl border border-brand-200 bg-brand-50 p-5 text-sm text-brand-950">
                   <strong>No profile yet.</strong> Save your basics or add an entry below to create one. Nothing has been imported from a resume.
                 </div>
               )}
               {notice && (
                 <div role={notice.kind === "error" ? "alert" : "status"}
                   className={`rounded-xl border px-5 py-4 text-sm font-medium ${notice.kind === "error"
-                    ? "border-red-200 bg-red-50 text-red-900" : "border-teal-200 bg-teal-50 text-teal-900"}`}>
+                    ? "border-red-200 bg-red-50 text-red-900" : "border-brand-200 bg-brand-50 text-brand-900"}`}>
                   {notice.text}
                   {notice.needsReload && <button type="button" onClick={reloadAfterSave} className="ml-3 underline">Reload profile</button>}
                 </div>

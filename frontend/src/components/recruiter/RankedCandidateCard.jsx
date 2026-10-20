@@ -6,11 +6,11 @@ import Card from "../ui/Card"
 import {
   experienceLevelLabel,
   formatExperienceYears,
-  formatPercent,
   percentValue,
   shortlistStatusLabel,
   shortlistStatusTone,
 } from "../../utils/recruiter"
+import { formatScore } from "../../utils/scores"
 
 function ScoreBar({ label, weight, value }) {
   const percent = percentValue(value)
@@ -22,7 +22,7 @@ function ScoreBar({ label, weight, value }) {
           {label}
           <span className="ml-1 font-normal text-ink-500">({weight} weight)</span>
         </p>
-        <p className="text-xs font-semibold text-ink-900">{formatPercent(value)}</p>
+        <p className="text-xs font-semibold text-ink-900">{formatScore(value)}</p>
       </div>
       <div
         role="progressbar"
@@ -101,7 +101,7 @@ export default function RankedCandidateCard({
         <div className="shrink-0 text-right">
           <p className="text-xs font-medium uppercase tracking-wide text-ink-500">Match score</p>
           <p className="mt-1 text-3xl font-bold tracking-tight text-ink-950">
-            {formatPercent(candidate.match_score)}
+            {formatScore(candidate.match_score)}
           </p>
           <p className="text-xs text-ink-500">Hybrid 70/30</p>
         </div>

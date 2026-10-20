@@ -222,6 +222,48 @@ def _auth_headers(user):
 # --- Router registration regressions ---------------------------------------
 
 
+def test_repository_root_package_imports_resolve():
+    """Exercise modules previously using incompatible absolute imports."""
+    from backend.app.jobs import job_embeddings, live_job_index, live_job_search, query_builder
+
+    assert callable(job_embeddings.generate_job_embedding)
+    assert callable(live_job_index.build_live_job_index)
+    assert callable(live_job_search.rank_live_jobs)
+    assert callable(query_builder.build_job_query)
+
+
+def test_hybrid_score_preserves_weights_for_signed_semantic_similarity():
+    from backend.app.ai.matching_service import calculate_hybrid_score
+
+    assert abs(calculate_hybrid_score(-0.4, 0.5) - (-0.13)) < 1e-12
+    assert calculate_hybrid_score(1.0, 1.0) == 1.0
+
+
+def test_sentence_transformer_is_loaded_lazily_and_cached(monkeypatch):
+    from backend.app.ai import embedding_service
+
+    calls = []
+
+    class Encoder:
+        def encode(self, text, normalize_embeddings=True):
+            return _Vector([0.25, 0.5])
+
+    class _Vector(list):
+        def tolist(self):
+            return list(self)
+
+    def load_model(model_name):
+        calls.append(model_name)
+        return Encoder()
+
+    monkeypatch.setattr(embedding_service, "SentenceTransformer", load_model)
+    monkeypatch.setattr(embedding_service, "_model", None)
+    assert calls == []
+    assert embedding_service.generate_embedding("first") == [0.25, 0.5]
+    assert embedding_service.generate_embedding("second") == [0.25, 0.5]
+    assert calls == [embedding_service.MODEL_NAME]
+
+
 def test_all_seventeen_profile_routes_are_registered():
     operations = _registered_operations()
     missing = EXPECTED_PROFILE_OPERATIONS - operations

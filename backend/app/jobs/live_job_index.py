@@ -1,9 +1,9 @@
 import numpy as np
 import faiss
 
-from backend.app.jobs.job_fetcher import fetch_jobs
-from backend.app.jobs.job_normalizer import normalize_job
-from backend.app.jobs.job_embeddings import generate_job_embedding
+from .job_fetcher import fetch_jobs
+from .job_normalizer import normalize_job
+from .job_embeddings import generate_job_embedding
 
 
 def build_live_job_index(

@@ -63,9 +63,9 @@
  * @property {number} user_id
  * @property {string} name
  * @property {string|null} headline
- * @property {number} match_score Server-computed hybrid score (0..1).
- * @property {number} semantic_score Server-computed semantic component (0..1).
- * @property {number} skill_match Server-computed skill component (0..1).
+ * @property {number} match_score Server-computed weighted hybrid score; semantic cosine can make this signed.
+ * @property {number} semantic_score Server-computed cosine similarity (normally -1..1 for normalized embeddings).
+ * @property {number} skill_match Server-computed skill compatibility proportion (0..1).
  * @property {string[]} matched_skills
  * @property {string[]} missing_skills
  * @property {string} explanation

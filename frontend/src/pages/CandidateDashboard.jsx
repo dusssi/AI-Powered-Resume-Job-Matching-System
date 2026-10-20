@@ -8,6 +8,8 @@ import {
   getMyResumes,
   getResume,
 } from "../services/api"
+import { formatScore, scoreBarWidth } from "../utils/scores"
+import { safeExternalUrl } from "../utils/externalLinks"
 
 
 function CandidateDashboard() {
@@ -28,6 +30,8 @@ function CandidateDashboard() {
   const [historyError, setHistoryError] = useState("")
   const [openGapJobId, setOpenGapJobId] = useState(null)
   const [topK, setTopK] = useState(5)
+  const [historyRetryKey, setHistoryRetryKey] = useState(0)
+  const [dashboardRetryKey, setDashboardRetryKey] = useState(0)
 
 
   // Load resume history
@@ -41,8 +45,6 @@ function CandidateDashboard() {
 
         setResumes(data.resumes || [])
       } catch (err) {
-        console.error(err)
-
         setHistoryError(
           err.message || "Failed to load resume history."
         )
@@ -52,7 +54,7 @@ function CandidateDashboard() {
     }
 
     loadResumeHistory()
-  }, [])
+  }, [historyRetryKey])
 
 
   // Load selected resume + job matches
@@ -82,8 +84,6 @@ function CandidateDashboard() {
         setJobs(jobsData.matches || [])
         setSearchQuery(jobsData.search_query || "")
       } catch (err) {
-        console.error(err)
-
         setError(
           err.message || "Failed to load dashboard data."
         )
@@ -93,11 +93,23 @@ function CandidateDashboard() {
     }
 
     loadDashboard()
-  }, [resumeId, topK])
+  }, [resumeId, topK, dashboardRetryKey])
 
 
   const handleResumeSelect = (id) => {
     navigate(`/dashboard?resume_id=${id}`)
+  }
+
+  const retryHistory = () => {
+    setHistoryLoading(true)
+    setHistoryError("")
+    setHistoryRetryKey((current) => current + 1)
+  }
+
+  const retryDashboard = () => {
+    setLoading(true)
+    setError("")
+    setDashboardRetryKey((current) => current + 1)
   }
 
 
@@ -176,7 +188,7 @@ function CandidateDashboard() {
         <div className="mb-8">
 
           <p className="text-sm font-medium text-gray-500">
-            ResumeMatch AI
+            CareerMatch AI
           </p>
 
           <h1 className="mt-1 text-4xl font-bold tracking-tight text-gray-950">
@@ -229,8 +241,9 @@ function CandidateDashboard() {
 
           {/* History Error */}
           {historyError && (
-            <div className="mt-6 rounded-xl border border-red-100 bg-red-50 p-4 text-sm text-red-700">
-              {historyError}
+            <div role="alert" className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+              <span>{historyError}</span>
+              <button type="button" onClick={retryHistory} className="rounded-md border border-red-300 px-3 py-2 font-semibold hover:bg-red-100">Try again</button>
             </div>
           )}
 
@@ -248,7 +261,7 @@ function CandidateDashboard() {
 
             </div>
 
-          ) : resumes.length === 0 ? (
+          ) : !historyError && resumes.length === 0 ? (
 
             <div className="mt-6 rounded-xl border border-dashed border-gray-300 bg-gray-50 p-10 text-center">
 
@@ -270,7 +283,7 @@ function CandidateDashboard() {
 
             </div>
 
-          ) : (
+          ) : resumes.length > 0 ? (
 
             <div className="mt-6 grid gap-4 md:grid-cols-2">
 
@@ -364,7 +377,7 @@ function CandidateDashboard() {
 
             </div>
 
-          )}
+          ) : null}
 
         </section>
 
@@ -396,7 +409,7 @@ function CandidateDashboard() {
 
         {/* Dashboard Error */}
         {error && resumeId && (
-          <div className="rounded-2xl border border-red-100 bg-white p-8 shadow-sm">
+          <div role="alert" className="rounded-2xl border border-red-200 bg-white p-8 shadow-sm">
 
             <p className="text-sm font-semibold uppercase tracking-wide text-red-600">
               Dashboard Error
@@ -406,10 +419,8 @@ function CandidateDashboard() {
               We couldn't load your dashboard
             </h2>
 
-            <p className="mt-3 text-gray-600">
-              {error}
-            </p>
-
+            <p className="mt-3 text-gray-600">{error}</p>
+            <button type="button" onClick={retryDashboard} className="mt-5 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700">Try again</button>
           </div>
         )}
 
@@ -489,7 +500,7 @@ function CandidateDashboard() {
               </div>
 
               <p className="mt-6 text-xs leading-5 text-gray-500">
-                ResumeMatch AI detects technical skills from your
+                CareerMatch AI detects technical skills from your
                 resume text. Education, experience and other
                 sections are not structurally parsed from the
                 PDF — add them in your profile to include them.
@@ -586,27 +597,19 @@ function CandidateDashboard() {
 
             ) : (
 
-              <div className="grid gap-6 md:grid-cols-2">
+              <div className="overflow-hidden rounded-xl border border-gray-200 bg-white divide-y divide-gray-200">
 
                 {jobs.map((job) => {
 
-                  const matchPercentage = Math.round(
-                    job.hybrid_score * 100
-                  )
-
-                  const semanticPercentage = Math.round(
-                    job.semantic_score * 100
-                  )
-
-                  const skillPercentage = Math.round(
-                    job.skill_match * 100
-                  )
-
+                  const matchPercentage = formatScore(job.hybrid_score)
+                  const semanticPercentage = formatScore(job.semantic_score)
+                  const skillPercentage = formatScore(job.skill_match)
+                  const externalUrl = safeExternalUrl(job.url)
 
                   return (
                     <article
                       key={job.external_id}
-                      className="group rounded-2xl border border-gray-200 bg-white p-6 shadow-sm transition duration-200 hover:-translate-y-1 hover:shadow-lg"
+                      className="min-w-0 p-5 transition-colors hover:bg-gray-50 sm:p-6"
                     >
 
                       {/* Job Header */}
@@ -638,7 +641,7 @@ function CandidateDashboard() {
                         <div className="shrink-0 rounded-2xl bg-gray-950 px-4 py-3 text-center text-white">
 
                           <p className="text-2xl font-bold leading-none">
-                            {matchPercentage}%
+                            {matchPercentage}
                           </p>
 
                           <p className="mt-1 text-xs text-gray-400">
@@ -663,7 +666,7 @@ function CandidateDashboard() {
                           </span>
 
                           <span className="text-sm font-bold text-gray-900">
-                            {semanticPercentage}%
+                            {semanticPercentage}
                           </span>
 
                         </div>
@@ -673,10 +676,7 @@ function CandidateDashboard() {
                           <div
                             className="h-full rounded-full bg-gray-900 transition-all"
                             style={{
-                              width: `${Math.min(
-                                semanticPercentage,
-                                100
-                              )}%`,
+                              width: scoreBarWidth(job.semantic_score),
                             }}
                           />
 
@@ -695,7 +695,7 @@ function CandidateDashboard() {
                           </span>
 
                           <span className="text-sm font-bold text-gray-900">
-                            {skillPercentage}%
+                            {skillPercentage}
                           </span>
 
                         </div>
@@ -705,10 +705,7 @@ function CandidateDashboard() {
                           <div
                             className="h-full rounded-full bg-gray-500 transition-all"
                             style={{
-                              width: `${Math.min(
-                                skillPercentage,
-                                100
-                              )}%`,
+                              width: scoreBarWidth(job.skill_match),
                             }}
                           />
 
@@ -751,14 +748,14 @@ function CandidateDashboard() {
 
 
                       {/* View Job */}
-                      <a
-                        href={job.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="mt-6 block rounded-xl bg-gray-950 px-5 py-3 text-center text-sm font-semibold text-white transition hover:bg-gray-800"
-                      >
-                        View Job
-                      </a>
+                      {externalUrl ? (
+                        <a href={externalUrl} target="_blank" rel="noopener noreferrer"
+                          className="mt-6 block rounded-lg bg-brand-600 px-5 py-3 text-center text-sm font-semibold text-white transition hover:bg-brand-700">
+                          View original listing
+                        </a>
+                      ) : (
+                        <p className="mt-6 rounded-lg border border-gray-200 px-4 py-3 text-center text-sm text-gray-500">External listing link unavailable</p>
+                      )}
 
 
                       {/* Skill Gap (Phase 4) */}

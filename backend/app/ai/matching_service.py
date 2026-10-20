@@ -75,7 +75,9 @@ def calculate_hybrid_score(
 ) -> float:
     """
     Combine semantic similarity and skill compatibility
-    into a single hybrid score.
+    into a single hybrid score. Semantic input is cosine similarity
+    (which can be negative); skill compatibility is a [0, 1] proportion.
+    The original values and 70/30 weights are intentionally preserved.
     """
 
     return (

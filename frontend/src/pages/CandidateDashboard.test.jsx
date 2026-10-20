@@ -112,6 +112,52 @@ describe("candidate dashboard with skill gap (Phase 4)", () => {
     expect(screen.getByText("75%")).toBeTruthy()
   })
 
+  it("retries failed resume history without presenting a false empty state", async () => {
+    api.getMyResumes
+      .mockRejectedValueOnce(new Error("History service unavailable"))
+      .mockResolvedValueOnce({ resumes: [{ resume_id: 9, filename: "candidate.pdf", skills: ["python"] }] })
+    renderDashboard()
+
+    expect(await screen.findByText("History service unavailable")).toBeTruthy()
+    expect(screen.queryByText("No resumes uploaded yet")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(await screen.findByText("Resume #9")).toBeTruthy()
+    expect(api.getMyResumes).toHaveBeenCalledTimes(2)
+  })
+
+  it("preserves signed semantic values and bounds only the decorative bar", async () => {
+    api.getMatchedJobs.mockResolvedValueOnce({
+      search_query: "Python Developer",
+      matches: [{ ...job, semantic_score: -0.2, skill_match: 0.6, hybrid_score: 0.04 }],
+    })
+    renderDashboard()
+
+    expect(await screen.findByText("Senior Python Developer")).toBeTruthy()
+    expect(screen.getByText("-20%")).toBeTruthy()
+    expect(screen.getByText("60%")).toBeTruthy()
+    expect(screen.getByText("4%")).toBeTruthy()
+  })
+
+  it("shows an honest empty state when the backend returns no matches", async () => {
+    api.getMatchedJobs.mockResolvedValueOnce({ search_query: "Python Developer", matches: [] })
+    renderDashboard()
+
+    expect(await screen.findByText("No matching jobs found")).toBeTruthy()
+    expect(screen.queryByText("75%")).toBeNull()
+  })
+
+  it("retries failed dashboard data through the existing API", async () => {
+    api.getMatchedJobs
+      .mockRejectedValueOnce(new Error("Temporary matching failure"))
+      .mockResolvedValueOnce({ search_query: "Python Developer", matches: [job] })
+    renderDashboard()
+
+    expect(await screen.findByRole("alert")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(await screen.findByText("Senior Python Developer")).toBeTruthy()
+    expect(api.getMatchedJobs).toHaveBeenCalledTimes(2)
+  })
+
   it("opens the skill gap panel for a job and closes it again", async () => {
     renderDashboard()
     await screen.findByText("Senior Python Developer")
@@ -158,7 +204,7 @@ describe("candidate dashboard with skill gap (Phase 4)", () => {
     ).toBeTruthy()
     // The rest of the dashboard is still rendered and usable.
     expect(screen.getByText("Senior Python Developer")).toBeTruthy()
-    expect(screen.getByRole("link", { name: "View Job" })).toBeTruthy()
+    expect(screen.getByRole("link", { name: "View original listing" })).toBeTruthy()
   })
 
   it("lets candidates request more matches through the results control", async () => {
@@ -174,6 +220,18 @@ describe("candidate dashboard with skill gap (Phase 4)", () => {
     await waitFor(() =>
       expect(api.getMatchedJobs).toHaveBeenCalledWith("9", 10)
     )
+  })
+
+  it("does not render a broken external action when the provider URL is unavailable", async () => {
+    api.getMatchedJobs.mockResolvedValueOnce({
+      search_query: "Python Developer",
+      matches: [{ ...job, url: "javascript:alert(1)" }],
+    })
+    renderDashboard()
+
+    expect(await screen.findByText("Senior Python Developer")).toBeTruthy()
+    expect(screen.getByText("External listing link unavailable")).toBeTruthy()
+    expect(screen.queryByRole("link", { name: "View original listing" })).toBeNull()
   })
 
   it("links each match to its honest job detail page", async () => {

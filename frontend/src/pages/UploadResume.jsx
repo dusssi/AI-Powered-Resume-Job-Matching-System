@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { uploadResume } from "../services/api"
 
@@ -7,6 +7,7 @@ function UploadResume() {
   const [file, setFile] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
+  const fileInputRef = useRef(null)
 
   const navigate = useNavigate()
 
@@ -21,7 +22,7 @@ function UploadResume() {
       return
     }
 
-    if (selectedFile.type !== "application/pdf") {
+    if (selectedFile.type !== "application/pdf" || !selectedFile.name.toLowerCase().endsWith(".pdf")) {
       setFile(null)
       setError("Please upload a PDF resume.")
       return
@@ -43,8 +44,6 @@ function UploadResume() {
 
       const data = await uploadResume(file)
 
-      console.log("Resume uploaded successfully:", data)
-
       const resumeId =
         data.resume_id ??
         data.id ??
@@ -59,8 +58,6 @@ function UploadResume() {
       navigate(`/dashboard?resume_id=${resumeId}`)
 
     } catch (err) {
-      console.error("Resume upload error:", err)
-
       setError(
         err.message || "Failed to upload resume. Please try again."
       )
@@ -72,16 +69,16 @@ function UploadResume() {
 
 
   return (
-    <div className="min-h-screen bg-gray-50 px-6 py-12">
+    <div className="min-h-[calc(100vh-64px)] bg-canvas px-5 py-10 sm:px-6 sm:py-14">
 
       <div className="mx-auto max-w-2xl">
 
-        <div className="rounded-2xl border border-gray-200 bg-white p-8 shadow-sm">
+        <div className="rounded-2xl border border-ink-200 bg-white p-6 shadow-sm sm:p-8">
 
           {/* Header */}
           <div>
             <p className="text-sm font-semibold uppercase tracking-wide text-gray-500">
-              ResumeMatch AI
+              CareerMatch AI
             </p>
 
             <h1 className="mt-2 text-3xl font-bold tracking-tight text-gray-950">
@@ -97,10 +94,10 @@ function UploadResume() {
           {/* Upload area */}
           <label
             htmlFor="resume"
-            className="mt-8 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-gray-300 bg-gray-50 px-6 py-14 text-center transition hover:border-gray-500 hover:bg-gray-100"
+            className="mt-8 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-ink-300 bg-canvas px-6 py-14 text-center transition hover:border-brand-600 hover:bg-brand-50"
           >
 
-            <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-gray-900 text-xl font-bold text-white">
+            <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-brand-600 text-xl font-bold text-white">
               PDF
             </div>
 
@@ -109,15 +106,17 @@ function UploadResume() {
             </p>
 
             <p className="mt-1 text-sm text-gray-500">
-              PDF files only
+              PDF files only · maximum 5 MB
             </p>
 
             <input
               id="resume"
+              ref={fileInputRef}
               type="file"
               accept=".pdf,application/pdf"
+              aria-label="Choose a PDF resume"
               onChange={handleFileChange}
-              className="hidden"
+              className="sr-only"
             />
 
           </label>
@@ -137,9 +136,10 @@ function UploadResume() {
                 </p>
               </div>
 
-              <span className="ml-4 shrink-0 rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold text-gray-700">
-                PDF
-              </span>
+              <div className="ml-4 flex shrink-0 items-center gap-3">
+                <span className="rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-800">PDF · {(file.size / (1024 * 1024)).toFixed(2)} MB</span>
+                <button type="button" onClick={() => { setFile(null); if (fileInputRef.current) fileInputRef.current.value = "" }} className="text-sm font-medium text-ink-600 underline underline-offset-2 hover:text-ink-950">Remove</button>
+              </div>
 
             </div>
           )}
@@ -147,7 +147,7 @@ function UploadResume() {
 
           {/* Error */}
           {error && (
-            <div className="mt-4 rounded-xl border border-red-100 bg-red-50 p-4">
+            <div role="alert" className="mt-4 rounded-xl border border-red-100 bg-red-50 p-4">
 
               <p className="text-sm font-medium text-red-700">
                 {error}
@@ -162,7 +162,7 @@ function UploadResume() {
             type="button"
             onClick={handleUpload}
             disabled={loading || !file}
-            className="mt-6 flex w-full items-center justify-center rounded-xl bg-gray-950 px-6 py-3.5 font-semibold text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
+            className="mt-6 flex min-h-12 w-full items-center justify-center rounded-lg bg-brand-600 px-6 py-3.5 font-semibold text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
 
             {loading ? (
