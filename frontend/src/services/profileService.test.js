@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  PROFILE_NOT_FOUND_DETAIL,
   ProfileApiError,
   confirmResumeSkills,
   createProfileEntry,
@@ -10,6 +11,7 @@ import {
   getProfileOptions,
   getProfileResumes,
   getSkillSuggestions,
+  isMissingProfileError,
   listSkills,
   saveJobPreferences,
   saveProfileBasics,
@@ -156,7 +158,11 @@ describe("profile API client", () => {
     ] }, 422))
     fetchMock.mockResolvedValueOnce(reply({ detail: "Invalid credentials" }, 401))
 
-    await expect(getProfile()).rejects.toMatchObject({ status: 404, message: "Profile not found." })
+    await expect(getProfile()).rejects.toMatchObject({
+      status: 404,
+      message: "Profile not found.",
+      detail: PROFILE_NOT_FOUND_DETAIL,
+    })
     await expect(saveJobPreferences({})).rejects.toMatchObject({
       status: 422, message: "preferred_locations.0.city: Invalid city",
       issues: [{ loc: ["body", "preferred_locations", 0, "city"], msg: "Invalid city" }],
@@ -177,6 +183,27 @@ describe("profile API client", () => {
     await expect(getProfile()).rejects.toMatchObject({
       status: 0, message: "Unable to reach the server. Check your connection and try again.",
     })
+  })
+
+  it("classifies only the exact profile-missing 404 as first-time initialization", () => {
+    expect(isMissingProfileError(new ProfileApiError(404, PROFILE_NOT_FOUND_DETAIL))).toBe(true)
+    // The server detail wins over a localized/rewritten display message.
+    expect(isMissingProfileError({
+      status: 404,
+      detail: "Profile not found.",
+      message: "Translation changed",
+    })).toBe(true)
+    // Punctuation and case are tolerated, but the meaning is not guessed.
+    expect(isMissingProfileError({
+      status: 404, detail: "  PROFILE NOT FOUND  ", message: "",
+    })).toBe(true)
+
+    expect(isMissingProfileError(new ProfileApiError(404, "Not found."))).toBe(false)
+    expect(isMissingProfileError(new ProfileApiError(404, "Resume not found."))).toBe(false)
+    expect(isMissingProfileError(new ProfileApiError(500, "Profile not found."))).toBe(false)
+    expect(isMissingProfileError(new ProfileApiError(0, "Unable to reach the server."))).toBe(false)
+    expect(isMissingProfileError(new ProfileApiError(401, "Expired"))).toBe(false)
+    expect(isMissingProfileError(null)).toBe(false)
   })
 
   it("rejects invalid collection names and IDs before any request", async () => {

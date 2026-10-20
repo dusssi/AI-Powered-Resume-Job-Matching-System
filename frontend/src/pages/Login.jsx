@@ -54,7 +54,21 @@ function Login() {
       // signed-in user in sync.
       login(data.user, data.access_token)
 
-      navigate(location.state?.from || "/upload-resume", { replace: Boolean(location.state?.sessionExpired) })
+      // Return to the page the user was sent away from only when that
+      // page belongs to their authoritative role. Otherwise land on the
+      // role's own home instead of bouncing off a role-guarded route.
+      const requested = location.state?.from
+      const isRecruiter = data.user?.role === "recruiter"
+      const canReturn = typeof requested === "string" && (
+        isRecruiter
+          ? requested.startsWith("/recruiter")
+          : !requested.startsWith("/recruiter")
+      )
+
+      navigate(
+        canReturn ? requested : isRecruiter ? "/recruiter" : "/upload-resume",
+        { replace: Boolean(location.state?.sessionExpired) },
+      )
     } catch (err) {
       console.error(err)
       setError(err.message || "Login failed.")

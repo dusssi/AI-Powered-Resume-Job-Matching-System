@@ -5,7 +5,8 @@ import CollectionSection from "../components/profile/CollectionSection"
 import PreferencesForm from "../components/profile/PreferencesForm"
 import SkillsSection from "../components/profile/SkillsSection"
 import {
-  getProfile, getProfileOptions, saveJobPreferences, saveProfileBasics,
+  getProfile, getProfileOptions, isMissingProfileError, saveJobPreferences,
+  saveProfileBasics,
 } from "../services/profileService"
 import { displayOption } from "../utils/profileForms"
 
@@ -45,7 +46,10 @@ function CandidateProfile() {
         const [availableOptions, currentProfile] = await Promise.all([
           getProfileOptions({ signal: controller.signal }),
           getProfile({ signal: controller.signal }).catch((error) => {
-            if (error?.status === 404 && error.message === "Profile not found.") return null
+            // First-time candidates have no profile yet. Only that
+            // specific 404 is an empty state; every other 404 and API
+            // failure keeps the page's retryable error UI.
+            if (isMissingProfileError(error)) return null
             throw error
           }),
         ])

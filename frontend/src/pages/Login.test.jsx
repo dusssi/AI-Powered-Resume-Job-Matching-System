@@ -19,6 +19,7 @@ function renderLogin(state) {
           <Route path="/login" element={<Login />} />
           <Route path="/profile" element={<p>Profile destination</p>} />
           <Route path="/upload-resume" element={<p>Upload destination</p>} />
+          <Route path="/recruiter" element={<p>Recruiter destination</p>} />
         </Routes>
       </AuthProvider>
     </MemoryRouter>
@@ -60,6 +61,28 @@ describe("login flow after a protected profile route", () => {
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "password" } })
     fireEvent.click(screen.getByRole("button", { name: "Login" }))
     await waitFor(() => expect(screen.getByText("Upload destination")).toBeTruthy())
+  })
+
+  it("routes a recruiter to the recruiter workspace instead of a candidate route", async () => {
+    loginUser.mockResolvedValueOnce({
+      message: "Login successful.",
+      user: {
+        user_id: 9,
+        name: "Riley Recruiter",
+        email: "recruiter@example.test",
+        role: "recruiter",
+      },
+      access_token: "recruiter-jwt",
+      token_type: "bearer",
+    })
+    renderLogin({ from: "/profile" })
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "recruiter@example.test" } })
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "password" } })
+    fireEvent.click(screen.getByRole("button", { name: "Login" }))
+
+    expect(await screen.findByText("Recruiter destination")).toBeTruthy()
+    expect(screen.queryByText("Profile destination")).toBeNull()
+    expect(getStoredUser()).toMatchObject({ role: "recruiter" })
   })
 
   it("stores the signed-in user's identity and authoritative role", async () => {

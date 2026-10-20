@@ -1,0 +1,103 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { render, screen } from "@testing-library/react"
+
+import AppRoutes from "./routes"
+import { getCurrentUser } from "./services/api"
+import * as recruiter from "./services/recruiterService"
+
+vi.mock("./services/api", () => ({
+  getCurrentUser: vi.fn(),
+  registerUser: vi.fn(),
+  loginUser: vi.fn(),
+  uploadResume: vi.fn(),
+  getMatchedJobs: vi.fn(),
+  getResume: vi.fn(),
+  getMyResumes: vi.fn(),
+}))
+
+vi.mock("./services/recruiterService", async (importOriginal) => ({
+  ...await importOriginal(),
+  listJobPostings: vi.fn(),
+  getJobPosting: vi.fn(),
+  getRankedCandidates: vi.fn(),
+  listShortlist: vi.fn(),
+}))
+
+const recruiterUser = {
+  user_id: 9,
+  name: "Riley Recruiter",
+  email: "recruiter@example.test",
+  role: "recruiter",
+}
+
+const candidateUser = {
+  user_id: 7,
+  name: "Candidate",
+  email: "candidate@example.test",
+  role: "candidate",
+}
+
+function visit(path) {
+  window.history.replaceState({}, "", path)
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  localStorage.clear()
+  localStorage.setItem("access_token", "test-jwt")
+  localStorage.setItem("user", JSON.stringify(candidateUser))
+  recruiter.listJobPostings.mockResolvedValue([])
+})
+
+describe("recruiter route access", () => {
+  it("sends an unauthenticated visitor to login", async () => {
+    localStorage.clear()
+    visit("/recruiter")
+    render(<AppRoutes />)
+
+    expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeTruthy()
+    expect(recruiter.listJobPostings).not.toHaveBeenCalled()
+    visit("/")
+  })
+
+  it("redirects a candidate away from the recruiter dashboard", async () => {
+    getCurrentUser.mockResolvedValueOnce(candidateUser)
+    visit("/recruiter")
+    render(<AppRoutes />)
+
+    expect(await screen.findByRole("heading", { name: /Find the Right Job with/ })).toBeTruthy()
+    expect(recruiter.listJobPostings).not.toHaveBeenCalled()
+    visit("/")
+  })
+
+  it("redirects a candidate away from a nested recruiter route", async () => {
+    getCurrentUser.mockResolvedValueOnce(candidateUser)
+    visit("/recruiter/jobs/7/candidates/11")
+    render(<AppRoutes />)
+
+    expect(await screen.findByRole("heading", { name: /Find the Right Job with/ })).toBeTruthy()
+    expect(recruiter.getJobPosting).not.toHaveBeenCalled()
+    visit("/")
+  })
+
+  it("renders the recruiter dashboard for an authoritative recruiter role", async () => {
+    getCurrentUser.mockResolvedValueOnce(recruiterUser)
+    visit("/recruiter")
+    render(<AppRoutes />)
+
+    expect(await screen.findByText("No job postings yet")).toBeTruthy()
+    expect(recruiter.listJobPostings).toHaveBeenCalledTimes(1)
+    expect(screen.getAllByRole("link", { name: "Recruiter Dashboard" }).length).toBeGreaterThan(0)
+    expect(screen.getByRole("link", { name: "Candidates" })).toBeTruthy()
+    visit("/")
+  })
+
+  it("redirects a recruiter away from candidate-only pages", async () => {
+    getCurrentUser.mockResolvedValueOnce(recruiterUser)
+    visit("/profile")
+    render(<AppRoutes />)
+
+    expect(await screen.findByRole("heading", { name: /Find the Right Job with/ })).toBeTruthy()
+    visit("/")
+  })
+})

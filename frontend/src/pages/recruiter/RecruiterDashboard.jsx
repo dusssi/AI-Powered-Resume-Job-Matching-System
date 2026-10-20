@@ -1,0 +1,282 @@
+import { useEffect, useState } from "react"
+import { Link } from "react-router-dom"
+
+import JobPostingCard from "../../components/recruiter/JobPostingCard"
+import JobPostingForm from "../../components/recruiter/JobPostingForm"
+import Button from "../../components/ui/Button"
+import Card from "../../components/ui/Card"
+import Skeleton from "../../components/ui/Skeleton"
+import {
+  createJobPosting,
+  deleteJobPosting,
+  listJobPostings,
+  updateJobPosting,
+} from "../../services/recruiterService"
+
+function RecruiterDashboard() {
+  const [jobs, setJobs] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState("")
+  const [retryKey, setRetryKey] = useState(0)
+
+  // `editor` is null when closed, otherwise { job: JobPosting | null }.
+  const [editor, setEditor] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const [formError, setFormError] = useState("")
+  const [notice, setNotice] = useState(null)
+  const [deletingId, setDeletingId] = useState(null)
+
+  useEffect(() => {
+    let active = true
+    const controller = new AbortController()
+
+    async function load() {
+      try {
+        const data = await listJobPostings({ signal: controller.signal })
+        if (!active) return
+        setJobs(Array.isArray(data) ? data : [])
+        setLoadError("")
+      } catch (error) {
+        if (!active || error?.name === "AbortError") return
+        setJobs(null)
+        setLoadError(error?.message || "Unable to load your job postings.")
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+
+    load()
+
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [retryKey])
+
+  function retryLoad() {
+    setLoading(true)
+    setLoadError("")
+    setRetryKey((value) => value + 1)
+  }
+
+  function openCreate() {
+    setFormError("")
+    setNotice(null)
+    setEditor({ job: null })
+  }
+
+  function openEdit(job) {
+    setFormError("")
+    setNotice(null)
+    setEditor({ job })
+  }
+
+  function closeEditor() {
+    setEditor(null)
+    setFormError("")
+  }
+
+  async function handleSubmit(body) {
+    setSaving(true)
+    setFormError("")
+    setNotice(null)
+
+    try {
+      if (editor?.job) {
+        const updated = await updateJobPosting(editor.job.id, body)
+        setJobs((current) =>
+          (current ?? []).map((job) => (job.id === updated.id ? updated : job)),
+        )
+        setNotice({ kind: "success", text: "Job posting updated." })
+      } else {
+        const created = await createJobPosting(body)
+        setJobs((current) => [created, ...(current ?? [])])
+        setNotice({ kind: "success", text: "Job posting published." })
+      }
+
+      setEditor(null)
+    } catch (error) {
+      setFormError(
+        error?.message || "Unable to save the job posting. Please try again.",
+      )
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleDelete(job) {
+    const confirmed = window.confirm(
+      `Delete "${job.title}"? Its shortlist entries will also be removed. This cannot be undone.`,
+    )
+    if (!confirmed) return
+
+    setDeletingId(job.id)
+    setNotice(null)
+
+    try {
+      await deleteJobPosting(job.id)
+      setJobs((current) => (current ?? []).filter((entry) => entry.id !== job.id))
+      setEditor((current) =>
+        current?.job?.id === job.id ? null : current,
+      )
+      setNotice({ kind: "success", text: `"${job.title}" was deleted.` })
+    } catch (error) {
+      setNotice({
+        kind: "error",
+        text: error?.message || "Unable to delete the job posting.",
+      })
+    } finally {
+      setDeletingId(null)
+    }
+  }
+
+  const total = jobs?.length ?? 0
+  const active = (jobs ?? []).filter((job) => job.is_active).length
+  const blind = (jobs ?? []).filter((job) => job.is_blind).length
+
+  return (
+    <div className="min-h-screen bg-canvas pb-16">
+      <main id="recruiter-main" className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 sm:pt-9 lg:px-8">
+        <header className="relative overflow-hidden rounded-3xl bg-ink-950 px-6 py-9 text-white sm:px-10 sm:py-12">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-16 -top-20 size-72 rounded-full bg-brand-500/20 blur-3xl"
+          />
+          <div className="relative max-w-3xl">
+            <p className="text-xs font-bold uppercase tracking-[0.2em] text-brand-300">
+              Recruiter workspace
+            </p>
+            <h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
+              Hire with evidence, not guesswork.
+            </h1>
+            <p className="mt-4 max-w-2xl text-sm leading-7 text-ink-300 sm:text-base">
+              Publish roles, review candidates ranked by the platform&apos;s
+              70/30 hybrid score, and run a shortlist with transparent notes.
+              Every score and explanation comes from the backend.
+            </p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <Button variant="secondary" onClick={openCreate}>
+                Post a job
+              </Button>
+              <Link
+                to="/recruiter/candidates"
+                className="inline-flex items-center justify-center rounded-lg border border-ink-500 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:border-white"
+              >
+                Search candidates
+              </Link>
+            </div>
+          </div>
+        </header>
+
+        {notice && (
+          <div
+            role={notice.kind === "error" ? "alert" : "status"}
+            className={`mt-6 rounded-xl border px-5 py-4 text-sm font-medium ${
+              notice.kind === "error"
+                ? "border-rose-200 bg-rose-50 text-rose-900"
+                : "border-emerald-200 bg-emerald-50 text-emerald-900"
+            }`}
+          >
+            {notice.text}
+          </div>
+        )}
+
+        {editor && (
+          <Card className="mt-6 p-5 sm:p-6">
+            <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-xl font-semibold tracking-tight text-ink-950">
+                  {editor.job ? "Edit job posting" : "New job posting"}
+                </h2>
+                <p className="mt-1 text-sm text-ink-600">
+                  {editor.job
+                    ? "Changes apply to future ranking views. Existing shortlist entries are kept."
+                    : "The role description and required skills are used for candidate ranking."}
+                </p>
+              </div>
+              <Button variant="ghost" size="sm" onClick={closeEditor} disabled={saving}>
+                Close
+              </Button>
+            </div>
+            <JobPostingForm
+              key={editor.job?.id ?? "new"}
+              job={editor.job}
+              busy={saving}
+              serverError={formError}
+              onSubmit={handleSubmit}
+              onCancel={closeEditor}
+            />
+          </Card>
+        )}
+
+        <section aria-labelledby="postings-heading" className="mt-10">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h2 id="postings-heading" className="text-2xl font-bold tracking-tight text-ink-950">
+                Your job postings
+              </h2>
+              <p className="mt-1 text-sm text-ink-600">
+                {jobs
+                  ? `${total} ${total === 1 ? "posting" : "postings"} · ${active} active · ${blind} blind review`
+                  : "Loading your postings…"}
+              </p>
+            </div>
+            {!editor && jobs && jobs.length > 0 && (
+              <Button variant="secondary" onClick={openCreate}>
+                Post a job
+              </Button>
+            )}
+          </div>
+
+          {loading && (
+            <div className="mt-6 grid gap-5 md:grid-cols-2" aria-busy="true">
+              <Skeleton className="h-64 w-full" />
+              <Skeleton className="h-64 w-full" />
+              <p role="status" className="sr-only">Loading job postings…</p>
+            </div>
+          )}
+
+          {!loading && loadError && (
+            <Card className="mt-6 p-8 text-center">
+              <p className="font-semibold text-ink-900">We couldn&apos;t load your job postings.</p>
+              <p className="mt-2 text-sm text-ink-600">{loadError}</p>
+              <Button variant="secondary" size="sm" className="mt-4" onClick={retryLoad}>
+                Try again
+              </Button>
+            </Card>
+          )}
+
+          {!loading && !loadError && jobs && jobs.length === 0 && (
+            <Card className="mt-6 p-10 text-center">
+              <h3 className="text-xl font-semibold text-ink-950">No job postings yet</h3>
+              <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-ink-600">
+                Create your first posting to start ranking candidates. Nothing
+                is pre-filled: the description and skills you enter are what the
+                backend evaluates.
+              </p>
+              <Button className="mt-5" onClick={openCreate}>
+                Create your first job
+              </Button>
+            </Card>
+          )}
+
+          {!loading && !loadError && jobs && jobs.length > 0 && (
+            <div className="mt-6 grid items-stretch gap-5 md:grid-cols-2">
+              {jobs.map((job) => (
+                <JobPostingCard
+                  key={job.id}
+                  job={job}
+                  busy={saving || deletingId === job.id}
+                  onEdit={openEdit}
+                  onDelete={handleDelete}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      </main>
+    </div>
+  )
+}
+
+export default RecruiterDashboard

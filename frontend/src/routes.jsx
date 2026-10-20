@@ -11,6 +11,10 @@ import CandidateDashboard from "./pages/CandidateDashboard"
 import CandidateProfile from "./pages/CandidateProfile"
 import LearningPage from "./pages/Learning"
 import JobDetailPage from "./pages/JobDetail"
+import RecruiterDashboard from "./pages/recruiter/RecruiterDashboard"
+import RecruiterCandidateDirectory from "./pages/recruiter/RecruiterCandidateDirectory"
+import RecruiterJobWorkspace from "./pages/recruiter/RecruiterJobWorkspace"
+import RecruiterCandidateDetail from "./pages/recruiter/RecruiterCandidateDetail"
 
 // A route is only accessible to a restored, authenticated
 // session. The access token alone is not trusted: the auth
@@ -93,6 +97,41 @@ function AppRoutes() {
             element={
               <ProtectedRoute roles={["candidate"]}>
                 <JobDetailPage />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Recruiter workspace. Role checks use the identity confirmed
+              by /auth/me, never a client-side claim. */}
+          <Route
+            path="/recruiter"
+            element={
+              <ProtectedRoute roles={["recruiter"]}>
+                <RecruiterDashboard />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/recruiter/candidates"
+            element={
+              <ProtectedRoute roles={["recruiter"]}>
+                <RecruiterCandidateDirectory />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/recruiter/jobs/:jobId"
+            element={
+              <ProtectedRoute roles={["recruiter"]}>
+                <RecruiterJobWorkspace />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/recruiter/jobs/:jobId/candidates/:candidateId"
+            element={
+              <ProtectedRoute roles={["recruiter"]}>
+                <RecruiterCandidateDetail />
               </ProtectedRoute>
             }
           />
