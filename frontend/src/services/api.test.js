@@ -30,7 +30,14 @@ describe("existing MVP API paths after environment-aware configuration", () => {
       "/api/auth/register", "/api/auth/login",
     ])
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
-      name: "Candidate", email: "candidate@example.test", password: "password",
+      name: "Candidate", email: "candidate@example.test", password: "password", role: "candidate",
+    })
+  })
+
+  it("sends an explicitly selected recruiter role during public registration", async () => {
+    await registerUser("Recruiter", "recruiter@example.test", "password", "recruiter")
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      name: "Recruiter", email: "recruiter@example.test", password: "password", role: "recruiter",
     })
   })
 
