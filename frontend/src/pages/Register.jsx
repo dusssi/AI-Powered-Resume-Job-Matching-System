@@ -11,6 +11,7 @@ function Register() {
     email: "",
     password: "",
     confirmPassword: "",
+    role: "candidate",
   })
 
   const [loading, setLoading] = useState(false)
@@ -75,6 +76,7 @@ function Register() {
         form.name,
         form.email,
         form.password,
+        form.role,
       )
 
       console.log("Registration successful:", data)
@@ -113,8 +115,7 @@ function Register() {
           </h1>
 
           <p className="mt-2 text-gray-600">
-            Register to upload your resume and discover
-            AI-powered job matches.
+            Choose how you want to use CareerMatch AI.
           </p>
 
 
@@ -124,11 +125,12 @@ function Register() {
           >
 
             <div>
-              <label className="text-sm font-medium text-gray-700">
+              <label htmlFor="register-name" className="text-sm font-medium text-gray-700">
                 Full Name
               </label>
 
               <input
+                id="register-name"
                 type="text"
                 name="name"
                 value={form.name}
@@ -141,11 +143,12 @@ function Register() {
 
 
             <div>
-              <label className="text-sm font-medium text-gray-700">
+              <label htmlFor="register-email" className="text-sm font-medium text-gray-700">
                 Email
               </label>
 
               <input
+                id="register-email"
                 type="email"
                 name="email"
                 value={form.email}
@@ -156,13 +159,33 @@ function Register() {
               />
             </div>
 
+            <div>
+              <label htmlFor="register-role" className="text-sm font-medium text-gray-700">
+                I want to join as
+              </label>
+              <select
+                id="register-role"
+                name="role"
+                value={form.role}
+                onChange={handleChange}
+                className="mt-2 min-h-11 w-full rounded-lg border border-ink-200 bg-white px-3 py-2.5 text-ink-950 focus:border-brand-600"
+              >
+                <option value="candidate">Candidate — find jobs and improve my resume</option>
+                <option value="recruiter">Recruiter — post roles and discover candidates</option>
+              </select>
+              <p className="mt-2 text-xs leading-5 text-gray-500">
+                Choose the account type that matches your needs. Recruiter accounts can access candidate information and hiring tools.
+              </p>
+            </div>
+
 
             <div>
-              <label className="text-sm font-medium text-gray-700">
+              <label htmlFor="register-password" className="text-sm font-medium text-gray-700">
                 Password
               </label>
 
               <input
+                id="register-password"
                 type="password"
                 name="password"
                 value={form.password}
@@ -175,11 +198,12 @@ function Register() {
 
 
             <div>
-              <label className="text-sm font-medium text-gray-700">
+              <label htmlFor="register-confirm-password" className="text-sm font-medium text-gray-700">
                 Confirm Password
               </label>
 
               <input
+                id="register-confirm-password"
                 type="password"
                 name="confirmPassword"
                 value={form.confirmPassword}
@@ -192,14 +216,14 @@ function Register() {
 
 
             {error && (
-              <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+              <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
                 {error}
               </div>
             )}
 
 
             {success && (
-              <div className="rounded-lg bg-green-50 p-3 text-sm text-green-700">
+              <div role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-700">
                 {success}
               </div>
             )}
