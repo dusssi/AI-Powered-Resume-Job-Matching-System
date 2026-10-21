@@ -73,7 +73,8 @@ async function request(
 export async function registerUser(
   name,
   email,
-  password
+  password,
+  role = "candidate"
 ) {
   return request("/auth/register", {
     method: "POST",
@@ -84,6 +85,7 @@ export async function registerUser(
       name,
       email,
       password,
+      role,
     }),
     errorMessage: "Registration failed",
     authenticated: false,
