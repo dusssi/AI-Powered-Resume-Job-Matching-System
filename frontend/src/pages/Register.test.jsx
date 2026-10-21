@@ -83,7 +83,7 @@ describe("public role registration", () => {
     })
     fireEvent.click(screen.getByRole("button", { name: "Create Account" }))
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Passwords do not match.")
+    expect((await screen.findByRole("alert")).textContent).toContain("Passwords do not match.")
     expect(registerUser).not.toHaveBeenCalled()
   })
 })
