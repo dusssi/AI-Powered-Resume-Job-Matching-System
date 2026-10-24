@@ -2,11 +2,15 @@
 import json
 import os
 import time
+from pathlib import Path
+from dotenv import load_dotenv
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 from fastapi import HTTPException
 from jose import JWTError, jwt
 
+BASE_DIR = Path(__file__).resolve().parents[3]
+load_dotenv(BASE_DIR / ".env")
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
 JWKS_TTL_SECONDS = 300
 _jwks_cache: dict | None = None
