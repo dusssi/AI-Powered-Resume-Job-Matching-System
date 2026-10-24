@@ -3,7 +3,6 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { AuthProvider } from "./AuthProvider"
 import { useAuth } from "./authContext"
-import { bootstrapSupabaseUser } from "../services/api"
 import { getAccessToken, getStoredUser } from "../services/authService"
 
 vi.mock("../services/supabase", () => ({ supabase: null }))
