@@ -180,7 +180,7 @@ describe("Candidate Profile page", () => {
     window.history.replaceState({}, "", "/profile")
     render(<AppRoutes />)
     expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeTruthy()
-    expect(screen.getByText("Sign in to continue where you left off.")).toBeTruthy()
+    expect(screen.getByText("Sign in to continue to your AI-powered job matching.")).toBeTruthy()
     expect(api.getProfile).not.toHaveBeenCalled()
     window.history.replaceState({}, "", "/")
   })
