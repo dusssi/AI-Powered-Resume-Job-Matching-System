@@ -42,7 +42,7 @@ describe("Supabase registration", () => {
       password: "secret123",
       options: expect.objectContaining({ data: { name: "Taylor Candidate" } }),
     })))
-    expect(await screen.findByRole("status")).toHaveTextContent(/check your inbox and verify your email/i)
+    expect(await screen.findByRole("status")).textContent.toMatch(/check your inbox and verify your email/i)
   })
 
   it("does not submit if password confirmation differs", async () => {
@@ -50,7 +50,7 @@ describe("Supabase registration", () => {
     fillRequiredFields()
     fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "different123" } })
     fireEvent.click(screen.getByRole("button", { name: "Create account" }))
-    expect(await screen.findByRole("alert")).toHaveTextContent("Passwords do not match.")
+    expect(await screen.findByRole("alert")).textContent.toMatch("Passwords do not match.")
     expect(signUp).not.toHaveBeenCalled()
   })
 
@@ -59,6 +59,6 @@ describe("Supabase registration", () => {
     renderRegister()
     fillRequiredFields()
     fireEvent.click(screen.getByRole("button", { name: "Create account" }))
-    expect(await screen.findByRole("alert")).toHaveTextContent("Email already registered")
+    expect(await screen.findByRole("alert")).textContent.toMatch("Email already registered")
   })
 })
