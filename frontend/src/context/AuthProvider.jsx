@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { bootstrapSupabaseUser, getCurrentUser } from "../services/api"
-import { clearSession, getAccessToken, getStoredUser, SESSION_EXPIRED_EVENT, storeSession, updateAccessToken, signOutSupabase } from "../services/authService"
+import { bootstrapSupabaseUser } from "../services/api"
+import { clearSession, getStoredUser, SESSION_EXPIRED_EVENT, storeSession, updateAccessToken, signOutSupabase } from "../services/authService"
 import { supabase } from "../services/supabase"
 import { AuthContext } from "./authContext"
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(getStoredUser())
-  const [isReady, setIsReady] = useState(false)
+  const [isReady, setIsReady] = useState(!supabase)
   const navigate = useNavigate()
 
   const restoreSession = useCallback(async (session) => {
@@ -27,7 +27,7 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     let active = true
-    if (!supabase) { setIsReady(true); return () => { active = false } }
+    if (!supabase) return () => { active = false }
     supabase.auth.getSession().then(async ({ data, error }) => {
       if (!active) return
       if (error) { clearSession(); setUser(null); setIsReady(true); return }
