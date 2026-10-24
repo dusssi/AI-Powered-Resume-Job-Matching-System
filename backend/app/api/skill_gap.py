@@ -128,17 +128,31 @@ def analyze_skill_gap(
             detail="Resume does not contain extracted text.",
         )
 
-    # Candidate skills come from the confirmed profile skill list only.
+    # Prefer skills the candidate has confirmed on their profile. Newly
+    # registered users may not have a profile yet, so fall back to skills
+    # extracted from this user's selected resume instead of failing with
+    # "Profile not found". This keeps the analysis grounded in the resume
+    # and avoids inventing profile data.
     profile = db.scalar(
         select(CandidateProfile).where(CandidateProfile.user_id == user_id)
     )
 
-    if profile is None:
-        raise HTTPException(status_code=404, detail="Profile not found.")
-
-    candidate_skills = [
-        (skill.name, skill.normalized_name) for skill in profile.skills
+    profile_skills = [
+        (skill.name, skill.normalized_name)
+        for skill in (profile.skills if profile is not None else [])
     ]
+
+    if profile_skills:
+        candidate_skills = profile_skills
+    else:
+        from ..utils.text import normalize_skill_name
+
+        resume_skills = resume.skills or extract_skills(resume.extracted_text)
+        candidate_skills = [
+            (skill, normalize_skill_name(skill))
+            for skill in resume_skills
+            if isinstance(skill, str) and skill.strip()
+        ]
 
     # Prefer the stored snapshot of the exact job the candidate
     # matched, so the analysis stays available offline. Only when no
