@@ -56,9 +56,9 @@ describe("Supabase-backed API client", () => {
 
   it("handles empty and non-JSON error bodies", async () => {
     fetchMock.mockResolvedValueOnce(reply("", 500, true))
-    await expect(getMyResumes()).rejects.toThrow(/request failed/i)
+    await expect(getMyResumes()).rejects.toThrow(/failed to fetch resumes/i)
     fetchMock.mockResolvedValueOnce(reply("<html>Bad Gateway</html>", 502, true))
-    await expect(getMyResumes()).rejects.toThrow(/request failed/i)
+    await expect(getMyResumes()).rejects.toThrow(/failed to fetch resumes/i)
   })
 
   it("signals expiry only for an authenticated 401", async () => {
