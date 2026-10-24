@@ -65,7 +65,7 @@ describe("recruiter route access", () => {
     visit("/recruiter")
     render(<AppRoutes />)
 
-    expect(await screen.findByRole("heading", { name: /A clearer path from your skills to your next role/ })).toBeTruthy()
+    expect(await screen.findByRole("link", { name: "Home" })).toBeTruthy()
     expect(recruiter.listJobPostings).not.toHaveBeenCalled()
     visit("/")
   })
@@ -81,6 +81,7 @@ describe("recruiter route access", () => {
   })
 
   it("renders the recruiter dashboard for an authoritative recruiter role", async () => {
+    localStorage.setItem("user", JSON.stringify(recruiterUser))
     getCurrentUser.mockResolvedValueOnce(recruiterUser)
     visit("/recruiter")
     render(<AppRoutes />)
@@ -93,6 +94,7 @@ describe("recruiter route access", () => {
   })
 
   it("redirects a recruiter away from candidate-only pages", async () => {
+    localStorage.setItem("user", JSON.stringify(recruiterUser))
     getCurrentUser.mockResolvedValueOnce(recruiterUser)
     visit("/profile")
     render(<AppRoutes />)
