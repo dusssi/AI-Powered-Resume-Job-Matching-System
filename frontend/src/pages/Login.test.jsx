@@ -81,7 +81,7 @@ describe("Supabase login flow", () => {
     signInWithPassword.mockResolvedValueOnce({ data: { session: null }, error: new Error("Invalid login credentials") })
     renderLogin()
     await fillLogin()
-    expect(await screen.findByRole("alert")).toHaveTextContent("Invalid login credentials")
+    expect(await screen.findByRole("alert")).textContent.toMatch("Invalid login credentials")
     expect(localStorage.getItem("access_token")).toBeNull()
   })
 })
