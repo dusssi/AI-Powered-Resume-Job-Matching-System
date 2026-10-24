@@ -1,42 +1,22 @@
-# AI-Powered Resume & Job Matching System - backend dependencies
-#
-# Version constraints are compatible ranges derived from the code's
-# actual API usage (SQLAlchemy 2.x ORM style, `pymupdf` import name,
-# psycopg 3 driver URL). No lockfile exists in the repository, so no
-# exact versions could be frozen. After the first install you can
-# optionally pin exact versions:
-#   pip freeze > backend/requirements.lock
-#
-# The spaCy language model is not a PyPI package dependency.
-# Install it separately with:
-#   python -m spacy download en_core_web_sm
-
 # Web framework
 fastapi>=0.115,<1.0
 uvicorn[standard]>=0.30
 python-multipart>=0.0.9
-
-# Request/response validation (profile schemas use Pydantic v2 APIs)
 pydantic>=2.7,<3.0
-
-# Database (PostgreSQL via SQLAlchemy 2.x, psycopg 3 driver)
+# Database
 sqlalchemy>=2.0,<3.0
 psycopg[binary]>=3.1,<4.0
-
 # Security / auth
 python-jose[cryptography]>=3.3
 pwdlib[argon2]>=0.2
 email-validator>=2.1
 python-dotenv>=1.0
-
 # Resume processing
 pymupdf>=1.24
 spacy>=3.7,<4.0
-
 # AI / machine learning
 sentence-transformers>=3.0
 faiss-cpu>=1.8
 numpy>=1.26
-
 # External API client
 requests>=2.32
