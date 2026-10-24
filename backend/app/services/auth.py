@@ -1,21 +1,10 @@
-"""Authentication dependencies.
+"""Legacy JWT and Supabase JWT authentication dependencies.
 
-``get_current_user_id`` resolves and validates the JWT and returns
-the numeric user id. ``get_current_user`` additionally loads the
-full ``User`` row so role-aware endpoints can enforce permissions
-against the authoritative database role (never the token claim).
-
-Role guards (``require_recruiter`` / ``require_candidate``) are
-dependencies that raise ``403`` for the wrong role, so candidate
-and recruiter capabilities are separated at the API layer and not
-merely hidden in the UI.
+Both token types resolve to the existing integer users.id. Authorization always
+uses the database role, preserving ownership checks and existing foreign keys.
 """
-
 from fastapi import Depends, HTTPException, status
-from fastapi.security import (
-    HTTPAuthorizationCredentials,
-    HTTPBearer,
-)
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -23,93 +12,52 @@ from sqlalchemy.orm import Session
 from ..database.connection import get_db
 from ..models.user import ROLE_CANDIDATE, ROLE_RECRUITER, User
 from .security import decode_access_token
+from .supabase_auth import is_supabase_token, verify_supabase_token
+
+bearer_scheme = HTTPBearer(scheme_name="BearerAuth", bearerFormat="JWT", description="Supabase or legacy bearer JWT.", auto_error=False)
 
 
-bearer_scheme = HTTPBearer(
-    scheme_name="BearerAuth",
-    bearerFormat="JWT",
-    description="JWT returned by POST /auth/login.",
-    auto_error=False,
-)
+def _unauthorized(detail="Not authenticated"):
+    return HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=detail, headers={"WWW-Authenticate": "Bearer"})
 
 
-def _token_subject(credentials) -> int:
-    if (
-        credentials is None
-        or credentials.scheme.lower() != "bearer"
-        or not credentials.credentials
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Not authenticated",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    try:
-        payload = decode_access_token(credentials.credentials)
-
-        user_id = payload.get("sub")
-
-        if user_id is None:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid authentication token.",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-
-        return int(user_id)
-
-    except (JWTError, ValueError, TypeError):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired authentication token.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-
-def get_current_user_id(
-    credentials: HTTPAuthorizationCredentials | None = Depends(
-        bearer_scheme
-    ),
-) -> int:
-    return _token_subject(credentials)
-
-
-def get_current_user(
-    credentials: HTTPAuthorizationCredentials | None = Depends(
-        bearer_scheme
-    ),
-    db: Session = Depends(get_db),
-) -> User:
-    """Return the authenticated, existing ``User`` row."""
-
-    user_id = _token_subject(credentials)
-
-    user = db.scalar(select(User).where(User.id == user_id))
-
+def get_current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme), db: Session = Depends(get_db)) -> User:
+    if credentials is None or credentials.scheme.lower() != "bearer" or not credentials.credentials:
+        raise _unauthorized()
+    token = credentials.credentials
+    if is_supabase_token(token):
+        claims = verify_supabase_token(token)
+        # JWT subject is a Supabase UUID, not the legacy integer user ID.
+        # Bootstrap links the verified UUID to the legacy row before protected
+        # requests are made; never create or assign a role from JWT metadata here.
+        from uuid import UUID
+        try:
+            supabase_id = UUID(claims["sub"])
+        except (KeyError, ValueError, TypeError) as exc:
+            raise _unauthorized("Invalid Supabase identity.") from exc
+        user = db.scalar(select(User).where(User.supabase_user_id == supabase_id))
+    else:
+        try:
+            claims = decode_access_token(token)
+            user_id = int(claims.get("sub"))
+        except (JWTError, ValueError, TypeError):
+            raise _unauthorized("Invalid or expired authentication token.")
+        user = db.scalar(select(User).where(User.id == user_id))
     if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Not authenticated",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
+        raise _unauthorized("Account identity is not linked. Please sign in again.")
     return user
 
 
-def require_role(*allowed_roles: str):
-    """Dependency factory enforcing an authoritative DB role."""
+def get_current_user_id(user: User = Depends(get_current_user)) -> int:
+    return user.id
 
+
+def require_role(*allowed_roles: str):
     def _guard(user: User = Depends(get_current_user)) -> User:
         if user.role not in allowed_roles:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You do not have permission to access this resource.",
-            )
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have permission to access this resource.")
         return user
-
     return _guard
-
 
 require_recruiter = require_role(ROLE_RECRUITER)
 require_candidate = require_role(ROLE_CANDIDATE)
