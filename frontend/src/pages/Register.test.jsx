@@ -59,6 +59,6 @@ describe("Supabase registration", () => {
     renderRegister()
     fillRequiredFields()
     fireEvent.click(screen.getByRole("button", { name: "Create account" }))
-    expect(await screen.findByRole("alert")).textContent.toMatch("Email already registered")
+    expect((await screen.findByRole("alert")).textContent).toMatch("Email already registered")
   })
 })
