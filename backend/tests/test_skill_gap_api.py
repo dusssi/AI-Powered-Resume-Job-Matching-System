@@ -9,8 +9,9 @@ unchanged, so the *real* controlled-vocabulary regex matching inside
 ``extract_skills`` still runs. ``fetch_jobs`` is monkeypatched per
 test, so no Adzuna network access happens.
 
-Covered behaviour: authentication, resume ownership, missing profile,
-the three result statuses (ok / no_requirements / job_unavailable),
+Covered behaviour: authentication, resume ownership, profile-skill preference
+and resume-skill fallback when profile skills are absent, the three result
+statuses (ok / no_requirements / job_unavailable),
 provider failure separation (503 vs valid empty), malformed provider
 payloads, case/Unicode-insensitive skill comparison, and the stable
 response schema.
@@ -283,12 +284,15 @@ def test_empty_candidate_skill_list(client, monkeypatch):
     body = client.get(_gap_path(resume.id), headers=_auth(user)).json()
 
     assert body["status"] == "ok"
-    assert body["candidate_skill_count"] == 0
-    assert body["matched_skills"] == []
+    # An empty profile skill list falls back to skills stored on the
+    # selected resume rather than discarding that evidence.
+    assert body["candidate_skills"] == ["python"]
+    assert body["candidate_skill_count"] == 1
+    assert body["matched_skills"] == ["python"]
     assert body["missing_skills"] == sorted(
-        ["python", "docker", "kubernetes", "sql"]
+        ["docker", "kubernetes", "sql"]
     )
-    assert "no skills yet" in body["summary"]
+    assert "Compared 1 skills" in body["summary"]
 
 
 def test_job_with_no_recognized_skills_is_no_requirements(client, monkeypatch):
@@ -393,15 +397,20 @@ def test_resume_without_extracted_text_is_400(client, monkeypatch):
     assert response.json()["detail"] == "Resume does not contain extracted text."
 
 
-def test_missing_profile_is_404(client, monkeypatch):
+def test_missing_profile_falls_back_to_resume_skills(client, monkeypatch):
     user = _seed_user()
-    resume = _seed_resume(user)
+    resume = _seed_resume(user, skills=["python", "sql"])
     _patch_jobs(monkeypatch, [PYTHON_JOB])
 
     response = client.get(_gap_path(resume.id), headers=_auth(user))
 
-    assert response.status_code == 404
-    assert response.json()["detail"] == "Profile not found."
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "ok"
+    assert body["candidate_skills"] == ["python", "sql"]
+    assert body["candidate_skill_count"] == 2
+    assert body["matched_skills"] == ["python", "sql"]
+    assert body["missing_skills"] == ["docker", "kubernetes"]
 
 
 def test_missing_job_external_id_is_422(client, monkeypatch):
