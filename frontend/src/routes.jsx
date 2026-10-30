@@ -15,7 +15,8 @@ import JobDetailPage from "./pages/JobDetail"
 import RecruiterDashboard from "./pages/recruiter/RecruiterDashboard"
 import RecruiterCandidateDirectory from "./pages/recruiter/RecruiterCandidateDirectory"
 import RecruiterJobWorkspace from "./pages/recruiter/RecruiterJobWorkspace"
-import RecruiterCandidateDetail from "./pages/recruiter/RecruiterCandidateDetail"\nimport CareerCopilot from "./pages/CareerCopilot"
+import RecruiterCandidateDetail from "./pages/recruiter/RecruiterCandidateDetail"
+import CareerCopilot from "./pages/CareerCopilot"
 
 export function ProtectedRoute({ children, roles }) {
   const {isAuthenticated,isReady,user} = useAuth(); const location = useLocation()
