@@ -182,6 +182,7 @@ function CareerCopilot() {
           </div>
         </section>
       </div>
+      </div>
     </main>
   )
 }
