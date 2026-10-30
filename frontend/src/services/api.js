@@ -69,7 +69,7 @@ export async function sendCopilotMessage(message, conversationId = null) {
   return request("/copilot/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ message }),
+    body: JSON.stringify({ message, ...(conversationId ? { conversation_id: conversationId } : {}) }),
     errorMessage: "Career Copilot couldn't respond. Please try again.",
   })
 }
