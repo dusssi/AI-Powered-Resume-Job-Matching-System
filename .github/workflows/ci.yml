@@ -28,8 +28,11 @@ jobs:
           cache-dependency-path: backend/requirements.txt
       - name: Install backend dependencies
         run: python -m pip install -r backend/requirements.txt pytest
+      - name: Install spaCy English model
+        run: python -m spacy download en_core_web_sm
       - name: Run backend tests
         env:
+          PYTHONPATH: backend
           DATABASE_URL: sqlite:///./ci-test.db
           JWT_SECRET_KEY: ci-only-not-for-production
           ADZUNA_APP_ID: ci-test-app-id
