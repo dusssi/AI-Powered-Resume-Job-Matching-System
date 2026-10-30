@@ -44,3 +44,14 @@ export async function getMyResumes() {
   if (!token) throw new Error("You must be logged in to view your resumes.")
   return request("/resumes/my", {headers:{Authorization:`Bearer ${token}`},errorMessage:"Failed to fetch resumes"})
 }
+
+export async function sendCopilotMessage(message) {
+  const token = localStorage.getItem("access_token")
+  if (!token) throw new Error("You must be logged in to use Career Copilot.")
+  return request("/copilot/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ message }),
+    errorMessage: "Career Copilot couldn't respond. Please try again.",
+  })
+}
