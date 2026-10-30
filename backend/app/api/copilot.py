@@ -1,9 +1,4 @@
-"""Candidate-only API boundary for bounded Career Copilot tool execution.
-
-This increment exposes the registered read-only product tools. It is not an
-LLM/chat endpoint: the caller selects an allowlisted tool and the backend
-validates its arguments and derives identity from the authenticated session.
-"""
+"""Candidate-only API boundary for bounded Career Copilot tools and chat."""
 from __future__ import annotations
 
 from typing import Any
@@ -74,3 +69,36 @@ def execute_copilot_tool(
         raise HTTPException(status_code=500, detail="The requested tool returned an invalid result.")
 
     return ToolExecuteOut(tool_name=body.tool_name, result=result)
+
+
+class ChatIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    message: str = Field(min_length=1, max_length=8000)
+
+
+class ChatOut(BaseModel):
+    message: str
+    tool_calls_used: int
+
+
+@router.post("/chat", response_model=ChatOut)
+def chat(body: ChatIn, response: Response, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        model = OpenAICompatibleAdapter()
+    except ProviderNotConfigured as exc:
+        raise HTTPException(status_code=503, detail="Career Copilot is not configured yet. Ask the administrator to configure its model provider.") from exc
+
+    try:
+        reply = CopilotOrchestrator().run(
+            user_message=body.message,
+            actor=ActorContext(user_id=user.id, role=user.role),
+            registry=build_candidate_read_registry(db),
+            model=model,
+        )
+    except CopilotOrchestrationError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=502, detail="Career Copilot could not reach its model provider. Please try again.") from exc
+
+    return ChatOut(message=reply.message, tool_calls_used=reply.tool_calls_used)
