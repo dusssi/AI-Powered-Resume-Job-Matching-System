@@ -23,7 +23,9 @@ from backend.app.services.security import (
 
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
+    # Exercise the legacy compatibility path explicitly; it is disabled by default.
+    monkeypatch.setenv("ALLOW_LEGACY_AUTH", "true")
     app = FastAPI()
     app.include_router(router)
     return TestClient(app)
@@ -46,6 +48,34 @@ def _register(client, **overrides):
 # ---------------------------------------------------------------------
 # Registration
 # ---------------------------------------------------------------------
+
+def test_legacy_password_auth_is_disabled_by_default(monkeypatch):
+    monkeypatch.setenv("ALLOW_LEGACY_AUTH", "false")
+    app = FastAPI()
+    app.include_router(router)
+    test_client = TestClient(app)
+
+    payload = {
+        "name": "Migration Check",
+        "email": _unique_email(),
+        "password": "Test@123",
+    }
+    register = test_client.post("/auth/register", json=payload)
+    login = test_client.post(
+        "/auth/login",
+        json={"email": payload["email"], "password": payload["password"]},
+    )
+
+    assert register.status_code == 410
+    assert login.status_code == 410
+    expected = (
+        "Password authentication has moved to Supabase Auth. "
+        "Please sign in or register through the updated app."
+    )
+    assert register.json()["detail"] == expected
+    assert login.json()["detail"] == expected
+
+
 
 def test_register_defaults_to_candidate_role(client):
     response = _register(client)
