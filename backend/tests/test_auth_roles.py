@@ -128,7 +128,8 @@ def test_register_rejects_invalid_email(client):
     assert response.status_code == 422
 
 
-def test_registered_password_is_hashed():
+def test_registered_password_is_hashed(monkeypatch):
+    monkeypatch.setenv("ALLOW_LEGACY_AUTH", "true")
     email = _unique_email()
     # Register through a throwaway client, then inspect
     # the stored hash directly.
