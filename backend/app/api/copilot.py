@@ -104,9 +104,9 @@ def list_conversations(response: Response, user: User = Depends(get_current_user
 def get_conversation(conversation_id: int, response: Response, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     response.headers["Cache-Control"] = "no-store"
     conversation = _owned_conversation(db, conversation_id, user.id)
-    rows = db.scalars(select(CopilotMessage).where(
+    rows = list(reversed(db.scalars(select(CopilotMessage).where(
         CopilotMessage.conversation_id == conversation.id
-    ).order_by(CopilotMessage.created_at.asc(), CopilotMessage.id.asc())).all()
+    ).order_by(CopilotMessage.created_at.desc(), CopilotMessage.id.desc()).limit(100)).all()))
     return ConversationDetail(
         id=conversation.id,
         title=conversation.title,
