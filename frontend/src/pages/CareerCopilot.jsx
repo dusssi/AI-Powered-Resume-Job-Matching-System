@@ -130,7 +130,7 @@ function CareerCopilot() {
                 <button type="submit" disabled={!draft.trim() || sending} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-brand-700 px-5 py-2 text-sm font-semibold text-white transition hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-45">{sending ? "Sending…" : "Send"} <span aria-hidden="true">↗</span></button>
               </div>
             </form>
-            <p className="mt-3 text-center text-[11px] leading-5 text-ink-500">Copilot provides guidance, not hiring guarantees. It currently uses read-only career data and does not save chat history between page visits.</p>
+            <p className="mt-3 text-center text-[11px] leading-5 text-ink-500">Copilot provides guidance, not hiring guarantees. Each message is processed independently. Chat history is kept only in this open page and is not saved between visits.</p>
           </div>
         </section>
       </div>
