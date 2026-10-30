@@ -8,7 +8,10 @@ const starters = [
 ]
 
 function CareerCopilot() {
-  const [messages, setMessages] = useState([])\n  const [conversations, setConversations] = useState([])\n  const [conversationId, setConversationId] = useState(null)\n  const [historyLoading, setHistoryLoading] = useState(true)
+  const [messages, setMessages] = useState([])
+  const [conversations, setConversations] = useState([])
+  const [conversationId, setConversationId] = useState(null)
+  const [historyLoading, setHistoryLoading] = useState(true)
   const [draft, setDraft] = useState("")
   const [sending, setSending] = useState(false)
   const [error, setError] = useState("")
@@ -27,7 +30,10 @@ function CareerCopilot() {
     setMessages(current => [...current, { id: crypto.randomUUID(), role: "user", content }])
     setSending(true)
     try {
-      const result = await sendCopilotMessage(content, conversationId)\n      setConversationId(result.conversation_id)\n      const history = await getCopilotConversations()\n      setConversations(history || [])
+      const result = await sendCopilotMessage(content, conversationId)
+      setConversationId(result.conversation_id)
+      const history = await getCopilotConversations()
+      setConversations(history || [])
       setMessages(current => [...current, {
         id: crypto.randomUUID(),
         role: "assistant",
@@ -76,7 +82,12 @@ function CareerCopilot() {
           )}
         </header>
 
-        <div className="grid gap-5 lg:grid-cols-[250px_minmax(0,1fr)]">\n        <aside className="rounded-3xl border border-ink-200 bg-white p-4 shadow-sm">\n          <div className="mb-3 flex items-center justify-between gap-2"><h2 className="text-sm font-semibold text-ink-900">Your conversations</h2><button type="button" onClick={clearConversation} className="rounded-lg bg-brand-50 px-2.5 py-1.5 text-xs font-semibold text-brand-800 hover:bg-brand-100">New</button></div>\n          {historyLoading ? <p className="px-2 py-4 text-xs text-ink-500">Loading history…</p> : conversations.length === 0 ? <p className="px-2 py-4 text-xs leading-5 text-ink-500">Your saved chats will appear here.</p> : <ul className="max-h-[55vh] space-y-1 overflow-y-auto">{conversations.map(item => <li key={item.id} className={`group flex items-center gap-1 rounded-xl ${conversationId === item.id ? "bg-brand-50" : "hover:bg-ink-50"}`}><button type="button" onClick={() => openConversation(item.id)} className="min-w-0 flex-1 px-3 py-2.5 text-left text-xs font-medium text-ink-800"><span className="block truncate">{item.title}</span><span className="mt-1 block text-[10px] text-ink-500">{new Date(item.updated_at).toLocaleDateString()}</span></button><button type="button" onClick={() => removeConversation(item.id)} aria-label={`Delete conversation: ${item.title}`} className="mr-1 rounded-lg px-2 py-2 text-xs text-ink-400 opacity-100 hover:bg-red-50 hover:text-red-700 sm:opacity-0 sm:group-hover:opacity-100">×</button></li>)}</ul>}\n        </aside>\n        <section className="flex min-h-[62vh] flex-col overflow-hidden rounded-3xl border border-ink-200 bg-white shadow-sm">
+        <div className="grid gap-5 lg:grid-cols-[250px_minmax(0,1fr)]">
+        <aside className="rounded-3xl border border-ink-200 bg-white p-4 shadow-sm">
+          <div className="mb-3 flex items-center justify-between gap-2"><h2 className="text-sm font-semibold text-ink-900">Your conversations</h2><button type="button" onClick={clearConversation} className="rounded-lg bg-brand-50 px-2.5 py-1.5 text-xs font-semibold text-brand-800 hover:bg-brand-100">New</button></div>
+          {historyLoading ? <p className="px-2 py-4 text-xs text-ink-500">Loading history…</p> : conversations.length === 0 ? <p className="px-2 py-4 text-xs leading-5 text-ink-500">Your saved chats will appear here.</p> : <ul className="max-h-[55vh] space-y-1 overflow-y-auto">{conversations.map(item => <li key={item.id} className={`group flex items-center gap-1 rounded-xl ${conversationId === item.id ? "bg-brand-50" : "hover:bg-ink-50"}`}><button type="button" onClick={() => openConversation(item.id)} className="min-w-0 flex-1 px-3 py-2.5 text-left text-xs font-medium text-ink-800"><span className="block truncate">{item.title}</span><span className="mt-1 block text-[10px] text-ink-500">{new Date(item.updated_at).toLocaleDateString()}</span></button><button type="button" onClick={() => removeConversation(item.id)} aria-label={`Delete conversation: ${item.title}`} className="mr-1 rounded-lg px-2 py-2 text-xs text-ink-400 opacity-100 hover:bg-red-50 hover:text-red-700 sm:opacity-0 sm:group-hover:opacity-100">×</button></li>)}</ul>}
+        </aside>
+        <section className="flex min-h-[62vh] flex-col overflow-hidden rounded-3xl border border-ink-200 bg-white shadow-sm">
           <div className="flex items-center justify-between border-b border-ink-100 px-5 py-4 sm:px-7">
             <div className="flex items-center gap-3">
               <span aria-hidden="true" className="flex h-10 w-10 items-center justify-center rounded-2xl bg-brand-700 text-sm font-bold text-white">C</span>
