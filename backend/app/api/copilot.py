@@ -1,7 +1,8 @@
 """Candidate-only API for bounded Career Copilot tools and persisted chat."""
 from __future__ import annotations
 
-from datetime import datetime\nfrom typing import Any
+from datetime import datetime
+from typing import Any
 
 import requests
 from fastapi import APIRouter, Depends, HTTPException, Response
