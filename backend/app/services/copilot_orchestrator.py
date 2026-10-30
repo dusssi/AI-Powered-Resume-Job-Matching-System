@@ -58,13 +58,24 @@ class CopilotOrchestrator:
         self.max_model_rounds = max_model_rounds
         self.max_tool_calls = max_tool_calls
 
-    def run(self, *, user_message: str, actor: ActorContext, registry: ToolRegistry, model: ModelAdapter) -> CopilotReply:
+    def run(self, *, user_message: str, actor: ActorContext, registry: ToolRegistry, model: ModelAdapter, conversation_history: list[dict[str, str]] | None = None) -> CopilotReply:
         if not isinstance(user_message, str) or not user_message.strip():
             raise CopilotOrchestrationError("Please enter a message.")
         if len(user_message) > MAX_USER_MESSAGE_CHARS:
             raise CopilotOrchestrationError("Your message is too long.")
 
-        messages: list[dict[str, Any]] = [{"role": "user", "content": user_message.strip()}]
+        history = conversation_history or []
+        if len(history) > 10:
+            raise CopilotOrchestrationError("Conversation context is too long.")
+        messages: list[dict[str, Any]] = []
+        for item in history:
+            if not isinstance(item, dict) or item.get("role") not in {"user", "assistant"}:
+                raise CopilotOrchestrationError("Conversation context is invalid.")
+            content = item.get("content")
+            if not isinstance(content, str) or len(content) > MAX_ASSISTANT_TEXT_CHARS:
+                raise CopilotOrchestrationError("Conversation context is invalid.")
+            messages.append({"role": item["role"], "content": content})
+        messages.append({"role": "user", "content": user_message.strip()})
         budget = ToolCallBudget(max_calls=self.max_tool_calls)
         results: list[dict[str, Any]] = []
 
