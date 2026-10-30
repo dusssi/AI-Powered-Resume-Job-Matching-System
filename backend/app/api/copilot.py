@@ -158,6 +158,7 @@ def chat(body: ChatIn, response: Response, user: User = Depends(get_current_user
         conversation = CopilotConversation(user_id=user.id, title=body.message.strip()[:110])
         db.add(conversation)
         db.flush()
+    conversation.updated_at = datetime.utcnow()
     db.add_all([
         CopilotMessage(conversation_id=conversation.id, role="user", content=body.message.strip()),
         CopilotMessage(conversation_id=conversation.id, role="assistant", content=reply.message, tool_calls_used=reply.tool_calls_used),
