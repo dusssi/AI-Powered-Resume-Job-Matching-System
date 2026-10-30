@@ -19,6 +19,15 @@ function CareerCopilot() {
   const inputRef = useRef(null)
 
   useEffect(() => {
+    let active = true
+    getCopilotConversations()
+      .then(items => { if (active) setConversations(items || []) })
+      .catch(err => { if (active) setError(err.message || "Could not load chat history.") })
+      .finally(() => { if (active) setHistoryLoading(false) })
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
     if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight
   }, [messages, sending])
 
@@ -58,6 +67,31 @@ function CareerCopilot() {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault()
       submitMessage()
+    }
+  }
+
+  async function openConversation(id) {
+    if (sending) return
+    setError("")
+    try {
+      const data = await getCopilotConversation(id)
+      setConversationId(data.id)
+      setMessages((data.messages || []).map(item => ({
+        id: item.id, role: item.role, content: item.content, toolCalls: item.tool_calls_used || 0,
+      })))
+    } catch (err) {
+      setError(err.message || "Could not open this conversation.")
+    }
+  }
+
+  async function removeConversation(id) {
+    if (sending) return
+    try {
+      await deleteCopilotConversation(id)
+      setConversations(items => items.filter(item => item.id !== id))
+      if (conversationId === id) clearConversation()
+    } catch (err) {
+      setError(err.message || "Could not delete this conversation.")
     }
   }
 
