@@ -134,5 +134,5 @@ class OpenAICompatibleAdapter:
                 # Invalid arguments still reach the registry as an invalid
                 # schema payload rather than being executed.
                 arguments = {"__invalid_arguments__": True}
-            calls.append(ModelToolCall(name=function.get("name", ""), arguments=arguments))
+            calls.append(ModelToolCall(name=function.get("name", ""), arguments=arguments, call_id=call.get("id", "")))
         return ModelTurn(text=choice.get("content") or "", tool_calls=tuple(calls))
