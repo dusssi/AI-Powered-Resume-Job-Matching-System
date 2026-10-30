@@ -21,6 +21,7 @@ MAX_MODEL_ROUNDS = 4
 class ModelToolCall:
     name: str
     arguments: dict[str, Any]
+    call_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -88,7 +89,7 @@ class CopilotOrchestrator:
             messages.append({
                 "role": "assistant",
                 "content": text,
-                "tool_calls": [{"name": c.name, "arguments": c.arguments} for c in calls],
+                "tool_calls": [{"name": c.name, "arguments": c.arguments, "call_id": c.call_id} for c in calls],
             })
             for index, call in enumerate(calls, start=1):
                 try:
@@ -100,7 +101,7 @@ class CopilotOrchestrator:
                 messages.append({
                     "role": "tool",
                     "name": call.name,
-                    "call_id": f"round-{round_number}-tool-{index}",
+                    "call_id": call.call_id or f"round-{round_number}-tool-{index}",
                     "content": tool_result,
                 })
 
