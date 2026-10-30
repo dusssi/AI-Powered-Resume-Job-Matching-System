@@ -13,6 +13,7 @@ from .copilot_runtime import ActorContext, ToolCallBudget, ToolRegistry, ToolRun
 
 MAX_USER_MESSAGE_CHARS = 8_000
 MAX_ASSISTANT_TEXT_CHARS = 8_000
+MAX_HISTORY_CHARS = 20_000
 MAX_TOOL_CALLS_PER_TURN = 4
 MAX_MODEL_ROUNDS = 4
 
@@ -68,12 +69,16 @@ class CopilotOrchestrator:
         if len(history) > 10:
             raise CopilotOrchestrationError("Conversation context is too long.")
         messages: list[dict[str, Any]] = []
+        history_chars = 0
         for item in history:
             if not isinstance(item, dict) or item.get("role") not in {"user", "assistant"}:
                 raise CopilotOrchestrationError("Conversation context is invalid.")
             content = item.get("content")
             if not isinstance(content, str) or len(content) > MAX_ASSISTANT_TEXT_CHARS:
                 raise CopilotOrchestrationError("Conversation context is invalid.")
+            history_chars += len(content)
+            if history_chars > MAX_HISTORY_CHARS:
+                raise CopilotOrchestrationError("Conversation context is too long.")
             messages.append({"role": item["role"], "content": content})
         messages.append({"role": "user", "content": user_message.strip()})
         budget = ToolCallBudget(max_calls=self.max_tool_calls)
