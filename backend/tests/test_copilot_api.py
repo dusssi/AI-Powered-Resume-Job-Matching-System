@@ -139,3 +139,69 @@ def test_endpoint_requires_authentication(client):
         json={"tool_name": "get_resume_summary", "arguments": {"resume_id": 1}},
     )
     assert response.status_code == 401
+
+
+def test_chat_persists_conversation_and_reuses_its_history(client, monkeypatch):
+    from backend.app.api import copilot as copilot_api
+    from backend.app.services.copilot_orchestrator import ModelTurn
+    from backend.app.models.copilot import CopilotConversation, CopilotMessage
+    from sqlalchemy import select
+
+    user = _seed_user()
+    observed = {}
+
+    class FakeModel:
+        def complete(self, *, messages, tools):
+            observed["messages"] = messages
+            return ModelTurn(text="Hello from the test copilot.")
+
+    monkeypatch.setattr(copilot_api, "OpenAICompatibleAdapter", lambda: FakeModel())
+
+    first = client.post("/copilot/chat", headers=_auth(user), json={"message": "Hello"})
+    assert first.status_code == 200, first.text
+    conversation_id = first.json()["conversation_id"]
+
+    second = client.post("/copilot/chat", headers=_auth(user), json={
+        "message": "Can you remember my last question?",
+        "conversation_id": conversation_id,
+    })
+    assert second.status_code == 200, second.text
+    assert observed["messages"][0] == {"role": "user", "content": "Hello"}
+    assert observed["messages"][1] == {"role": "assistant", "content": "Hello from the test copilot."}
+
+    session = SessionLocal()
+    try:
+        conversation = session.get(CopilotConversation, conversation_id)
+        rows = session.scalars(select(CopilotMessage).where(
+            CopilotMessage.conversation_id == conversation_id
+        ).order_by(CopilotMessage.id)).all()
+        assert conversation.user_id == user.id
+        assert [row.role for row in rows] == ["user", "assistant", "user", "assistant"]
+    finally:
+        session.close()
+
+
+def test_conversation_history_and_delete_are_user_scoped(client):
+    owner = _seed_user()
+    other = _seed_user()
+    from backend.app.models.copilot import CopilotConversation, CopilotMessage
+    session = SessionLocal()
+    try:
+        conversation = CopilotConversation(user_id=owner.id, title="Private career notes")
+        session.add(conversation)
+        session.flush()
+        session.add(CopilotMessage(conversation_id=conversation.id, role="user", content="My private question"))
+        session.commit()
+        conversation_id = conversation.id
+    finally:
+        session.close()
+
+    denied_read = client.get(f"/copilot/conversations/{conversation_id}", headers=_auth(other))
+    denied_delete = client.delete(f"/copilot/conversations/{conversation_id}", headers=_auth(other))
+    assert denied_read.status_code == 404
+    assert denied_delete.status_code == 404
+
+    allowed_delete = client.delete(f"/copilot/conversations/{conversation_id}", headers=_auth(owner))
+    assert allowed_delete.status_code == 204
+    missing = client.get(f"/copilot/conversations/{conversation_id}", headers=_auth(owner))
+    assert missing.status_code == 404
