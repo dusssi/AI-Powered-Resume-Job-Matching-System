@@ -91,7 +91,7 @@ class OpenAICompatibleAdapter:
                 if calls:
                     item["tool_calls"] = [
                         {
-                            "id": f"call_{index}_{call['name']}",
+                            "id": call.get("call_id") or f"call_{index}_{call['name']}",
                             "type": "function",
                             "function": {
                                 "name": call["name"],
