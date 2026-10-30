@@ -12,6 +12,7 @@ from .api.skill_gap import router as skill_gap_router
 from .api.learning import router as learning_router
 from .api.learning_progress import router as learning_progress_router
 from .api.recruiter import router as recruiter_router
+from .api.copilot import router as copilot_router
 
 # create_all does not alter existing tables. Apply backend/migrations/20261024_supabase_auth.sql
 # before deployment to add the identity mapping to an existing database.
@@ -33,3 +34,4 @@ app.include_router(skill_gap_router)
 app.include_router(learning_router)
 app.include_router(learning_progress_router)
 app.include_router(recruiter_router)
+app.include_router(copilot_router)
