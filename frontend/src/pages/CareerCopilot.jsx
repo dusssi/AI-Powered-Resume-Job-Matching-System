@@ -36,7 +36,8 @@ function CareerCopilot() {
     if (!content || sending) return
     setError("")
     setDraft("")
-    setMessages(current => [...current, { id: crypto.randomUUID(), role: "user", content }])
+    const pendingMessageId = crypto.randomUUID()
+    setMessages(current => [...current, { id: pendingMessageId, role: "user", content }])
     setSending(true)
     try {
       const result = await sendCopilotMessage(content, conversationId)
@@ -50,6 +51,7 @@ function CareerCopilot() {
         toolCalls: result?.tool_calls_used ?? 0,
       }])
     } catch (err) {
+      setMessages(current => current.filter(message => message.id !== pendingMessageId))
       setError(err.message || "Career Copilot couldn't respond. Please try again.")
       setDraft(content)
     } finally {
