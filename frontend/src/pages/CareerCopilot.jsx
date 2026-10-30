@@ -41,8 +41,8 @@ function CareerCopilot() {
     try {
       const result = await sendCopilotMessage(content, conversationId)
       setConversationId(result.conversation_id)
-      const history = await getCopilotConversations()
-      setConversations(history || [])
+      getCopilotConversations().then(history => setConversations(history || [])).catch(() => {})
+
       setMessages(current => [...current, {
         id: crypto.randomUUID(),
         role: "assistant",
@@ -95,7 +95,7 @@ function CareerCopilot() {
     }
   }
 
-  function clearConversation() {
+  function clearConversation() {\n    setConversationId(null)
     setMessages([])
     setError("")
     setDraft("")
