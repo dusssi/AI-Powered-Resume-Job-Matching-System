@@ -116,3 +116,23 @@ def test_provider_failure_returns_safe_error_without_leaking_exception():
             registry=make_registry(), model=BrokenModel(),
         )
     assert "secret token" not in str(exc.value)
+
+
+def test_conversation_history_is_passed_to_model_in_order():
+    model = FakeModel([ModelTurn(text="Continuing the conversation.")])
+    reply = CopilotOrchestrator().run(
+        user_message="What about the second point?",
+        conversation_history=[
+            {"role": "user", "content": "Summarize my resume."},
+            {"role": "assistant", "content": "You have Python and SQL."},
+        ],
+        actor=ActorContext(user_id=4, role="candidate"),
+        registry=make_registry(),
+        model=model,
+    )
+    assert reply.message == "Continuing the conversation."
+    assert model.calls[0][0][:2] == [
+        {"role": "user", "content": "Summarize my resume."},
+        {"role": "assistant", "content": "You have Python and SQL."},
+    ]
+    assert model.calls[0][0][-1] == {"role": "user", "content": "What about the second point?"}
