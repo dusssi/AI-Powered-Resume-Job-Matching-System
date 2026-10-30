@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import requests
+
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
@@ -11,6 +13,8 @@ from ..database.connection import get_db
 from ..models.user import User
 from ..services.auth import get_current_user, require_candidate
 from ..services.copilot_product_tools import build_candidate_read_registry
+from ..services.copilot_orchestrator import CopilotOrchestrator, CopilotOrchestrationError
+from ..services.copilot_provider import OpenAICompatibleAdapter, ProviderNotConfigured
 from ..services.copilot_runtime import (
     ActorContext,
     ToolCallBudget,
