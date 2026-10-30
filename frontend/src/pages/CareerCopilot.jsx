@@ -95,7 +95,8 @@ function CareerCopilot() {
     }
   }
 
-  function clearConversation() {\n    setConversationId(null)
+  function clearConversation() {
+    setConversationId(null)
     setMessages([])
     setError("")
     setDraft("")
