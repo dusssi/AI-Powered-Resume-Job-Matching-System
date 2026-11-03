@@ -219,7 +219,8 @@ def _render_pdf_diagnostics(pdf_bytes: bytes, dpi: int = 96) -> dict:
             channels = pixmap.n
             import numpy as np
 
-            pixels = np.frombuffer(samples, dtype=np.uint8).reshape(
+            rows = np.frombuffer(samples, dtype=np.uint8).reshape(pixmap.height, stride)
+            pixels = rows[:, : pixmap.width * channels].reshape(
                 pixmap.height, pixmap.width, channels
             )
             nonwhite = int(np.any(pixels[:, :, :3] < 245, axis=2).sum())
