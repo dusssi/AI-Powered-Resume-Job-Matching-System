@@ -75,3 +75,35 @@ export async function checkResumeDraftClaims(resumeId, text) {
   if (!token) throw new Error("You must be logged in to check resume claims.")
   return request(`/resume-versions/claim-check/${encodeURIComponent(resumeId)}`, {method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify({text}),errorMessage:"Failed to review draft claims"})
 }
+
+
+export async function downloadResumeVersion(sourceVersionId, format) {
+  if (!["pdf", "docx"].includes(format)) throw new Error("Choose PDF or DOCX export.")
+  const token = localStorage.getItem("access_token")
+  if (!token) throw new Error("You must be logged in to export a resume.")
+  let response
+  try {
+    response = await fetch(apiUrl(`/resume-versions/${encodeURIComponent(sourceVersionId)}/export/${format}`), {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+  } catch {
+    throw new Error("Unable to reach the server. Check your connection and try again.")
+  }
+  if (!response.ok) {
+    let detail = ""
+    try { detail = (await response.json()).detail || "" } catch { /* response may not be JSON */ }
+    if (response.status === 401) notifySessionExpired()
+    throw new Error(detail || `Resume export failed (${response.status}).`)
+  }
+  const blob = await response.blob()
+  const disposition = response.headers.get("Content-Disposition") || ""
+  const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] || `resume-version-${sourceVersionId}.${format}`
+  const objectUrl = URL.createObjectURL(blob)
+  const anchor = document.createElement("a")
+  anchor.href = objectUrl
+  anchor.download = filename
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  URL.revokeObjectURL(objectUrl)
+}
