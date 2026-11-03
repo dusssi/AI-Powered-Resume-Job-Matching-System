@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { Link } from "react-router-dom"
-import { getMyResumes, getResumeReview, getResumeVersions, saveResumeVersion, getResumeDraftPreview, checkResumeDraftClaims } from "../services/api"
+import { getMyResumes, getResumeReview, getResumeVersions, saveResumeVersion, getResumeDraftPreview, checkResumeDraftClaims, downloadResumeVersion } from "../services/api"
 
 function ResumeAILab() {
   const [resumes, setResumes] = useState([])
@@ -102,7 +102,7 @@ function ResumeAILab() {
     }
   }
 
-  function loadVersion(version) {
+  async function handleExport(version, format) {\n    const key = `${version.id}:${format}`\n    setExporting(key)\n    setError("")\n    try {\n      await downloadResumeVersion(version.id, format)\n      setNotice(`${format.toUpperCase()} export prepared for version ${version.version_number}.`)\n    } catch (err) {\n      setError(err.message || "Could not export this version.")\n    } finally {\n      setExporting("")\n    }\n  }\n\n  function loadVersion(version) {
     setDraftText(version.content?.resume_text || "")
     setVariantName(version.variant_name)
     setNotice(`Loaded version ${version.version_number} into the editor. Saving changes will create a new version.`)
@@ -239,13 +239,13 @@ function ResumeAILab() {
                       <li key={version.id} className="rounded-xl border border-ink-200 bg-white p-4">
                         <div className="flex items-center justify-between gap-2"><span className="font-semibold text-ink-950">Version {version.version_number}</span><span className="text-xs text-ink-500">{new Date(version.created_at).toLocaleString()}</span></div>
                         <p className="mt-1 text-sm text-ink-700">{version.variant_name}</p>
-                        <button type="button" onClick={() => loadVersion(version)} className="mt-3 rounded-full border border-ink-200 px-4 py-2 text-sm font-semibold text-ink-800 hover:bg-canvas">Load into editor</button>
+                        <div className="mt-3 flex flex-wrap gap-2">\n                          <button type="button" onClick={() => loadVersion(version)} className="rounded-full border border-ink-200 px-4 py-2 text-sm font-semibold text-ink-800 hover:bg-canvas">Load into editor</button>\n                          <button type="button" onClick={() => handleExport(version, "pdf")} disabled={Boolean(exporting)} className="rounded-full border border-brand-300 px-4 py-2 text-sm font-semibold text-brand-800 hover:bg-brand-50 disabled:opacity-50">{exporting === `${version.id}:pdf` ? "Preparing…" : "Export PDF"}</button>\n                          <button type="button" onClick={() => handleExport(version, "docx")} disabled={Boolean(exporting)} className="rounded-full border border-brand-300 px-4 py-2 text-sm font-semibold text-brand-800 hover:bg-brand-50 disabled:opacity-50">{exporting === `${version.id}:docx` ? "Preparing…" : "Export DOCX"}</button>\n                        </div>
                       </li>
                     ))}
                   </ol>
                 )}
               </section>
-              <p className="text-xs leading-5 text-ink-500">Saved versions are snapshots of the text you submit. The source comparison is a heuristic review aid, not factual verification. This workspace does not generate new facts, export documents or change the original uploaded file.</p>
+              <p className="text-xs leading-5 text-ink-500">Saved versions are snapshots of the text you submit. The source comparison is a heuristic review aid, not factual verification. Exports are generated only from explicitly saved versions; original uploaded files remain unchanged. PDF and DOCX contain selectable text.</p>
             </div>
           )}
         </section>
