@@ -115,6 +115,7 @@ def validate_export(payload: bytes, source_text: str, export_format: str) -> dic
     expected_count = sum(expected.values())
     extracted_count = sum(actual.values())
     coverage = 1.0 if expected_count == 0 else (expected_count - len(missing)) / expected_count
+    visual = render_export_diagnostics(payload, export_format)
     result = {
         "valid": bool(expected_count) and not missing,
         "format": export_format,
@@ -125,6 +126,7 @@ def validate_export(payload: bytes, source_text: str, export_format: str) -> dic
         "missing_tokens": missing[:50],
         "missing_token_count": len(missing),
         "layout": layout,
+        "visual_render": visual,
     }
     layout_failed = bool(layout.get("blank_pages") or layout.get("overflow_pages"))
     result["valid"] = result["valid"] and not layout_failed
@@ -215,13 +217,12 @@ def _render_pdf_diagnostics(pdf_bytes: bytes, dpi: int = 96) -> dict:
             samples = pixmap.samples
             stride = pixmap.stride
             channels = pixmap.n
-            nonwhite = 0
-            for y in range(pixmap.height):
-                row = y * stride
-                for x in range(pixmap.width):
-                    offset = row + x * channels
-                    if min(samples[offset:offset + 3]) < 245:
-                        nonwhite += 1
+            import numpy as np
+
+            pixels = np.frombuffer(samples, dtype=np.uint8).reshape(
+                pixmap.height, pixmap.width, channels
+            )
+            nonwhite = int(np.any(pixels[:, :, :3] < 245, axis=2).sum())
             total = max(pixmap.width * pixmap.height, 1)
             pages.append({
                 "page": index,
