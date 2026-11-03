@@ -48,3 +48,42 @@ def test_claim_check_requires_owned_source_and_auth(client):
     assert response.json()["unsupported_count"] == 1
     assert response.json()["is_factuality_proof"] is False
     assert client.post(f"/resume-versions/claim-check/{resume_id}", json={"text":"hello"}).status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("export_format", "signature", "media_type"),
+    [
+        ("pdf", b"%PDF", "application/pdf"),
+        ("docx", b"PK", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+    ],
+)
+def test_saved_resume_export_is_owner_scoped_and_downloadable(client, export_format, signature, media_type):
+    resume_id, auth = user_and_source()
+    saved = client.post(
+        f"/resume-versions?source_resume_id={resume_id}",
+        headers=auth,
+        json={"variant_name":"Backend Developer", "content":{"resume_text":"Jane Doe\\nPython developer."}},
+    )
+    assert saved.status_code == 201, saved.text
+    version_id = saved.json()["id"]
+
+    exported = client.get(f"/resume-versions/{version_id}/export/{export_format}", headers=auth)
+    assert exported.status_code == 200, exported.text
+    assert exported.content.startswith(signature)
+    assert exported.headers["content-type"].startswith(media_type)
+    assert exported.headers["cache-control"] == "no-store"
+    assert "attachment;" in exported.headers["content-disposition"]
+
+    assert client.get(f"/resume-versions/{version_id}/export/{export_format}").status_code == 401
+
+
+def test_export_rejects_unknown_format(client):
+    resume_id, auth = user_and_source()
+    saved = client.post(
+        f"/resume-versions?source_resume_id={resume_id}",
+        headers=auth,
+        json={"variant_name":"General", "content":{"resume_text":"A resume."}},
+    )
+    assert saved.status_code == 201, saved.text
+    response = client.get(f"/resume-versions/{saved.json()['id']}/export/html", headers=auth)
+    assert response.status_code == 404
