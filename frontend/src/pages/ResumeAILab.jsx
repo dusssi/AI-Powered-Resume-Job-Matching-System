@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react"
 import { Link } from "react-router-dom"
-import { getMyResumes, getResumeReview, getResumeVersions, saveResumeVersion } from "../services/api"
+import { getMyResumes, getResumeReview, getResumeVersions, saveResumeVersion, getResumeDraftPreview, checkResumeDraftClaims } from "../services/api"
 
 function ResumeAILab() {
   const [resumes, setResumes] = useState([])
   const [selectedId, setSelectedId] = useState("")
   const [review, setReview] = useState(null)
   const [versions, setVersions] = useState([])
+  const [structuredPreview, setStructuredPreview] = useState(null)
+  const [claimReport, setClaimReport] = useState(null)
+  const [checkingClaims, setCheckingClaims] = useState(false)
   const [draftText, setDraftText] = useState("")
   const [variantName, setVariantName] = useState("General")
   const [loading, setLoading] = useState(true)
@@ -34,6 +37,8 @@ function ResumeAILab() {
     if (!selectedId) {
       setReview(null)
       setVersions([])
+      setStructuredPreview(null)
+      setClaimReport(null)
       setDraftText("")
       return undefined
     }
@@ -44,6 +49,11 @@ function ResumeAILab() {
     setNotice("")
     setReview(null)
     setVersions([])
+    setStructuredPreview(null)
+    setClaimReport(null)
+    getResumeDraftPreview(selectedId)
+      .then((data) => { if (active) setStructuredPreview(data) })
+      .catch((err) => { if (active) setError(err.message || "Could not structure source text.") })
     getResumeReview(selectedId)
       .then((data) => {
         if (!active) return
@@ -59,7 +69,7 @@ function ResumeAILab() {
     return () => { active = false }
   }, [selectedId])
 
-  async function handleSaveVersion() {
+  async function handleClaimCheck() {\n    if (!selectedId || !draftText.trim()) return\n    setCheckingClaims(true)\n    setError("")\n    try {\n      const report = await checkResumeDraftClaims(selectedId, draftText)\n      setClaimReport(report)\n    } catch (err) {\n      setError(err.message || "Could not review draft claims.")\n    } finally {\n      setCheckingClaims(false)\n    }\n  }\n\n  async function handleSaveVersion() {
     if (!selectedId || !draftText.trim()) return
     setSaving(true)
     setError("")
@@ -186,7 +196,7 @@ function ResumeAILab() {
                   </ol>
                 )}
               </section>
-              <p className="text-xs leading-5 text-ink-500">Saved versions are snapshots of the text you submit. This workspace does not verify claims, generate new facts, export documents or change the original uploaded file.</p>
+              <p className="text-xs leading-5 text-ink-500">Saved versions are snapshots of the text you submit. The source comparison is a heuristic review aid, not factual verification. This workspace does not generate new facts, export documents or change the original uploaded file.</p>
             </div>
           )}
         </section>
