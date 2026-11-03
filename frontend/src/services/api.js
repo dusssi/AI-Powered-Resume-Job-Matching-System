@@ -63,3 +63,15 @@ export async function saveResumeVersion(sourceResumeId, payload) {
   if (!token) throw new Error("You must be logged in to save a resume version.")
   return request(`/resume-versions?source_resume_id=${encodeURIComponent(sourceResumeId)}`, {method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify(payload),errorMessage:"Failed to save this resume version"})
 }
+
+export async function getResumeDraftPreview(resumeId) {
+  const token = localStorage.getItem("access_token")
+  if (!token) throw new Error("You must be logged in to preview a resume draft.")
+  return request(`/resume-versions/preview/${encodeURIComponent(resumeId)}`, {headers:{Authorization:`Bearer ${token}`},errorMessage:"Failed to structure resume source"})
+}
+
+export async function checkResumeDraftClaims(resumeId, text) {
+  const token = localStorage.getItem("access_token")
+  if (!token) throw new Error("You must be logged in to check resume claims.")
+  return request(`/resume-versions/claim-check/${encodeURIComponent(resumeId)}`, {method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify({text}),errorMessage:"Failed to review draft claims"})
+}
