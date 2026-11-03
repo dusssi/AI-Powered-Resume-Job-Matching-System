@@ -5,6 +5,7 @@ import pytest
 from backend.app.services.resume_export import (
     export_resume,
     extract_export_text,
+    inspect_export_layout,
     validate_export,
 )
 
@@ -65,3 +66,31 @@ def test_export_rejects_empty_snapshot():
 def test_export_rejects_unknown_format():
     with pytest.raises(ValueError, match="Unsupported export format"):
         export_resume(version_with("A resume."), "html")
+
+
+def test_pdf_layout_inspection_reports_pages_and_text_geometry():
+    source = "\\n".join(
+        f"Experience {index}: delivered reliable software systems."
+        for index in range(160)
+    )
+    data, _, _ = export_resume(version_with(source), "pdf")
+    layout = inspect_export_layout(data, "pdf")
+    assert layout["layout_check"] == "pdf_text_geometry"
+    assert layout["page_count"] > 1
+    assert layout["blank_pages"] == []
+    assert layout["overflow_pages"] == []
+
+
+def test_docx_layout_inspection_reports_sections_and_margins():
+    data, _, _ = export_resume(version_with("Python developer\\nBuilt APIs."), "docx")
+    layout = inspect_export_layout(data, "docx")
+    assert layout["layout_check"] == "docx_structure_only"
+    assert layout["paragraph_count"] >= 2
+    assert layout["section_count"] >= 1
+    assert layout["sections"][0]["top_margin_inches"] > 0
+    assert layout["sections"][0]["left_margin_inches"] > 0
+
+
+def test_layout_inspection_rejects_malformed_documents():
+    with pytest.raises(Exception):
+        inspect_export_layout(b"not a document", "pdf")
