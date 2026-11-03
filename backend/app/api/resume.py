@@ -11,7 +11,7 @@ from ..ai.skill_extractor import extract_skills
 from ..database.connection import get_db
 from ..models.resume import Resume
 from ..models.user import User
-from ..services.auth import get_current_user_id
+from ..services.auth import get_current_user_id, require_candidate
 
 
 logger = logging.getLogger(__name__)
@@ -260,7 +260,7 @@ def get_resume(
 def get_resume_review(
     resume_id: int,
     response: Response,
-    user_id: int = Depends(get_current_user_id),
+    user: User = Depends(require_candidate),
     db: Session = Depends(get_db),
 ):
     """Return the authenticated candidate's extracted source for factual review.
@@ -273,7 +273,7 @@ def get_resume_review(
     resume = db.scalar(
         select(Resume).where(
             Resume.id == resume_id,
-            Resume.user_id == user_id,
+            Resume.user_id == user.id,
         )
     )
 
