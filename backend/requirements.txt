@@ -20,3 +20,4 @@ faiss-cpu>=1.8
 numpy>=1.26
 # External API client
 requests>=2.32
+\n# Resume document export\npython-docx>=1.1,<2.0\nreportlab>=4.2,<5.0\n
