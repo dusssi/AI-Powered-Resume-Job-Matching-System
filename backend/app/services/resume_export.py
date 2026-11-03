@@ -65,7 +65,7 @@ def export_resume(version, export_format: str) -> tuple[bytes, str, str]:
                 if y < bottom:
                     pdf.showPage()
                     y = height - top
-                    pdf.setFont("Helvetica", 10)
+                    pdf.setFont("ResumeSans", 10)
                 pdf.drawString(left, y, wrapped)
                 y -= 5 * mm
         pdf.save()
