@@ -42,6 +42,7 @@ function Navbar() {
                 {isCandidate ? (
                   <>
                     <Link to="/upload-resume" className={linkClass("/upload-resume")} aria-current={isActive("/upload-resume") ? "page" : undefined}>Resume</Link>
+                    <Link to="/resume-ai" className={linkClass("/resume-ai")} aria-current={isActive("/resume-ai") ? "page" : undefined}>Resume AI Lab</Link>
                     <Link to="/dashboard" className={linkClass("/dashboard")} aria-current={isActive("/dashboard") ? "page" : undefined}>Matches</Link>
                     <Link to="/learning" className={linkClass("/learning")} aria-current={isActive("/learning") ? "page" : undefined}>Learning</Link>
                     <Link to="/profile" className={linkClass("/profile")} aria-current={isActive("/profile") ? "page" : undefined}>Profile</Link>
