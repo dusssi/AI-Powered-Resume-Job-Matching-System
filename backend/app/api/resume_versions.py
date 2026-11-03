@@ -1,5 +1,6 @@
 """Owner-scoped, immutable resume snapshot API."""
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi.responses import Response as BinaryResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from ..database.connection import get_db
@@ -9,6 +10,7 @@ from ..models.user import User
 from ..schemas.resume_version import ResumeVersionCreate, ResumeVersionOut
 from ..schemas.resume_drafting import ResumeDraftPreviewOut, ResumeClaimCheckIn, ResumeClaimCheckOut
 from ..services.resume_drafting import structure_source_text, validate_against_source
+from ..services.resume_export import export_resume
 from ..services.auth import require_candidate
 
 router = APIRouter(prefix="/resume-versions", tags=["Resume Versions"], dependencies=[Depends(require_candidate)])
@@ -72,3 +74,37 @@ def check_draft_claims(
     response.headers["Cache-Control"] = "no-store"
     source = _owned_source(db, user.id, resume_id)
     return validate_against_source(source.extracted_text or "", body.text)
+
+
+@router.get("/{version_id}/export/{export_format}")
+def export_saved_resume_version(
+    version_id: int,
+    export_format: str,
+    user: User = Depends(require_candidate),
+    db: Session = Depends(get_db),
+):
+    """Export only an explicitly saved, owner-scoped resume snapshot."""
+    if export_format not in {"pdf", "docx"}:
+        raise HTTPException(status_code=404, detail="Export format not found.")
+    version = db.scalar(
+        select(ResumeVersion).where(
+            ResumeVersion.id == version_id,
+            ResumeVersion.user_id == user.id,
+        )
+    )
+    if version is None:
+        raise HTTPException(status_code=404, detail="Saved resume version not found.")
+    _owned_source(db, user.id, version.source_resume_id)
+    try:
+        payload, media_type, filename = export_resume(version, export_format)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return BinaryResponse(
+        content=payload,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
