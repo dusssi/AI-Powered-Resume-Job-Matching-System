@@ -107,3 +107,14 @@ export async function downloadResumeVersion(sourceVersionId, format) {
   anchor.remove()
   URL.revokeObjectURL(objectUrl)
 }
+
+
+export async function getResumeExportQuality(versionId, format = "pdf") {
+  if (!["pdf", "docx"].includes(format)) throw new Error("Choose PDF or DOCX quality review.")
+  const token = localStorage.getItem("access_token")
+  if (!token) throw new Error("You must be logged in to review an export.")
+  return request(
+    `/resume-versions/${encodeURIComponent(versionId)}/quality?export_format=${format}`,
+    { headers: { Authorization: `Bearer ${token}` }, errorMessage: "Failed to inspect resume export quality" },
+  )
+}

@@ -10,7 +10,7 @@ from ..models.user import User
 from ..schemas.resume_version import ResumeVersionCreate, ResumeVersionOut
 from ..schemas.resume_drafting import ResumeDraftPreviewOut, ResumeClaimCheckIn, ResumeClaimCheckOut
 from ..services.resume_drafting import structure_source_text, validate_against_source
-from ..services.resume_export import export_resume
+from ..services.resume_export import export_resume, validate_export
 from ..services.auth import require_candidate
 
 router = APIRouter(prefix="/resume-versions", tags=["Resume Versions"], dependencies=[Depends(require_candidate)])
@@ -108,3 +108,48 @@ def export_saved_resume_version(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@router.get("/{version_id}/quality")
+def review_saved_resume_export_quality(
+    version_id: int,
+    response: Response,
+    export_format: str = "pdf",
+    user: User = Depends(require_candidate),
+    db: Session = Depends(get_db),
+):
+    """Return owner-scoped export diagnostics without downloading the file."""
+    response.headers["Cache-Control"] = "no-store"
+    if export_format not in {"pdf", "docx"}:
+        raise HTTPException(status_code=404, detail="Export format not found.")
+    version = db.scalar(
+        select(ResumeVersion).where(
+            ResumeVersion.id == version_id,
+            ResumeVersion.user_id == user.id,
+        )
+    )
+    if version is None:
+        raise HTTPException(status_code=404, detail="Saved resume version not found.")
+    _owned_source(db, user.id, version.source_resume_id)
+    try:
+        payload, _, _ = export_resume(version, export_format)
+        report = validate_export(
+            payload,
+            (version.content or {}).get("resume_text", ""),
+            export_format,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {
+        "version_id": version.id,
+        "version_number": version.version_number,
+        "variant_name": version.variant_name,
+        "export_format": export_format,
+        "report": report,
+        "human_review_required": True,
+        "disclaimer": (
+            "Automated checks assess text preservation and measurable rendering "
+            "signals only. They do not verify factual accuracy, visual quality, "
+            "or suitability. Review the downloaded document before use."
+        ),
+    }

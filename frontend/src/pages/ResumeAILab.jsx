@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { Link } from "react-router-dom"
-import { getMyResumes, getResumeReview, getResumeVersions, saveResumeVersion, getResumeDraftPreview, checkResumeDraftClaims, downloadResumeVersion } from "../services/api"
+import { getMyResumes, getResumeReview, getResumeVersions, saveResumeVersion, getResumeDraftPreview, checkResumeDraftClaims, downloadResumeVersion, getResumeExportQuality } from "../services/api"
 
 function ResumeAILab() {
   const [resumes, setResumes] = useState([])
@@ -18,6 +18,9 @@ function ResumeAILab() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
+  const [exporting, setExporting] = useState("")
+  const [qualityReport, setQualityReport] = useState(null)
+  const [qualityLoading, setQualityLoading] = useState("")
 
   useEffect(() => {
     let active = true
@@ -99,6 +102,22 @@ function ResumeAILab() {
       setError(err.message || "Could not save this version.")
     } finally {
       setSaving(false)
+    }
+  }
+
+
+  async function handleQualityReview(version, format) {
+    const key = `${version.id}:${format}`
+    setQualityLoading(key)
+    setQualityReport(null)
+    setError("")
+    try {
+      const result = await getResumeExportQuality(version.id, format)
+      setQualityReport(result)
+    } catch (err) {
+      setError(err.message || "Could not inspect this export.")
+    } finally {
+      setQualityLoading("")
     }
   }
 
@@ -242,6 +261,36 @@ function ResumeAILab() {
                 )}
               </section>
 
+              {qualityReport && (
+                <section className="rounded-2xl border border-ink-200 bg-canvas p-4 sm:p-6" aria-live="polite">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-lg font-semibold text-ink-950">Export quality report</h3>
+                      <p className="mt-1 text-sm text-ink-600">Version {qualityReport.version_number} · {qualityReport.variant_name} · {qualityReport.export_format.toUpperCase()}</p>
+                    </div>
+                    <span className="rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-900">Human review required</span>
+                  </div>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                    <div className="rounded-xl border border-ink-200 bg-white p-3"><p className="text-xs text-ink-500">Text coverage</p><p className="mt-1 text-xl font-bold text-ink-950">{Math.round((qualityReport.report?.word_coverage || 0) * 100)}%</p></div>
+                    <div className="rounded-xl border border-ink-200 bg-white p-3"><p className="text-xs text-ink-500">Pages rendered</p><p className="mt-1 text-xl font-bold text-ink-950">{qualityReport.report?.visual_render?.page_count ?? "Unavailable"}</p></div>
+                    <div className="rounded-xl border border-ink-200 bg-white p-3"><p className="text-xs text-ink-500">Missing word occurrences</p><p className="mt-1 text-xl font-bold text-ink-950">{qualityReport.report?.missing_token_count ?? "—"}</p></div>
+                  </div>
+                  <p className="mt-3 text-sm leading-6 text-ink-700">{qualityReport.disclaimer}</p>
+                  {qualityReport.report?.visual_render?.pages?.length > 0 && (
+                    <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+                      {qualityReport.report.visual_render.pages.map((page) => (
+                        <li key={page.page} className="rounded-lg border border-ink-200 bg-white p-3 text-xs text-ink-700">
+                          <span className="font-semibold">Page {page.page}</span>
+                          <span className="ml-2">{page.render_width_px} × {page.render_height_px}px</span>
+                          <span className="ml-2">Content occupancy: {Math.round(page.nonwhite_pixel_ratio * 100)}%</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {qualityReport.report?.visual_render?.rendered === false && <p className="mt-3 text-sm text-amber-800">{qualityReport.report.visual_render.reason}</p>}
+                </section>
+              )}
+
               <section>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div><h3 className="text-lg font-semibold text-ink-950">Version history</h3><p className="mt-1 text-sm text-ink-600">Private snapshots linked to this source resume.</p></div>
@@ -255,6 +304,8 @@ function ResumeAILab() {
                         <p className="mt-1 text-sm text-ink-700">{version.variant_name}</p>
                         <div className="mt-3 flex flex-wrap gap-2">
                           <button type="button" onClick={() => loadVersion(version)} className="rounded-full border border-ink-200 px-4 py-2 text-sm font-semibold text-ink-800 hover:bg-canvas">Load into editor</button>
+                          <button type="button" onClick={() => handleQualityReview(version, "pdf")} disabled={Boolean(qualityLoading)} className="rounded-full border border-ink-300 px-4 py-2 text-sm font-semibold text-ink-800 hover:bg-canvas disabled:opacity-50">{qualityLoading === `${version.id}:pdf` ? "Checking…" : "Review PDF quality"}</button>
+                          <button type="button" onClick={() => handleQualityReview(version, "docx")} disabled={Boolean(qualityLoading)} className="rounded-full border border-ink-300 px-4 py-2 text-sm font-semibold text-ink-800 hover:bg-canvas disabled:opacity-50">{qualityLoading === `${version.id}:docx` ? "Checking…" : "Review DOCX quality"}</button>
                           <button type="button" onClick={() => handleExport(version, "pdf")} disabled={Boolean(exporting)} className="rounded-full border border-brand-300 px-4 py-2 text-sm font-semibold text-brand-800 hover:bg-brand-50 disabled:opacity-50">{exporting === `${version.id}:pdf` ? "Preparing…" : "Export PDF"}</button>
                           <button type="button" onClick={() => handleExport(version, "docx")} disabled={Boolean(exporting)} className="rounded-full border border-brand-300 px-4 py-2 text-sm font-semibold text-brand-800 hover:bg-brand-50 disabled:opacity-50">{exporting === `${version.id}:docx` ? "Preparing…" : "Export DOCX"}</button>
                         </div>
