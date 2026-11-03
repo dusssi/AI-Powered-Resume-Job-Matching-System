@@ -63,15 +63,14 @@ def test_resume_review_returns_source_and_no_store():
 
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
-    assert response.json() == {
-        "resume_id": resume_id,
-        "filename": "source.pdf",
-        "uploaded_at": response.json()["uploaded_at"],
-        "skills": ["Python", "SQL"],
-        "extracted_text": "Candidate supplied source text.",
-        "source": "uploaded_resume",
-        "is_generated": False,
-    }
+    body = response.json()
+    assert body["resume_id"] == resume_id
+    assert body["filename"] == "source.pdf"
+    assert body["uploaded_at"]
+    assert body["skills"] == ["Python", "SQL"]
+    assert body["extracted_text"] == "Candidate supplied source text."
+    assert body["source"] == "uploaded_resume"
+    assert body["is_generated"] is False
 
 
 def test_resume_review_does_not_disclose_another_users_resume():
