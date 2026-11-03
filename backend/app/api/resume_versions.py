@@ -1,5 +1,6 @@
 """Owner-scoped, immutable resume snapshot API."""
-from fastapi import APIRouter, Depends, HTTPException, Response, status\nfrom fastapi.responses import Response as BinaryResponse
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi.responses import Response as BinaryResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from ..database.connection import get_db
@@ -8,7 +9,8 @@ from ..models.resume_version import ResumeVersion
 from ..models.user import User
 from ..schemas.resume_version import ResumeVersionCreate, ResumeVersionOut
 from ..schemas.resume_drafting import ResumeDraftPreviewOut, ResumeClaimCheckIn, ResumeClaimCheckOut
-from ..services.resume_drafting import structure_source_text, validate_against_source\nfrom ..services.resume_export import export_resume
+from ..services.resume_drafting import structure_source_text, validate_against_source
+from ..services.resume_export import export_resume
 from ..services.auth import require_candidate
 
 router = APIRouter(prefix="/resume-versions", tags=["Resume Versions"], dependencies=[Depends(require_candidate)])
