@@ -201,3 +201,97 @@ def export_resume(version, export_format: str) -> tuple[bytes, str, str]:
 
     validate_export(payload, text, export_format)
     return payload, media_type, f"{stem}-v{version.version_number}.{extension}"
+
+
+def _render_pdf_diagnostics(pdf_bytes: bytes, dpi: int = 96) -> dict:
+    """Rasterize every page in memory and report measurable visual occupancy."""
+    import fitz
+
+    pages = []
+    with fitz.open(stream=pdf_bytes, filetype="pdf") as document:
+        for index, page in enumerate(document, start=1):
+            pixmap = page.get_pixmap(dpi=dpi, alpha=False)
+            # Rendered page pixels are deliberately kept in memory; no user files are persisted.
+            samples = pixmap.samples
+            stride = pixmap.stride
+            channels = pixmap.n
+            nonwhite = 0
+            for y in range(pixmap.height):
+                row = y * stride
+                for x in range(pixmap.width):
+                    offset = row + x * channels
+                    if min(samples[offset:offset + 3]) < 245:
+                        nonwhite += 1
+            total = max(pixmap.width * pixmap.height, 1)
+            pages.append({
+                "page": index,
+                "render_width_px": pixmap.width,
+                "render_height_px": pixmap.height,
+                "nonwhite_pixel_ratio": round(nonwhite / total, 4),
+                "preview_png_bytes": len(pixmap.tobytes("png")),
+            })
+    return {
+        "rendered": True,
+        "renderer": "pymupdf",
+        "dpi": dpi,
+        "page_count": len(pages),
+        "pages": pages,
+    }
+
+
+def _render_docx_diagnostics(docx_bytes: bytes, dpi: int = 96) -> dict:
+    """Render DOCX through LibreOffice when installed; otherwise report unavailable."""
+    import shutil
+    import subprocess
+    import tempfile
+    from pathlib import Path
+
+    office = shutil.which("soffice") or shutil.which("libreoffice")
+    if not office:
+        return {
+            "rendered": False,
+            "renderer": None,
+            "reason": "LibreOffice is not installed; DOCX structural checks remain available.",
+            "page_count": None,
+            "pages": [],
+        }
+
+    with tempfile.TemporaryDirectory(prefix="resume-export-render-") as temp_dir:
+        root = Path(temp_dir)
+        input_path = root / "resume.docx"
+        input_path.write_bytes(docx_bytes)
+        command = [
+            office,
+            "--headless",
+            "--convert-to", "pdf",
+            "--outdir", str(root),
+            str(input_path),
+        ]
+        try:
+            completed = subprocess.run(
+                command,
+                cwd=str(root),
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise ValueError("DOCX visual rendering timed out.") from exc
+        pdf_path = root / "resume.pdf"
+        if completed.returncode != 0 or not pdf_path.is_file():
+            raise ValueError("DOCX visual rendering failed in LibreOffice.")
+        return _render_pdf_diagnostics(pdf_path.read_bytes(), dpi=dpi) | {
+            "renderer": "libreoffice+pymupdf",
+        }
+
+
+def render_export_diagnostics(payload: bytes, export_format: str, dpi: int = 96) -> dict:
+    """Render PDF or DOCX pages to in-memory previews and report page diagnostics."""
+    if dpi < 48 or dpi > 200:
+        raise ValueError("Render DPI must be between 48 and 200.")
+    if export_format == "pdf":
+        return _render_pdf_diagnostics(payload, dpi=dpi)
+    if export_format == "docx":
+        return _render_docx_diagnostics(payload, dpi=dpi)
+    raise ValueError("Unsupported export format. Choose pdf or docx.")
