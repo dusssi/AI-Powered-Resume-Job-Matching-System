@@ -44,3 +44,32 @@ export async function getMyResumes() {
   if (!token) throw new Error("You must be logged in to view your resumes.")
   return request("/resumes/my", {headers:{Authorization:`Bearer ${token}`},errorMessage:"Failed to fetch resumes"})
 }
+
+function copilotRequest(path, options = {}) {
+  const token = localStorage.getItem("access_token")
+  if (!token) throw new Error("You must be logged in to use Career Copilot.")
+  return request(path, { ...options, headers: { Authorization: `Bearer ${token}`, ...(options.headers || {}) } })
+}
+
+export async function getCopilotConversations() {
+  return copilotRequest("/copilot/conversations", { errorMessage: "Failed to load chat history." })
+}
+
+export async function getCopilotConversation(id) {
+  return copilotRequest(`/copilot/conversations/${id}`, { errorMessage: "Failed to load this conversation." })
+}
+
+export async function deleteCopilotConversation(id) {
+  return copilotRequest(`/copilot/conversations/${id}`, { method: "DELETE", errorMessage: "Failed to delete this conversation." })
+}
+
+export async function sendCopilotMessage(message, conversationId = null) {
+  const token = localStorage.getItem("access_token")
+  if (!token) throw new Error("You must be logged in to use Career Copilot.")
+  return request("/copilot/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ message, ...(conversationId ? { conversation_id: conversationId } : {}) }),
+    errorMessage: "Career Copilot couldn't respond. Please try again.",
+  })
+}

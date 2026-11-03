@@ -95,7 +95,13 @@ def test_existing_tables_are_unchanged():
     }
 
     for table, columns in expected.items():
-        assert set(Base.metadata.tables[table].columns.keys()) == columns
+        # Additive migrations may introduce new columns, but must preserve
+        # every column that existed before the profile/Supabase work.
+        assert columns <= set(Base.metadata.tables[table].columns.keys())
+
+    supabase_user_id = Base.metadata.tables["users"].c.supabase_user_id
+    assert supabase_user_id.nullable
+    assert supabase_user_id.unique
 
     # Models are untouched too: no relationship back to the profile.
     assert not hasattr(User, "profile")

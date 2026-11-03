@@ -12,6 +12,7 @@ from .profile import (
 from .matched_job import MatchedJob
 from .recruiter import JobPosting, Shortlist
 from .learning import LearningItem
+from .copilot import CopilotConversation, CopilotMessage
 
 __all__ = [
     "User",
@@ -27,4 +28,6 @@ __all__ = [
     "JobPosting",
     "Shortlist",
     "LearningItem",
+    "CopilotConversation",
+    "CopilotMessage",
 ]
