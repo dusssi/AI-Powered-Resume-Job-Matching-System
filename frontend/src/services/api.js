@@ -51,3 +51,15 @@ export async function getResumeReview(resumeId) {
   if (!token) throw new Error("You must be logged in to review this resume.")
   return request(`/resumes/${resumeId}/review`, {headers:{Authorization:`Bearer ${token}`},errorMessage:"Failed to load resume source for review"})
 }
+
+export async function getResumeVersions(sourceResumeId) {
+  const token = localStorage.getItem("access_token")
+  if (!token) throw new Error("You must be logged in to view resume versions.")
+  return request(`/resume-versions?source_resume_id=${encodeURIComponent(sourceResumeId)}`, {headers:{Authorization:`Bearer ${token}`},errorMessage:"Failed to load saved resume versions"})
+}
+
+export async function saveResumeVersion(sourceResumeId, payload) {
+  const token = localStorage.getItem("access_token")
+  if (!token) throw new Error("You must be logged in to save a resume version.")
+  return request(`/resume-versions?source_resume_id=${encodeURIComponent(sourceResumeId)}`, {method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify(payload),errorMessage:"Failed to save this resume version"})
+}
