@@ -43,12 +43,71 @@ def extract_export_text(payload: bytes, export_format: str) -> str:
     raise ValueError("Unsupported export format. Choose pdf or docx.")
 
 
+def inspect_export_layout(payload: bytes, export_format: str) -> dict:
+    """Inspect measurable PDF geometry or DOCX structure; not a visual renderer."""
+    if export_format == "pdf":
+        import fitz
+
+        with fitz.open(stream=payload, filetype="pdf") as document:
+            if not document.page_count:
+                raise ValueError("The generated PDF contains no pages.")
+            page_reports = []
+            for page_number, page in enumerate(document, start=1):
+                rect = page.rect
+                blocks = [block for block in page.get_text("blocks") if len(block) >= 5 and str(block[4]).strip()]
+                out_of_bounds = []
+                for block in blocks:
+                    x0, y0, x1, y1 = block[:4]
+                    if x0 < 0 or y0 < 0 or x1 > rect.width or y1 > rect.height:
+                        out_of_bounds.append([round(x0, 2), round(y0, 2), round(x1, 2), round(y1, 2)])
+                page_reports.append({
+                    "page": page_number,
+                    "has_text": bool(blocks),
+                    "text_block_count": len(blocks),
+                    "out_of_bounds_blocks": out_of_bounds,
+                })
+            blank_pages = [item["page"] for item in page_reports if not item["has_text"]]
+            overflow_pages = [item["page"] for item in page_reports if item["out_of_bounds_blocks"]]
+            return {
+                "page_count": document.page_count,
+                "blank_pages": blank_pages,
+                "overflow_pages": overflow_pages,
+                "pages": page_reports,
+                "layout_check": "pdf_text_geometry",
+            }
+
+    if export_format == "docx":
+        from docx import Document
+
+        document = Document(BytesIO(payload))
+        paragraphs = [paragraph for paragraph in document.paragraphs if paragraph.text.strip()]
+        sections = []
+        for section in document.sections:
+            sections.append({
+                "page_width_inches": round(section.page_width.inches, 3),
+                "page_height_inches": round(section.page_height.inches, 3),
+                "top_margin_inches": round(section.top_margin.inches, 3),
+                "bottom_margin_inches": round(section.bottom_margin.inches, 3),
+                "left_margin_inches": round(section.left_margin.inches, 3),
+                "right_margin_inches": round(section.right_margin.inches, 3),
+            })
+        return {
+            "paragraph_count": len(paragraphs),
+            "section_count": len(sections),
+            "sections": sections,
+            "layout_check": "docx_structure_only",
+        }
+
+    raise ValueError("Unsupported export format. Choose pdf or docx.")
+
+
 def validate_export(payload: bytes, source_text: str, export_format: str) -> dict:
-    """Check that every source word survives export; this is not semantic validation."""
+    """Check text preservation and measurable layout constraints, not semantic truth."""
     try:
         extracted = extract_export_text(payload, export_format)
+        layout = inspect_export_layout(payload, export_format)
     except Exception as exc:
-        raise ValueError(f"Could not re-open the generated {export_format.upper()} export.") from exc
+        raise ValueError(f"Could not re-open or inspect the generated {export_format.upper()} export.") from exc
 
     expected = Counter(_tokens(source_text))
     actual = Counter(_tokens(extracted))
@@ -65,12 +124,17 @@ def validate_export(payload: bytes, source_text: str, export_format: str) -> dic
         "word_coverage": round(coverage, 4),
         "missing_tokens": missing[:50],
         "missing_token_count": len(missing),
+        "layout": layout,
     }
+    layout_failed = bool(layout.get("blank_pages") or layout.get("overflow_pages"))
+    result["valid"] = result["valid"] and not layout_failed
     if not result["valid"]:
         raise ValueError(
             f"{export_format.upper()} export did not preserve all source text "
             f"({result['missing_token_count']} missing word occurrence(s); "
-            f"{result['word_coverage']:.1%} coverage)."
+            f"{result['word_coverage']:.1%} coverage; "
+            f"blank pages={layout.get('blank_pages', [])}; "
+            f"overflow pages={layout.get('overflow_pages', [])})."
         )
     return result
 
