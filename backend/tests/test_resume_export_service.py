@@ -6,6 +6,7 @@ from backend.app.services.resume_export import (
     export_resume,
     extract_export_text,
     inspect_export_layout,
+    render_export_diagnostics,
     validate_export,
 )
 
@@ -94,3 +95,36 @@ def test_docx_layout_inspection_reports_sections_and_margins():
 def test_layout_inspection_rejects_malformed_documents():
     with pytest.raises(Exception):
         inspect_export_layout(b"not a document", "pdf")
+
+
+def test_pdf_visual_render_produces_page_diagnostics():
+    source = chr(10).join(
+        f"Project {index}: Python API engineering and delivery."
+        for index in range(40)
+    )
+    data, _, _ = export_resume(version_with(source), "pdf")
+    rendered = render_export_diagnostics(data, "pdf", dpi=72)
+    assert rendered["rendered"] is True
+    assert rendered["renderer"] == "pymupdf"
+    assert rendered["page_count"] >= 1
+    assert rendered["pages"][0]["render_width_px"] > 0
+    assert rendered["pages"][0]["render_height_px"] > 0
+    assert rendered["pages"][0]["preview_png_bytes"] > 0
+    assert 0 < rendered["pages"][0]["nonwhite_pixel_ratio"] < 1
+
+
+def test_docx_visual_render_reports_renderer_availability():
+    data, _, _ = export_resume(version_with("Python developer" + chr(10) + "Built APIs."), "docx")
+    rendered = render_export_diagnostics(data, "docx", dpi=72)
+    assert "rendered" in rendered
+    if rendered["rendered"]:
+        assert rendered["renderer"] == "libreoffice+pymupdf"
+        assert rendered["page_count"] >= 1
+    else:
+        assert "LibreOffice is not installed" in rendered["reason"]
+
+
+@pytest.mark.parametrize("dpi", [47, 201, 0])
+def test_visual_render_rejects_unsupported_dpi(dpi):
+    with pytest.raises(ValueError, match="DPI"):
+        render_export_diagnostics(b"unused", "pdf", dpi=dpi)
