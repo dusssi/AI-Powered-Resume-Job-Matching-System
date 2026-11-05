@@ -8,6 +8,8 @@ from ..models.resume import Resume
 from ..models.resume_version import ResumeVersion
 from ..models.user import User
 from ..schemas.resume_version import ResumeVersionCreate, ResumeVersionOut
+from ..schemas.resume_drafting import ResumeDraftPreviewOut, ResumeClaimCheckIn, ResumeClaimCheckOut
+from ..services.resume_drafting import structure_source_text, validate_against_source
 from ..services.auth import require_candidate
 
 
@@ -93,3 +95,40 @@ def create_resume_version(
     db.commit()
     db.refresh(version)
     return version
+
+
+@router.get("/preview/{resume_id}", response_model=ResumeDraftPreviewOut)
+def preview_source_grounded_draft(
+    resume_id: int,
+    response: Response,
+    user: User = Depends(require_candidate),
+    db: Session = Depends(get_db),
+):
+    """Structure the owner's extracted source into sections without rewriting."""
+    response.headers["Cache-Control"] = "no-store"
+    source = _owned_source(db, user.id, resume_id)
+    return {
+        "source_resume_id": source.id,
+        "source_filename": source.filename,
+        "sections": structure_source_text(source.extracted_text or ""),
+        "generated_by": "deterministic_source_structuring",
+        "generated_claims": False,
+        "disclaimer": (
+            "This preview only groups existing extracted text under recognized "
+            "headings. It does not paraphrase, verify, or add resume claims."
+        ),
+    }
+
+
+@router.post("/claim-check/{resume_id}", response_model=ResumeClaimCheckOut)
+def check_draft_claims(
+    resume_id: int,
+    body: ResumeClaimCheckIn,
+    response: Response,
+    user: User = Depends(require_candidate),
+    db: Session = Depends(get_db),
+):
+    """Compare draft statements with source text as a review aid, not proof."""
+    response.headers["Cache-Control"] = "no-store"
+    source = _owned_source(db, user.id, resume_id)
+    return validate_against_source(source.extracted_text or "", body.text)

@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react"
 import { Link } from "react-router-dom"
-import { getMyResumes, getResumeReview, getResumeVersions, saveResumeVersion } from "../services/api"
+import { getMyResumes, getResumeReview, getResumeVersions, saveResumeVersion, getResumeDraftPreview, checkResumeDraftClaims } from "../services/api"
 
 function ResumeAILab() {
   const [resumes, setResumes] = useState([])
   const [selectedId, setSelectedId] = useState("")
   const [review, setReview] = useState(null)
   const [versions, setVersions] = useState([])
+  const [structuredPreview, setStructuredPreview] = useState(null)
+  const [claimReport, setClaimReport] = useState(null)
+  const [checkingClaims, setCheckingClaims] = useState(false)
   const [draftText, setDraftText] = useState("")
   const [variantName, setVariantName] = useState("General")
   const [loading, setLoading] = useState(true)
@@ -34,6 +37,8 @@ function ResumeAILab() {
     if (!selectedId) {
       setReview(null)
       setVersions([])
+      setStructuredPreview(null)
+      setClaimReport(null)
       setDraftText("")
       return undefined
     }
@@ -44,6 +49,11 @@ function ResumeAILab() {
     setNotice("")
     setReview(null)
     setVersions([])
+    setStructuredPreview(null)
+    setClaimReport(null)
+    getResumeDraftPreview(selectedId)
+      .then((data) => { if (active) setStructuredPreview(data) })
+      .catch((err) => { if (active) setError(err.message || "Could not structure source text.") })
     getResumeReview(selectedId)
       .then((data) => {
         if (!active) return
@@ -58,6 +68,20 @@ function ResumeAILab() {
       .finally(() => { if (active) setVersionsLoading(false) })
     return () => { active = false }
   }, [selectedId])
+
+  async function handleClaimCheck() {
+    if (!selectedId || !draftText.trim()) return
+    setCheckingClaims(true)
+    setError("")
+    try {
+      const report = await checkResumeDraftClaims(selectedId, draftText)
+      setClaimReport(report)
+    } catch (err) {
+      setError(err.message || "Could not review draft claims.")
+    } finally {
+      setCheckingClaims(false)
+    }
+  }
 
   async function handleSaveVersion() {
     if (!selectedId || !draftText.trim()) return
@@ -146,6 +170,21 @@ function ResumeAILab() {
                 </aside>
               </div>
 
+              {structuredPreview && (
+                <section className="rounded-2xl border border-ink-200 p-4 sm:p-6">
+                  <h3 className="text-lg font-semibold text-ink-950">Source-grounded structure preview</h3>
+                  <p className="mt-1 text-sm text-ink-600">Existing text grouped under recognized headings. Nothing is rewritten or added.</p>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                    {Object.entries(structuredPreview.sections || {}).map(([heading, sectionText]) => (
+                      <article key={heading} className="rounded-xl border border-ink-200 bg-canvas p-4">
+                        <h4 className="font-semibold text-ink-900">{heading}</h4>
+                        <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-ink-700">{sectionText}</p>
+                      </article>
+                    ))}
+                  </div>
+                </section>
+              )}
+
               <section className="rounded-2xl border border-ink-200 p-4 sm:p-6">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
@@ -165,8 +204,28 @@ function ResumeAILab() {
                 </label>
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                   <p className="text-xs text-ink-500">{draftText.length.toLocaleString()} / 20,000 characters</p>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={handleClaimCheck} disabled={checkingClaims || !draftText.trim()} className="inline-flex min-h-11 items-center rounded-full border border-ink-300 px-5 py-2.5 text-sm font-semibold text-ink-800 hover:bg-canvas disabled:opacity-50">{checkingClaims ? "Checking…" : "Review factual support"}</button>
                   <button type="button" onClick={handleSaveVersion} disabled={saving || !draftText.trim() || !variantName.trim()} className="inline-flex min-h-11 items-center rounded-full bg-brand-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-50">{saving ? "Saving…" : "Save new version"}</button>
+                  </div>
                 </div>
+                {claimReport && (
+                  <section className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                    <h4 className="font-semibold text-amber-950">Source comparison — review required</h4>
+                    <p className="mt-1 text-sm text-amber-900">{claimReport.disclaimer}</p>
+                    <div className="mt-3 flex flex-wrap gap-3 text-xs font-semibold text-amber-950"><span>{claimReport.unsupported_count} unsupported</span><span>{claimReport.review_count} need review</span></div>
+                    <ul className="mt-3 space-y-2">
+                      {(claimReport.statements || []).map((item, index) => (
+                        <li key={index} className="rounded-lg border border-amber-200 bg-white/70 p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs font-bold uppercase tracking-wide">{item.status.replace("_", " ")}</span><span className="text-xs">Overlap: {Math.round(item.source_token_overlap * 100)}%</span></div>
+                          <p className="mt-1 text-sm text-amber-950">{item.text}</p>
+                          <p className="mt-1 text-xs text-amber-800">{item.message}</p>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="mt-3 text-xs text-amber-900">Text overlap is not proof of truth. Manually verify every claim before using this resume.</p>
+                  </section>
+                )}
               </section>
 
               <section>
@@ -186,7 +245,7 @@ function ResumeAILab() {
                   </ol>
                 )}
               </section>
-              <p className="text-xs leading-5 text-ink-500">Saved versions are snapshots of the text you submit. This workspace does not verify claims, generate new facts, export documents or change the original uploaded file.</p>
+              <p className="text-xs leading-5 text-ink-500">Saved versions are snapshots of the text you submit. The source comparison is a heuristic review aid, not factual verification. This workspace does not generate new facts, export documents or change the original uploaded file.</p>
             </div>
           )}
         </section>
