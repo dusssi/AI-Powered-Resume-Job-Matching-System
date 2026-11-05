@@ -19,9 +19,6 @@ jobs:
     name: Backend tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: backend
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -38,7 +35,7 @@ jobs:
       - name: Install backend dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt -r requirements-dev.txt
+          python -m pip install -r backend/requirements.txt -r backend/requirements-dev.txt
 
       - name: Install spaCy English model
         run: python -m spacy download en_core_web_sm
