@@ -44,3 +44,10 @@ export async function getMyResumes() {
   if (!token) throw new Error("You must be logged in to view your resumes.")
   return request("/resumes/my", {headers:{Authorization:`Bearer ${token}`},errorMessage:"Failed to fetch resumes"})
 }
+
+
+export async function getResumeReview(resumeId) {
+  const token = localStorage.getItem("access_token")
+  if (!token) throw new Error("You must be logged in to review this resume.")
+  return request(`/resumes/${resumeId}/review`, {headers:{Authorization:`Bearer ${token}`},errorMessage:"Failed to load resume source for review"})
+}

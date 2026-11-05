@@ -3,7 +3,7 @@ import uuid
 from pathlib import Path
 
 import pymupdf
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -11,7 +11,7 @@ from ..ai.skill_extractor import extract_skills
 from ..database.connection import get_db
 from ..models.resume import Resume
 from ..models.user import User
-from ..services.auth import get_current_user_id
+from ..services.auth import get_current_user_id, require_candidate
 
 
 logger = logging.getLogger(__name__)
@@ -253,4 +253,42 @@ def get_resume(
             resume.extracted_text or ""
         ),
         "uploaded_at": resume.uploaded_at,
+    }
+
+
+@router.get("/{resume_id}/review")
+def get_resume_review(
+    resume_id: int,
+    response: Response,
+    user: User = Depends(require_candidate),
+    db: Session = Depends(get_db),
+):
+    """Return the authenticated candidate's extracted source for factual review.
+
+    This endpoint intentionally returns source text, not an AI-generated
+    rewrite. The owner check is part of the database query and the response
+    is never cacheable because resume text can contain personal information.
+    """
+    response.headers["Cache-Control"] = "no-store"
+    resume = db.scalar(
+        select(Resume).where(
+            Resume.id == resume_id,
+            Resume.user_id == user.id,
+        )
+    )
+
+    if resume is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Resume not found for this user.",
+        )
+
+    return {
+        "resume_id": resume.id,
+        "filename": resume.filename,
+        "uploaded_at": resume.uploaded_at,
+        "skills": resume.skills or [],
+        "extracted_text": resume.extracted_text or "",
+        "source": "uploaded_resume",
+        "is_generated": False,
     }
