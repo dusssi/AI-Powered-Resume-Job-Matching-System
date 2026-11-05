@@ -22,6 +22,14 @@ from backend.app.services.security import (
 )
 
 
+@pytest.fixture(autouse=True)
+def enable_legacy_auth_for_rollback_tests(monkeypatch):
+    # These tests cover the deliberately retained rollback path. The
+    # production default remains disabled and is tested separately by the
+    # Supabase-auth integration suite.
+    monkeypatch.setenv("ALLOW_LEGACY_AUTH", "true")
+
+
 @pytest.fixture
 def client():
     app = FastAPI()
