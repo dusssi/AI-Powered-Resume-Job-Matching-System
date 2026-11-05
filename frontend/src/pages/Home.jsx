@@ -13,7 +13,7 @@ function Home() {
       <div aria-hidden="true" className="pointer-events-none absolute right-[-3rem] top-44 -z-10 h-56 w-56 rounded-full border border-brand-200/50 sm:right-12 sm:h-[18rem] sm:w-[18rem]" />
 
       <div className="mx-auto w-full max-w-7xl px-5 pb-16 pt-12 sm:px-8 sm:pb-20 sm:pt-20 lg:px-10 lg:pt-24">
-        <section className="grid items-center gap-14 lg:grid-cols-[1.02fr_0.98fr] lg:gap-12" aria-labelledby="hero-title">
+        <section id="how-it-works" className="grid items-center gap-14 lg:grid-cols-[1.02fr_0.98fr] lg:gap-12" aria-labelledby="hero-title">
           <div className="relative z-10">
             <p className="mb-6 inline-flex items-center gap-2 rounded-full border border-brand-200/80 bg-white/80 px-3.5 py-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-brand-800 shadow-sm">
               <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand-700 text-[10px] text-white" aria-hidden="true">✳</span>
@@ -94,7 +94,7 @@ function Home() {
           </div>
         </section>
 
-        <section className="mt-20 border-t border-ink-200/80 pt-8 sm:mt-24 sm:pt-10" aria-label="Product capabilities">
+        <section id="capabilities" className="mt-20 border-t border-ink-200/80 pt-8 sm:mt-24 sm:pt-10" aria-label="Product capabilities">
           <div className="mb-7 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
             <div><p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-brand-700">Designed around relevance</p><h2 className="mt-2 text-2xl font-semibold tracking-tight text-ink-950 sm:text-3xl">From resume to informed action.</h2></div>
             <p className="max-w-md text-sm leading-6 text-ink-500">A connected workflow for candidates and recruiter teams, built around the signals behind a match.</p>
@@ -115,6 +115,19 @@ function Home() {
               <h3 className="mt-4 text-sm font-semibold text-ink-950">Candidate and recruiter spaces</h3>
               <p className="mt-2 text-sm leading-6 text-ink-600">Dedicated workflows with role-aware access and blind-review controls.</p>
             </article>
+          </div>
+        </section>
+
+        <section id="for-teams" className="mt-16 overflow-hidden rounded-[1.75rem] border border-ink-200/80 bg-white p-6 shadow-sm sm:mt-20 sm:p-10" aria-labelledby="teams-title">
+          <div className="grid items-center gap-8 lg:grid-cols-[1fr_auto]">
+            <div className="max-w-2xl">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-brand-700">For hiring teams</p>
+              <h2 id="teams-title" className="mt-3 text-2xl font-semibold tracking-tight text-ink-950 sm:text-3xl">A clearer view of candidate fit.</h2>
+              <p className="mt-3 text-sm leading-6 text-ink-600 sm:text-base">Explore candidate profiles and recruiter workflows with role-aware access. Keep decisions grounded in available profile evidence—not unsupported AI claims.</p>
+            </div>
+            <Link to={isAuthenticated && user?.role === "recruiter" ? "/recruiter" : "/register"} className="inline-flex min-h-12 items-center justify-center rounded-full bg-ink-950 px-6 py-3 text-sm font-semibold text-white transition hover:bg-brand-800 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-600">
+              {isAuthenticated && user?.role === "recruiter" ? "Open recruiter workspace" : "Explore CareerMatch AI"} <span aria-hidden="true" className="ml-3">↗</span>
+            </Link>
           </div>
         </section>
       </div>
