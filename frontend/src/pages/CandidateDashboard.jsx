@@ -8,6 +8,7 @@ import {
   getMyResumes,
   getResume,
   getOpenApplicationJobs,
+  getCandidateApplications,
   saveCandidateOpportunity,
 } from "../services/api"
 import { formatScore, scoreBarWidth } from "../utils/scores"
@@ -49,8 +50,14 @@ function CandidateDashboard() {
       try {
         setDiscoveryLoading(true)
         setDiscoveryError("")
-        const data = await getOpenApplicationJobs()
-        if (active) setOpenJobs(Array.isArray(data) ? data : [])
+        const [data, savedData] = await Promise.all([
+          getOpenApplicationJobs(),
+          getCandidateApplications({ status: "saved" }),
+        ])
+        if (active) {
+          setOpenJobs(Array.isArray(data) ? data : [])
+          setSavedOpenJobIds((savedData || []).filter((item) => item.job_posting_id != null).map((item) => Number(item.job_posting_id)))
+        }
       } catch (err) {
         if (active) setDiscoveryError(err.message || "Failed to load open opportunities.")
       } finally {
