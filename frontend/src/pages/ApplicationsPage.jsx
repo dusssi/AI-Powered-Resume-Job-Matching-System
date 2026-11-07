@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react"
 import { Link } from "react-router-dom"
 import Card from "../components/ui/Card"
 import Button from "../components/ui/Button"
-import { archiveCandidateApplication, getCandidateApplications, updateCandidateApplication, unsaveCandidateOpportunity } from "../services/api"
+import { archiveCandidateApplication, getCandidateApplications, updateCandidateApplication, unsaveCandidateOpportunity, getMyResumes, listResumeVersions, applyToSavedOpportunity } from "../services/api"
 
 const STATUS_ORDER = ["saved", "applied", "assessment", "interview", "offer", "rejected", "withdrawn"]
 
@@ -47,6 +47,11 @@ function ApplicationsPage() {
   const [editing, setEditing] = useState(null)
   const [draftNotes, setDraftNotes] = useState("")
   const [draftFollowUp, setDraftFollowUp] = useState("")
+  const [applyTarget, setApplyTarget] = useState(null)
+  const [approvedVersions, setApprovedVersions] = useState([])
+  const [selectedVersionId, setSelectedVersionId] = useState("")
+  const [loadingVersions, setLoadingVersions] = useState(false)
+  const [applying, setApplying] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -147,6 +152,47 @@ function ApplicationsPage() {
     }
   }
 
+  const openApply = async (item) => {
+    setApplyTarget(item)
+    setApprovedVersions([])
+    setSelectedVersionId("")
+    setLoadingVersions(true)
+    setError("")
+    try {
+      const resumeData = await getMyResumes()
+      const resumes = resumeData.resumes || []
+      const versionGroups = await Promise.all(resumes.map((resume) => listResumeVersions(resume.resume_id)))
+      const matching = versionGroups.flat().filter((version) => {
+        const sameTarget = item.job_posting_id != null
+          ? Number(version.job_posting_id) === Number(item.job_posting_id)
+          : String(version.external_job_id || "") === String(item.external_job_id || "")
+        return sameTarget && version.approval_status === "approved" && Boolean(version.approved_at)
+      })
+      setApprovedVersions(matching)
+      if (matching.length) setSelectedVersionId(String(matching[0].id))
+    } catch (e) {
+      setError(e.message || "Could not load approved resume versions.")
+      setApplyTarget(null)
+    } finally {
+      setLoadingVersions(false)
+    }
+  }
+
+  const submitSavedApplication = async () => {
+    if (!applyTarget || !selectedVersionId) return
+    try {
+      setApplying(true)
+      setError("")
+      const updated = await applyToSavedOpportunity(applyTarget.id, Number(selectedVersionId))
+      setRows((current) => current?.map((row) => row.id === updated.id ? updated : row) || [])
+      setApplyTarget(null)
+    } catch (e) {
+      setError(e.message || "Could not apply to this opportunity.")
+    } finally {
+      setApplying(false)
+    }
+  }
+
   const cardStyle = {
     saved: "bg-slate-100 text-slate-800",
     applied: "bg-emerald-100 text-emerald-800",
@@ -216,11 +262,11 @@ function ApplicationsPage() {
                   <td className="px-4 py-3 font-medium">{item.job_company || "Company"}</td>
                   <td className="px-4 py-3">{item.job_title}</td>
                   <td className="px-4 py-3">{statusBucket(item.status) === "saved" ? "Not applied" : formatDate(item.submitted_at)}</td>
-                  <td className="px-4 py-3"><label className="sr-only" htmlFor={`application-status-${item.id}`}>Change {item.job_title} status</label><select id={`application-status-${item.id}`} value={statusBucket(item.status)} onChange={(event) => handleStatusChange(item.id, event.target.value)} className={`rounded-full px-2.5 py-1 text-xs font-semibold ${cardStyle[statusBucket(item.status)] || "bg-ink-100 text-ink-700"}`}>{STATUS_ORDER.map((option) => <option key={option} value={option}>{formatStatus(option)}</option>)}</select></td>
+                  <td className="px-4 py-3"><label className="sr-only" htmlFor={`application-status-${item.id}`}>Change {item.job_title} status</label><select id={`application-status-${item.id}`} value={statusBucket(item.status)} onChange={(event) => handleStatusChange(item.id, event.target.value)} className={`rounded-full px-2.5 py-1 text-xs font-semibold ${cardStyle[statusBucket(item.status)] || "bg-ink-100 text-ink-700"}`}>{(statusBucket(item.status) === "saved" ? ["saved"] : STATUS_ORDER.filter((option) => option !== "saved")).map((option) => <option key={option} value={option}>{formatStatus(option)}</option>)}</select></td>
                   <td className="px-4 py-3">{item.resume_version_id ? `v${item.resume_version_id}` : "Not selected"}</td>
                   <td className="px-4 py-3">{formatDate(item.follow_up_at)}</td>
                   <td className="px-4 py-3">{formatDate(item.last_activity_at || item.updated_at)}</td>
-                  <td className="px-4 py-3"><div className="flex gap-2"><Button size="sm" variant="secondary" onClick={() => openDetails(item)}>Details</Button>{item.status === "saved" && !item.archived_at && <Button size="sm" variant="secondary" onClick={() => unsave(item.id)}>Unsave</Button>}{!item.archived_at && <Button size="sm" variant="secondary" onClick={() => archive(item.id)}>Archive</Button>}</div></td>
+                  <td className="px-4 py-3"><div className="flex gap-2"><Button size="sm" variant="secondary" onClick={() => openDetails(item)}>Details</Button>{item.status === "saved" && !item.archived_at && <><Button size="sm" onClick={() => openApply(item)}>Apply</Button><Button size="sm" variant="secondary" onClick={() => unsave(item.id)}>Unsave</Button></>}{!item.archived_at && <Button size="sm" variant="secondary" onClick={() => archive(item.id)}>Archive</Button>}</div></td>
                 </tr>
               ))}
             </tbody>
@@ -245,7 +291,7 @@ function ApplicationsPage() {
                   {item.notes && <p className="mt-2 line-clamp-3 text-xs text-ink-600">{item.notes}</p>}
                   <label className="mt-3 block text-xs text-ink-600">Move to
                     <select aria-label={`Change ${item.job_title} status`} value={statusBucket(item.status)} onChange={(event) => handleStatusChange(item.id, event.target.value)} className="mt-1 w-full rounded-md border border-ink-200 bg-white px-2 py-1.5">
-                      {STATUS_ORDER.map((option) => <option key={option} value={option}>{formatStatus(option)}</option>)}
+                      {(statusBucket(item.status) === "saved" ? ["saved"] : STATUS_ORDER.filter((option) => option !== "saved")).map((option) => <option key={option} value={option}>{formatStatus(option)}</option>)}
                     </select>
                   </label>
                   <Button size="sm" variant="secondary" className="mt-2 w-full" onClick={() => openDetails(item)}>Details</Button>
@@ -256,6 +302,24 @@ function ApplicationsPage() {
         ))}
       </div>
     )}
+
+    {applyTarget && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !applying) setApplyTarget(null) }}>
+      <section role="dialog" aria-modal="true" aria-labelledby="apply-saved-title" className="w-full max-w-lg rounded-xl bg-white p-5 shadow-xl">
+        <div className="flex items-start justify-between gap-3">
+          <div><h2 id="apply-saved-title" className="text-xl font-semibold text-ink-950">Apply to {applyTarget.job_title}</h2><p className="mt-1 text-sm text-ink-600">{applyTarget.job_company || "Company"}</p></div>
+          <button type="button" aria-label="Close apply dialog" disabled={applying} onClick={() => setApplyTarget(null)} className="rounded-md px-2 py-1 text-ink-600 hover:bg-ink-100">×</button>
+        </div>
+        {loadingVersions ? <p role="status" className="mt-5 text-sm text-ink-600">Finding approved resume versions for this exact job…</p> : approvedVersions.length ? <>
+          <label className="mt-5 block text-sm font-medium text-ink-800">Approved resume version
+            <select value={selectedVersionId} onChange={(event) => setSelectedVersionId(event.target.value)} className="mt-2 w-full rounded-lg border border-ink-200 bg-white px-3 py-2.5">
+              {approvedVersions.map((version) => <option key={version.id} value={version.id}>{version.variant_name} · v{version.version_number} · approved {formatDate(version.approved_at)}</option>)}
+            </select>
+          </label>
+          <p className="mt-3 text-xs leading-5 text-ink-500">Only approved versions created for this exact job are eligible. Applying updates this saved record; it does not submit an application to an external employer.</p>
+        </> : <div className="mt-5 rounded-lg bg-amber-50 p-4 text-sm text-amber-900">No approved resume version exists for this exact job yet. Create, review, and approve a job-specific version before applying.</div>}
+        <div className="mt-6 flex justify-end gap-2"><Button variant="secondary" disabled={applying} onClick={() => setApplyTarget(null)}>Cancel</Button><Button disabled={loadingVersions || !selectedVersionId || applying} onClick={submitSavedApplication}>{applying ? "Applying…" : "Confirm application"}</Button></div>
+      </section>
+    </div>}
 
     {editing && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditing(null) }}>
       <section role="dialog" aria-modal="true" aria-labelledby="application-details-title" className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl bg-white p-5 shadow-xl">
