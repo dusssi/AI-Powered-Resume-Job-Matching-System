@@ -26,3 +26,13 @@ The production app still has import-time `Base.metadata.create_all()`; adding
 these models means a backend startup can create the new tables if absent.
 Do not deploy this code to a database until the owner has reviewed the
 migration/adoption plan and explicitly authorized the database change.
+
+
+## Sprint 3 saved opportunities (draft only)
+
+`20261108_saved_opportunities_without_resume.sql` makes the resume version
+nullable for saved-only opportunities and adds `saved_at`. A database check
+requires every non-saved application to reference a resume version. The
+existing composite owner/target foreign key is retained. Review the live schema
+and migration ledger, back up the database, and obtain explicit approval before
+applying this migration. It is not executed by this code change.

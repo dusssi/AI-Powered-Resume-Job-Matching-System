@@ -21,6 +21,7 @@ from ..models.application import (
     Application,
 )
 from ..models.recruiter import JobPosting
+from ..models.matched_job import MatchedJob
 from ..models.resume_version import ResumeVersion
 from ..models.user import User
 from ..schemas.application import (
@@ -28,6 +29,8 @@ from ..schemas.application import (
     ApplicationOut,
     ApplicationRecruiterOut,
     ApplicationStatusUpdate,
+    SaveOpportunity,
+    ApplySavedOpportunity,
 )
 from ..services.auth import require_candidate, require_recruiter
 
@@ -150,6 +153,100 @@ def get_application_job(
     }
 
 
+@candidate_router.post("/save", response_model=ApplicationOut, status_code=status.HTTP_201_CREATED)
+def save_opportunity(payload: SaveOpportunity, response: Response, user: User = Depends(require_candidate), db: Session = Depends(get_db)):
+    """Save a recruiter posting or candidate-owned matched-job snapshot without a resume."""
+    response.headers["Cache-Control"] = "no-store"
+    if payload.job_posting_id is not None:
+        posting = db.scalar(select(JobPosting).where(JobPosting.id == payload.job_posting_id, JobPosting.is_active.is_(True)))
+        if posting is None:
+            raise HTTPException(status_code=404, detail="Job posting not found.")
+        target = {"job_target_key": f"posting:{posting.id}", "job_posting_id": posting.id, "external_job_id": None, "job_title": posting.title, "job_company": posting.company, "job_url": None}
+    else:
+        snapshot = db.scalar(select(MatchedJob).where(MatchedJob.user_id == user.id, MatchedJob.external_id == payload.external_job_id).order_by(MatchedJob.updated_at.desc(), MatchedJob.id.desc()))
+        if snapshot is None:
+            raise HTTPException(status_code=404, detail="Matched job not found for this candidate.")
+        target = {"job_target_key": f"external:{snapshot.external_id}", "job_posting_id": None, "external_job_id": snapshot.external_id, "job_title": snapshot.title, "job_company": snapshot.company, "job_url": snapshot.url}
+    existing = db.scalar(select(Application).where(Application.user_id == user.id, Application.job_target_key == target["job_target_key"]).with_for_update())
+    now = datetime.utcnow()
+    if existing is not None:
+        if existing.status != APPLICATION_SAVED:
+            raise HTTPException(status_code=409, detail="This job already has an application.")
+        existing.archived_at = None
+        existing.last_activity_at = now
+        existing.updated_at = now
+        if payload.notes is not None:
+            existing.notes = payload.notes.strip()[:2000]
+        db.commit()
+        db.refresh(existing)
+        return existing
+    application = Application(user_id=user.id, resume_version_id=None, **target, notes=(payload.notes or "").strip()[:2000], status=APPLICATION_SAVED, saved_at=now, last_activity_at=now, status_history=[{"status": APPLICATION_SAVED, "changed_at": now.isoformat(), "changed_by": user.id}])
+    db.add(application)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This job is already saved or applied.") from exc
+    db.refresh(application)
+    return application
+
+
+@candidate_router.post("/{application_id}/unsave", response_model=ApplicationOut)
+def unsave_opportunity(application_id: int, response: Response, user: User = Depends(require_candidate), db: Session = Depends(get_db)):
+    """Archive a saved opportunity; retain its record and notes."""
+    response.headers["Cache-Control"] = "no-store"
+    application = db.scalar(select(Application).where(Application.id == application_id, Application.user_id == user.id).with_for_update())
+    if application is None:
+        raise HTTPException(status_code=404, detail="Saved opportunity not found.")
+    if application.status != APPLICATION_SAVED:
+        raise HTTPException(status_code=409, detail="An application cannot be unsaved.")
+    if application.archived_at is None:
+        application.archived_at = datetime.utcnow()
+        application.last_activity_at = datetime.utcnow()
+        application.updated_at = datetime.utcnow()
+        db.commit()
+        db.refresh(application)
+    return application
+
+
+@candidate_router.post("/{application_id}/apply", response_model=ApplicationOut)
+def apply_to_saved_opportunity(application_id: int, payload: ApplySavedOpportunity, response: Response, user: User = Depends(require_candidate), db: Session = Depends(get_db)):
+    """Convert a saved opportunity with an approved resume for the exact job."""
+    response.headers["Cache-Control"] = "no-store"
+    application = db.scalar(select(Application).where(Application.id == application_id, Application.user_id == user.id).with_for_update())
+    if application is None:
+        raise HTTPException(status_code=404, detail="Saved opportunity not found.")
+    if application.status != APPLICATION_SAVED:
+        raise HTTPException(status_code=409, detail="Only a saved opportunity can be submitted.")
+    version = db.scalar(select(ResumeVersion).where(ResumeVersion.id == payload.resume_version_id, ResumeVersion.user_id == user.id, ResumeVersion.job_target_key == application.job_target_key).with_for_update())
+    if version is None:
+        raise HTTPException(status_code=404, detail="Matching resume version not found.")
+    if version.approval_status != "approved" or version.approved_at is None:
+        raise HTTPException(status_code=409, detail="Approve this exact resume version before applying.")
+    if version.content.get("unsupported_count", 0):
+        raise HTTPException(status_code=409, detail="The approved version contains unsupported statements.")
+    if version.content.get("review_count", 0) and not version.review_confirmed:
+        raise HTTPException(status_code=409, detail="Partially matched statements must be reviewed before applying.")
+    if application.job_posting_id is not None and db.scalar(select(JobPosting.id).where(JobPosting.id == application.job_posting_id, JobPosting.is_active.is_(True))) is None:
+        raise HTTPException(status_code=409, detail="This recruiter job is no longer open.")
+    now = datetime.utcnow()
+    application.resume_version_id = version.id
+    application.status = APPLICATION_APPLIED
+    application.submitted_at = now
+    application.saved_at = application.saved_at or application.created_at
+    application.archived_at = None
+    application.last_activity_at = now
+    application.updated_at = now
+    _record_status_change(application, APPLICATION_APPLIED, user.id)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This job already has an application.") from exc
+    db.refresh(application)
+    return application
+
+
 @candidate_router.post("", response_model=ApplicationOut, status_code=status.HTTP_201_CREATED)
 def submit_application(
     payload: ApplicationCreate,
@@ -214,6 +311,7 @@ def submit_application(
         notes=notes_value,
         follow_up_at=follow_up_value,
         status=status_value,
+        saved_at=datetime.utcnow() if status_value == APPLICATION_SAVED else None,
         last_activity_at=datetime.utcnow(),
         status_history=[{"status": status_value, "changed_at": datetime.utcnow().isoformat(), "changed_by": user.id}],
     )
@@ -276,6 +374,8 @@ def update_application(
         raise HTTPException(status_code=404, detail="Application not found.")
 
     next_status = payload.status
+    if next_status is not None and _canonical_status(application.status) == APPLICATION_SAVED and _canonical_status(next_status) == APPLICATION_APPLIED and application.resume_version_id is None:
+        raise HTTPException(status_code=409, detail="Select an approved resume using the saved opportunity apply action.")
     if next_status is not None:
         current_status = _canonical_status(application.status)
         next_value = _canonical_status(next_status)

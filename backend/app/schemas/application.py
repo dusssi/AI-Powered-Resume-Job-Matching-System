@@ -19,6 +19,24 @@ ApplicationStatus = Literal[
 ]
 
 
+class SaveOpportunity(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    job_posting_id: int | None = Field(default=None, gt=0)
+    external_job_id: str | None = Field(default=None, min_length=1, max_length=100)
+    notes: str | None = Field(default=None, max_length=2000)
+
+    @model_validator(mode="after")
+    def require_exactly_one_job_target(self):
+        if (self.job_posting_id is None) == (self.external_job_id is None):
+            raise ValueError("Provide exactly one job_posting_id or external_job_id.")
+        return self
+
+
+class ApplySavedOpportunity(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    resume_version_id: int = Field(gt=0)
+
+
 class ApplicationCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -33,7 +51,7 @@ class ApplicationOut(BaseModel):
 
     id: int
     user_id: int
-    resume_version_id: int
+    resume_version_id: int | None
     job_posting_id: int | None
     external_job_id: str | None
     job_title: str
@@ -44,6 +62,7 @@ class ApplicationOut(BaseModel):
     archived_at: datetime | None = None
     status: ApplicationStatus
     status_history: list[dict] = Field(default_factory=list)
+    saved_at: datetime | None = None
     submitted_at: datetime
     last_activity_at: datetime
     created_at: datetime

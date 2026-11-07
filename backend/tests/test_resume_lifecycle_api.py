@@ -571,3 +571,69 @@ def test_blind_recruiter_application_view_withholds_identity_and_resume(client):
     assert item["candidate_name"] == "Anonymous Candidate"
     assert item["candidate_email"] == ""
     assert item["approved_resume"]["content"]["redacted"] is True
+
+
+
+def test_save_opportunity_without_resume_then_apply_with_approved_version(client):
+    candidate = _make_user()
+    stranger = _make_user()
+    recruiter = _make_user(role="recruiter")
+    resume_id, _external_id, _source, _snapshot_id = _make_candidate_data(candidate)
+    db = SessionLocal()
+    try:
+        posting = JobPosting(recruiter_id=recruiter.id, title="Saved First Engineer", company="Northstar Labs", description="Required Skills\\nPython and PostgreSQL.", required_skills=["Python", "PostgreSQL"], is_active=True)
+        db.add(posting)
+        db.commit()
+        db.refresh(posting)
+        posting_id = posting.id
+    finally:
+        db.close()
+    headers = _headers(candidate)
+    saved = client.post("/applications/save", headers=headers, json={"job_posting_id": posting_id, "notes": "Review this role later."})
+    assert saved.status_code == 201, saved.text
+    original = saved.json()
+    assert original["status"] == "saved" and original["resume_version_id"] is None and original["saved_at"]
+    assert original["notes"] == "Review this role later."
+    assert client.get(f"/applications/{original['id']}", headers=_headers(stranger)).status_code == 404
+    duplicate = client.post("/applications/save", headers=headers, json={"job_posting_id": posting_id})
+    assert duplicate.status_code == 201 and duplicate.json()["id"] == original["id"]
+    preview = client.post("/resume-versions/preview", headers=headers, json={"source_resume_id": resume_id, "job_posting_id": posting_id}).json()
+    created = client.post("/resume-versions", headers=headers, json={"source_resume_id": resume_id, "job_posting_id": posting_id, "variant_name": "Northstar Approved", "sections": [{"heading": x["heading"], "items": [{"text": y["text"]} for y in x["items"]]} for x in preview["sections"]]})
+    assert created.status_code == 201, created.text
+    version_id = created.json()["id"]
+    assert client.post(f"/applications/{original['id']}/apply", headers=headers, json={"resume_version_id": version_id}).status_code == 409
+    assert client.get(f"/applications/{original['id']}", headers=headers).json()["status"] == "saved"
+    approved = client.post(f"/resume-versions/{version_id}/approve", headers=headers, json={"confirm_reviewed_statements": True})
+    assert approved.status_code == 200
+    applied = client.post(f"/applications/{original['id']}/apply", headers=headers, json={"resume_version_id": version_id})
+    assert applied.status_code == 200, applied.text
+    body = applied.json()
+    assert body["id"] == original["id"] and body["status"] == "applied" and body["resume_version_id"] == version_id
+    assert body["saved_at"] == original["saved_at"] and body["notes"] == original["notes"]
+    assert [x["status"] for x in body["status_history"]] == ["saved", "applied"]
+    assert len(client.get("/applications", headers=headers).json()) == 1
+
+
+def test_unsave_archives_saved_record_without_deleting_it(client):
+    candidate = _make_user()
+    stranger = _make_user()
+    recruiter = _make_user(role="recruiter")
+    db = SessionLocal()
+    try:
+        posting = JobPosting(recruiter_id=recruiter.id, title="Unsave Test Role", company="Example Co", description="Python engineer.", required_skills=["Python"], is_active=True)
+        db.add(posting)
+        db.commit()
+        db.refresh(posting)
+        posting_id = posting.id
+    finally:
+        db.close()
+    headers = _headers(candidate)
+    saved = client.post("/applications/save", headers=headers, json={"job_posting_id": posting_id})
+    assert saved.status_code == 201, saved.text
+    app_id = saved.json()["id"]
+    assert client.post(f"/applications/{app_id}/unsave", headers=_headers(stranger)).status_code == 404
+    unsaved = client.post(f"/applications/{app_id}/unsave", headers=headers)
+    assert unsaved.status_code == 200 and unsaved.json()["archived_at"]
+    assert client.get("/applications", headers=headers).json() == []
+    archived = client.get("/applications?include_archived=true", headers=headers).json()
+    assert len(archived) == 1 and archived[0]["id"] == app_id

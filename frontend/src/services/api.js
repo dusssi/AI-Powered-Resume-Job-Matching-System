@@ -72,6 +72,15 @@ export function getCandidateApplications(filters = {}) {
   return candidateApi(`/applications${suffix}`)
 }
 export function getOpenApplicationJobs() { return candidateApi("/applications/jobs") }
+export function saveCandidateOpportunity({ jobPostingId, externalJobId, notes }) {
+  return candidateApi("/applications/save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(jobPostingId ? { job_posting_id: jobPostingId } : {}), ...(externalJobId ? { external_job_id: externalJobId } : {}), ...(notes !== undefined ? { notes } : {}) }) })
+}
+export function unsaveCandidateOpportunity(applicationId) {
+  return candidateApi(`/applications/${encodeURIComponent(applicationId)}/unsave`, { method: "POST" })
+}
+export function applyToSavedOpportunity(applicationId, resumeVersionId) {
+  return candidateApi(`/applications/${encodeURIComponent(applicationId)}/apply`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ resume_version_id: resumeVersionId }) })
+}
 export function submitCandidateApplication(resumeVersionId, status = "applied") {
   return candidateApi("/applications", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ resume_version_id: resumeVersionId, status }) })
 }

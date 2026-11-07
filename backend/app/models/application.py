@@ -67,6 +67,7 @@ class Application(Base):
             ondelete="RESTRICT",
             name="fk_applications_approved_version_owner_target",
         ),
+        CheckConstraint("status = 'saved' OR resume_version_id IS NOT NULL", name="ck_applications_non_saved_requires_resume_version"),
         Index(
             "uq_applications_candidate_job_posting",
             "user_id",
@@ -94,7 +95,7 @@ class Application(Base):
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    resume_version_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    resume_version_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     job_target_key: Mapped[str] = mapped_column(String(120), nullable=False)
     job_posting_id: Mapped[int | None] = mapped_column(
         ForeignKey("job_postings.id", ondelete="RESTRICT"), nullable=True
@@ -110,6 +111,7 @@ class Application(Base):
     status: Mapped[str] = mapped_column(
         String(20), default=APPLICATION_SUBMITTED, nullable=False
     )
+    saved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     submitted_at: Mapped[datetime] = mapped_column(
         DateTime, default=_utcnow, nullable=False
     )
