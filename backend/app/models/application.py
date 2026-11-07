@@ -8,8 +8,10 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    JSON,
     Integer,
     String,
+    Text,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -23,11 +25,17 @@ def _utcnow() -> datetime:
 
 APPLICATION_SUBMITTED = "submitted"
 APPLICATION_IN_REVIEW = "in_review"
+APPLICATION_SAVED = "saved"
+APPLICATION_APPLIED = "applied"
+APPLICATION_ASSESSMENT = "assessment"
 APPLICATION_INTERVIEW = "interview"
 APPLICATION_REJECTED = "rejected"
 APPLICATION_OFFER = "offer"
 APPLICATION_WITHDRAWN = "withdrawn"
 APPLICATION_STATUSES = (
+    APPLICATION_SAVED,
+    APPLICATION_APPLIED,
+    APPLICATION_ASSESSMENT,
     APPLICATION_SUBMITTED,
     APPLICATION_IN_REVIEW,
     APPLICATION_INTERVIEW,
@@ -50,7 +58,7 @@ class Application(Base):
             name="ck_applications_target_key_matches_target",
         ),
         CheckConstraint(
-            "status IN ('submitted', 'in_review', 'interview', 'rejected', 'offer', 'withdrawn')",
+            "status IN ('saved', 'applied', 'assessment', 'submitted', 'in_review', 'interview', 'rejected', 'offer', 'withdrawn')",
             name="ck_applications_status",
         ),
         ForeignKeyConstraint(
@@ -76,6 +84,8 @@ class Application(Base):
             postgresql_where=text("external_job_id IS NOT NULL"),
         ),
         Index("ix_applications_user_id", "user_id"),
+        Index("ix_applications_user_status", "user_id", "status"),
+        Index("ix_applications_user_follow_up", "user_id", "follow_up_at"),
         Index("ix_applications_job_posting_id", "job_posting_id"),
         Index("ix_applications_resume_version_id", "resume_version_id"),
     )
@@ -93,11 +103,18 @@ class Application(Base):
     job_title: Mapped[str] = mapped_column(String(255), nullable=False)
     job_company: Mapped[str | None] = mapped_column(String(255))
     job_url: Mapped[str | None] = mapped_column(String(1000))
+    notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    follow_up_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    status_history: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     status: Mapped[str] = mapped_column(
         String(20), default=APPLICATION_SUBMITTED, nullable=False
     )
     submitted_at: Mapped[datetime] = mapped_column(
         DateTime, default=_utcnow, nullable=False
+    )
+    last_activity_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, onupdate=_utcnow, nullable=False
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=_utcnow, nullable=False
@@ -110,6 +127,9 @@ class Application(Base):
 __all__ = [
     "Application",
     "APPLICATION_SUBMITTED",
+    "APPLICATION_SAVED",
+    "APPLICATION_APPLIED",
+    "APPLICATION_ASSESSMENT",
     "APPLICATION_IN_REVIEW",
     "APPLICATION_INTERVIEW",
     "APPLICATION_REJECTED",

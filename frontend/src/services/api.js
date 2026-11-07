@@ -61,10 +61,29 @@ export function listResumeVersions(resumeId) { return candidateApi(`/resume-vers
 export function approveResumeVersion(id, confirmReviewedStatements) {
   return candidateApi(`/resume-versions/${id}/approve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm_reviewed_statements: confirmReviewedStatements }) })
 }
-export function getCandidateApplications() { return candidateApi("/applications") }
+export function getCandidateApplications(filters = {}) {
+  const params = new URLSearchParams()
+  if (filters.status) params.set("status", filters.status)
+  if (filters.q) params.set("q", filters.q)
+  if (filters.limit) params.set("limit", filters.limit)
+  if (filters.offset) params.set("offset", filters.offset)
+  if (filters.includeArchived) params.set("include_archived", "true")
+  const suffix = params.toString() ? `?${params.toString()}` : ""
+  return candidateApi(`/applications${suffix}`)
+}
 export function getOpenApplicationJobs() { return candidateApi("/applications/jobs") }
-export function submitCandidateApplication(resumeVersionId) {
-  return candidateApi("/applications", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ resume_version_id: resumeVersionId }) })
+export function submitCandidateApplication(resumeVersionId, status = "applied") {
+  return candidateApi("/applications", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ resume_version_id: resumeVersionId, status }) })
+}
+export function updateCandidateApplication(applicationId, updates) {
+  return candidateApi(`/applications/${encodeURIComponent(applicationId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(updates),
+  })
+}
+export function archiveCandidateApplication(applicationId) {
+  return candidateApi(`/applications/${encodeURIComponent(applicationId)}/archive`, { method: "POST" })
 }
 export function listRecruiterApplications(jobPostingId) {
   return candidateApi(`/recruiter/applications?job_posting_id=${encodeURIComponent(jobPostingId)}`)

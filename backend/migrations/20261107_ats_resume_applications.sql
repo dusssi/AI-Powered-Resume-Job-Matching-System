@@ -58,9 +58,14 @@ CREATE TABLE IF NOT EXISTS applications (
     job_title VARCHAR(255) NOT NULL,
     job_company VARCHAR(255),
     job_url VARCHAR(1000),
+    notes TEXT NOT NULL DEFAULT '',
+    follow_up_at TIMESTAMP WITHOUT TIME ZONE,
+    archived_at TIMESTAMP WITHOUT TIME ZONE,
+    status_history JSONB NOT NULL DEFAULT '[]'::jsonb,
     status VARCHAR(20) NOT NULL DEFAULT 'submitted'
-        CHECK (status IN ('submitted', 'in_review', 'interview', 'rejected', 'offer', 'withdrawn')),
+        CHECK (status IN ('saved', 'applied', 'assessment', 'submitted', 'in_review', 'interview', 'rejected', 'offer', 'withdrawn')),
     submitted_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_activity_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT ck_applications_exactly_one_job_target
@@ -85,5 +90,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_applications_candidate_external_job
 CREATE INDEX IF NOT EXISTS ix_applications_user_id ON applications(user_id);
 CREATE INDEX IF NOT EXISTS ix_applications_job_posting_id ON applications(job_posting_id);
 CREATE INDEX IF NOT EXISTS ix_applications_resume_version_id ON applications(resume_version_id);
+CREATE INDEX IF NOT EXISTS ix_applications_user_status ON applications(user_id, status);
+CREATE INDEX IF NOT EXISTS ix_applications_user_follow_up ON applications(user_id, follow_up_at);
 
 COMMIT;

@@ -7,6 +7,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 ApplicationStatus = Literal[
+    "saved",
+    "applied",
+    "assessment",
     "submitted",
     "in_review",
     "interview",
@@ -20,6 +23,9 @@ class ApplicationCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     resume_version_id: int = Field(gt=0)
+    status: ApplicationStatus | None = None
+    notes: str | None = Field(default=None, max_length=2000)
+    follow_up_at: datetime | None = None
 
 
 class ApplicationOut(BaseModel):
@@ -33,8 +39,13 @@ class ApplicationOut(BaseModel):
     job_title: str
     job_company: str | None
     job_url: str | None
+    notes: str = ""
+    follow_up_at: datetime | None = None
+    archived_at: datetime | None = None
     status: ApplicationStatus
+    status_history: list[dict] = Field(default_factory=list)
     submitted_at: datetime
+    last_activity_at: datetime
     created_at: datetime
     updated_at: datetime
 
@@ -42,7 +53,15 @@ class ApplicationOut(BaseModel):
 class ApplicationStatusUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    status: ApplicationStatus
+    status: ApplicationStatus | None = None
+    notes: str | None = Field(default=None, max_length=2000)
+    follow_up_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def require_update(self):
+        if not self.model_fields_set:
+            raise ValueError("At least one application field must be provided.")
+        return self
 
 
 class ApplicationRecruiterOut(ApplicationOut):

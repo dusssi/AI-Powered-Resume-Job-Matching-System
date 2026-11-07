@@ -341,6 +341,41 @@ def test_application_requires_approved_version_and_is_scoped_to_job_owner(client
     assert application["status"] == "submitted"
     assert application["resume_version_id"] == version_id
     assert application["job_posting_id"] == posting_id
+    assert len(client.get("/applications?status=applied", headers=candidate_headers).json()) == 1
+    stranger = _make_user()
+    stranger_headers = _headers(stranger)
+    assert client.get(f"/applications/{application['id']}", headers=stranger_headers).status_code == 404
+    assert client.patch(
+        f"/applications/{application['id']}",
+        headers=stranger_headers,
+        json={"status": "withdrawn"},
+    ).status_code == 404
+    assert client.get("/applications", headers=stranger_headers).json() == []
+
+    stranger_resume_id, stranger_external_id, _text, _snapshot = _make_candidate_data(stranger)
+    stranger_preview = client.post(
+        "/resume-versions/preview",
+        headers=stranger_headers,
+        json={"source_resume_id": stranger_resume_id, "external_job_id": stranger_external_id},
+    ).json()
+    stranger_version = client.post(
+        "/resume-versions",
+        headers=stranger_headers,
+        json={
+            "source_resume_id": stranger_resume_id,
+            "external_job_id": stranger_external_id,
+            "variant_name": "Other candidate",
+            "sections": [
+                {"heading": section["heading"], "items": [{"text": item["text"]} for item in section["items"]]}
+                for section in stranger_preview["sections"]
+            ],
+        },
+    ).json()
+    assert client.post(
+        "/applications",
+        headers=candidate_headers,
+        json={"resume_version_id": stranger_version["id"]},
+    ).status_code == 404
     assert client.post("/applications", headers=candidate_headers, json={"resume_version_id": version_id}).status_code == 409
 
     recruiter_list = client.get(
@@ -354,6 +389,11 @@ def test_application_requires_approved_version_and_is_scoped_to_job_owner(client
         f"/recruiter/applications?job_posting_id={other_posting_id}",
         headers=recruiter_headers,
     ).status_code == 404
+    assert client.patch(
+        f"/recruiter/applications/{application['id']}/status",
+        headers=recruiter_headers,
+        json={"status": "in_review", "notes": "not authorized here"},
+    ).status_code == 422
 
     changed = client.patch(
         f"/recruiter/applications/{application['id']}/status",
@@ -363,11 +403,117 @@ def test_application_requires_approved_version_and_is_scoped_to_job_owner(client
     assert changed.status_code == 200
     assert changed.json()["status"] == "in_review"
     assert client.get("/applications", headers=candidate_headers).json()[0]["status"] == "in_review"
+    assert len(client.get("/applications?status=assessment", headers=candidate_headers).json()) == 1
     assert client.patch(
         f"/recruiter/applications/{application['id']}/status",
         headers=_headers(other_recruiter),
         json={"status": "interview"},
     ).status_code == 404
+
+
+def test_candidate_can_save_opportunity_and_update_status_notes(client):
+    candidate = _make_user()
+    resume_id, _external_id, _source, _snapshot_id = _make_candidate_data(candidate)
+    db = SessionLocal()
+    try:
+        posting = JobPosting(
+            recruiter_id=_make_user(role="recruiter").id,
+            title="Senior Python Engineer",
+            company="Northstar Labs",
+            description="Python and PostgreSQL.",
+            required_skills=["Python", "PostgreSQL"],
+            is_active=True,
+        )
+        db.add(posting)
+        db.commit()
+        db.refresh(posting)
+        posting_id = posting.id
+    finally:
+        db.close()
+
+    headers = _headers(candidate)
+    preview = client.post(
+        "/resume-versions/preview",
+        headers=headers,
+        json={"source_resume_id": resume_id, "job_posting_id": posting_id},
+    )
+    sections = [
+        {"heading": section["heading"], "items": [{"text": item["text"]} for item in section["items"]]}
+        for section in preview.json()["sections"]
+    ]
+    created = client.post(
+        "/resume-versions",
+        headers=headers,
+        json={
+            "source_resume_id": resume_id,
+            "job_posting_id": posting_id,
+            "variant_name": "Northstar Draft",
+            "sections": sections,
+        },
+    )
+    version_id = created.json()["id"]
+    client.post(
+        f"/resume-versions/{version_id}/approve",
+        headers=headers,
+        json={"confirm_reviewed_statements": True},
+    )
+
+    saved = client.post(
+        "/applications",
+        headers=headers,
+        json={"resume_version_id": version_id, "status": "saved"},
+    )
+    assert saved.status_code == 201, saved.text
+    assert saved.json()["status"] == "saved"
+
+    applied = client.patch(
+        f"/applications/{saved.json()['id']}",
+        headers=headers,
+        json={"status": "applied"},
+    )
+    assert applied.status_code == 200
+    assert applied.json()["id"] == saved.json()["id"]
+    assert len(client.get("/applications", headers=headers).json()) == 1
+
+    updated = client.patch(
+        f"/applications/{saved.json()['id']}",
+        headers=headers,
+        json={"status": "assessment", "notes": "Follow up with recruiter next week.", "follow_up_at": "2026-11-14T10:30:00Z"},
+    )
+    assert updated.status_code == 200, updated.text
+    body = updated.json()
+    assert body["status"] == "assessment"
+    assert body["notes"] == "Follow up with recruiter next week."
+    assert body["follow_up_at"]
+    assert [entry["status"] for entry in body["status_history"]] == ["saved", "applied", "assessment"]
+
+    filtered = client.get("/applications?status=assessment&q=Northstar", headers=headers)
+    assert filtered.status_code == 200
+    assert [item["id"] for item in filtered.json()] == [saved.json()["id"]]
+    assert filtered.json()[0]["notes"] == "Follow up with recruiter next week."
+    assert filtered.json()[0]["follow_up_at"]
+    invalid = client.patch(
+        f"/applications/{saved.json()['id']}",
+        headers=headers,
+        json={"status": "offer"},
+    )
+    assert invalid.status_code == 200
+    rejected_transition = client.patch(
+        f"/applications/{saved.json()['id']}",
+        headers=headers,
+        json={"status": "interview"},
+    )
+    assert rejected_transition.status_code == 409
+    withdrawn = client.post(f"/applications/{saved.json()['id']}/withdraw", headers=headers)
+    assert withdrawn.status_code == 200
+    assert withdrawn.json()["status"] == "withdrawn"
+    assert len(withdrawn.json()["status_history"]) == 5
+    assert client.get(f"/applications/{saved.json()['id']}", headers=headers).status_code == 200
+    archived = client.post(f"/applications/{saved.json()['id']}/archive", headers=headers)
+    assert archived.status_code == 200
+    assert archived.json()["archived_at"]
+    assert client.get("/applications", headers=headers).json() == []
+    assert len(client.get("/applications?include_archived=true", headers=headers).json()) == 1
 
 
 def test_blind_recruiter_application_view_withholds_identity_and_resume(client):

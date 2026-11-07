@@ -1,16 +1,21 @@
 """Candidate application lifecycle and recruiter job-owner review routes."""
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy import select
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database.connection import get_db
 from ..models.application import (
+    APPLICATION_APPLIED,
+    APPLICATION_ASSESSMENT,
     APPLICATION_INTERVIEW,
     APPLICATION_IN_REVIEW,
     APPLICATION_OFFER,
     APPLICATION_REJECTED,
+    APPLICATION_SAVED,
     APPLICATION_SUBMITTED,
     APPLICATION_WITHDRAWN,
     Application,
@@ -27,6 +32,45 @@ from ..schemas.application import (
 from ..services.auth import require_candidate, require_recruiter
 
 
+def _normalize_status(value: str | None) -> str | None:
+    return value.lower() if value else None
+
+
+def _canonical_status(value: str | None) -> str | None:
+    normalized = _normalize_status(value)
+    return {
+        APPLICATION_SUBMITTED: APPLICATION_APPLIED,
+        APPLICATION_IN_REVIEW: APPLICATION_ASSESSMENT,
+    }.get(normalized, normalized)
+
+
+def _status_filter_values(value: str) -> set[str]:
+    canonical = _canonical_status(value)
+    if canonical == APPLICATION_APPLIED:
+        return {APPLICATION_APPLIED, APPLICATION_SUBMITTED}
+    if canonical == APPLICATION_ASSESSMENT:
+        return {APPLICATION_ASSESSMENT, APPLICATION_IN_REVIEW}
+    return {canonical}
+
+
+def _status_transition_map() -> dict[str, set[str]]:
+    return {
+        APPLICATION_SAVED: {APPLICATION_APPLIED, APPLICATION_INTERVIEW, APPLICATION_REJECTED, APPLICATION_OFFER, APPLICATION_WITHDRAWN},
+        APPLICATION_APPLIED: {APPLICATION_ASSESSMENT, APPLICATION_INTERVIEW, APPLICATION_REJECTED, APPLICATION_OFFER, APPLICATION_WITHDRAWN},
+        APPLICATION_ASSESSMENT: {APPLICATION_INTERVIEW, APPLICATION_REJECTED, APPLICATION_OFFER, APPLICATION_WITHDRAWN},
+        APPLICATION_INTERVIEW: {APPLICATION_REJECTED, APPLICATION_OFFER, APPLICATION_WITHDRAWN},
+        APPLICATION_REJECTED: set(),
+        APPLICATION_OFFER: set(),
+        APPLICATION_WITHDRAWN: set(),
+    }
+
+
+def _record_status_change(application: Application, next_status: str, user_id: int) -> None:
+    history = list(application.status_history or [])
+    history.append({"status": next_status, "changed_at": datetime.utcnow().isoformat(), "changed_by": user_id})
+    application.status_history = history
+
+
 candidate_router = APIRouter(
     prefix="/applications",
     tags=["Applications"],
@@ -39,8 +83,9 @@ recruiter_router = APIRouter(
 )
 
 _RECRUITER_TRANSITIONS = {
-    APPLICATION_SUBMITTED: {APPLICATION_IN_REVIEW, APPLICATION_INTERVIEW, APPLICATION_REJECTED, APPLICATION_OFFER},
-    APPLICATION_IN_REVIEW: {APPLICATION_INTERVIEW, APPLICATION_REJECTED, APPLICATION_OFFER},
+    APPLICATION_SAVED: {APPLICATION_APPLIED, APPLICATION_ASSESSMENT, APPLICATION_INTERVIEW, APPLICATION_REJECTED, APPLICATION_OFFER},
+    APPLICATION_APPLIED: {APPLICATION_ASSESSMENT, APPLICATION_INTERVIEW, APPLICATION_REJECTED, APPLICATION_OFFER},
+    APPLICATION_ASSESSMENT: {APPLICATION_INTERVIEW, APPLICATION_REJECTED, APPLICATION_OFFER},
     APPLICATION_INTERVIEW: {APPLICATION_REJECTED, APPLICATION_OFFER},
     APPLICATION_REJECTED: set(),
     APPLICATION_OFFER: set(),
@@ -115,6 +160,9 @@ def submit_application(
     """Submit only a version explicitly approved by this candidate."""
 
     response.headers["Cache-Control"] = "no-store"
+    status_value = payload.status or APPLICATION_SUBMITTED
+    if status_value not in {APPLICATION_SAVED, APPLICATION_APPLIED, APPLICATION_SUBMITTED}:
+        raise HTTPException(status_code=422, detail="New applications must start as saved or applied.")
     version = db.scalar(
         select(ResumeVersion)
         .where(
@@ -151,6 +199,9 @@ def submit_application(
     if existing is not None:
         raise HTTPException(status_code=409, detail="You have already applied to this job.")
 
+    notes_value = payload.notes.strip()[:2000] if (payload.notes or "").strip() else ""
+    follow_up_value = payload.follow_up_at
+
     application = Application(
         user_id=user.id,
         resume_version_id=version.id,
@@ -160,7 +211,11 @@ def submit_application(
         job_title=version.job_title,
         job_company=version.job_company,
         job_url=version.job_url,
-        status=APPLICATION_SUBMITTED,
+        notes=notes_value,
+        follow_up_at=follow_up_value,
+        status=status_value,
+        last_activity_at=datetime.utcnow(),
+        status_history=[{"status": status_value, "changed_at": datetime.utcnow().isoformat(), "changed_by": user.id}],
     )
     db.add(application)
     try:
@@ -175,15 +230,72 @@ def submit_application(
 @candidate_router.get("", response_model=list[ApplicationOut])
 def list_my_applications(
     response: Response,
+    status: str | None = Query(default=None, max_length=20),
+    q: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    include_archived: bool = False,
     user: User = Depends(require_candidate),
     db: Session = Depends(get_db),
 ):
     response.headers["Cache-Control"] = "no-store"
+    query = select(Application).where(Application.user_id == user.id)
+    if not include_archived:
+        query = query.where(Application.archived_at.is_(None))
+    if status:
+        query = query.where(Application.status.in_(_status_filter_values(status)))
+    if q:
+        search = f"%{q.strip()}%"
+        query = query.where(
+            or_(
+                func.lower(Application.job_title).like(search.lower()),
+                func.lower(Application.job_company).like(search.lower()),
+                func.lower(Application.notes).like(search.lower()),
+            )
+        )
     return db.scalars(
-        select(Application)
-        .where(Application.user_id == user.id)
-        .order_by(Application.submitted_at.desc(), Application.id.desc())
+        query.order_by(Application.updated_at.desc(), Application.id.desc()).limit(limit).offset(offset)
     ).all()
+
+
+@candidate_router.patch("/{application_id}", response_model=ApplicationOut)
+def update_application(
+    application_id: int,
+    payload: ApplicationStatusUpdate,
+    response: Response,
+    user: User = Depends(require_candidate),
+    db: Session = Depends(get_db),
+):
+    response.headers["Cache-Control"] = "no-store"
+    application = db.scalar(
+        select(Application)
+        .where(Application.id == application_id, Application.user_id == user.id)
+        .with_for_update()
+    )
+    if application is None:
+        raise HTTPException(status_code=404, detail="Application not found.")
+
+    next_status = payload.status
+    if next_status is not None:
+        current_status = _canonical_status(application.status)
+        next_value = _canonical_status(next_status)
+        allowed = _status_transition_map().get(current_status, set())
+        if next_value not in allowed and current_status != next_value:
+            raise HTTPException(status_code=409, detail="This application status transition is not allowed.")
+        if next_status != application.status:
+            application.status = next_status
+            _record_status_change(application, next_value, user.id)
+
+    if payload.notes is not None:
+        application.notes = payload.notes.strip()[:2000]
+    if "follow_up_at" in payload.model_fields_set:
+        application.follow_up_at = payload.follow_up_at
+
+    application.last_activity_at = datetime.utcnow()
+    application.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(application)
+    return application
 
 
 @candidate_router.get("/{application_id}", response_model=ApplicationOut)
@@ -223,8 +335,33 @@ def withdraw_application(
     if application.status in (APPLICATION_REJECTED, APPLICATION_WITHDRAWN):
         raise HTTPException(status_code=409, detail="This application can no longer be withdrawn.")
     application.status = APPLICATION_WITHDRAWN
+    _record_status_change(application, APPLICATION_WITHDRAWN, user.id)
+    application.last_activity_at = datetime.utcnow()
+    application.updated_at = datetime.utcnow()
     db.commit()
     db.refresh(application)
+    return application
+
+
+@candidate_router.post("/{application_id}/archive", response_model=ApplicationOut)
+def archive_application(
+    application_id: int,
+    response: Response,
+    user: User = Depends(require_candidate),
+    db: Session = Depends(get_db),
+):
+    response.headers["Cache-Control"] = "no-store"
+    application = db.scalar(
+        select(Application).where(Application.id == application_id, Application.user_id == user.id).with_for_update()
+    )
+    if application is None:
+        raise HTTPException(status_code=404, detail="Application not found.")
+    if application.archived_at is None:
+        application.archived_at = datetime.utcnow()
+        application.last_activity_at = datetime.utcnow()
+        application.updated_at = datetime.utcnow()
+        db.commit()
+        db.refresh(application)
     return application
 
 
@@ -255,7 +392,8 @@ def list_job_applications(
         {
             **{field: getattr(application, field) for field in (
                 "id", "user_id", "resume_version_id", "job_posting_id", "external_job_id",
-                "job_title", "job_company", "job_url", "status", "submitted_at", "created_at", "updated_at",
+                "job_title", "job_company", "job_url", "notes", "follow_up_at", "archived_at",
+                "status", "status_history", "submitted_at", "last_activity_at", "created_at", "updated_at",
             )},
             "candidate_name": "Anonymous Candidate" if posting.is_blind else applicant.name,
             "candidate_email": "" if posting.is_blind else applicant.email,
@@ -282,6 +420,8 @@ def update_application_status(
     db: Session = Depends(get_db),
 ):
     response.headers["Cache-Control"] = "no-store"
+    if payload.model_fields_set != {"status"}:
+        raise HTTPException(status_code=422, detail="Recruiters may update application status only.")
     application = db.scalar(
         select(Application)
         .join(JobPosting, Application.job_posting_id == JobPosting.id)
@@ -293,9 +433,14 @@ def update_application_status(
     )
     if application is None:
         raise HTTPException(status_code=404, detail="Application not found for a job you own.")
-    if payload.status not in _RECRUITER_TRANSITIONS[application.status]:
+    normalized_application_status = _canonical_status(application.status)
+    normalized_payload_status = _canonical_status(payload.status)
+    if normalized_payload_status not in _RECRUITER_TRANSITIONS.get(normalized_application_status, set()):
         raise HTTPException(status_code=409, detail="This application status transition is not allowed.")
     application.status = payload.status
+    _record_status_change(application, payload.status, recruiter.id)
+    application.last_activity_at = datetime.utcnow()
+    application.updated_at = datetime.utcnow()
     db.commit()
     db.refresh(application)
     return application

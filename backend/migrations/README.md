@@ -16,9 +16,12 @@ version/application, and stores the exact version referenced by an
 application. Partial unique indexes prevent duplicate target versions and
 duplicate applications per candidate/job.
 
-The migration has **not** been executed. The live schema and migration history
-remain unverified from Phase C, so this file is not ready for production.
-Review the DDL and live catalog against the current ORM before any execution.
+The repository documentation says the migration has **not** been executed, but
+the live schema and migration history remain unverified. The lifecycle additions
+are also captured in `20261107_resume_applications_lifecycle.sql` for
+databases where the original draft was already created. Review the migration
+ledger and live catalog, then apply the appropriate migration sequence only
+after explicit approval.
 The production app still has import-time `Base.metadata.create_all()`; adding
 these models means a backend startup can create the new tables if absent.
 Do not deploy this code to a database until the owner has reviewed the
