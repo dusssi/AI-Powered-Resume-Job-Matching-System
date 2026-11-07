@@ -276,14 +276,14 @@ function ApplicationsPage() {
     ) : (
       <div className="grid gap-4 xl:grid-cols-7">
         {STATUS_ORDER.map((status) => (
-          <div key={status} aria-label={`${formatStatus(status)} applications`} className="min-w-0 rounded-2xl border border-ink-200 bg-white p-3 shadow-sm" onDragOver={(event) => event.preventDefault()} onDrop={async (event) => { event.preventDefault(); if (draggingId) { await handleStatusChange(draggingId, status); setDraggingId(null) } }}>
+          <div key={status} aria-label={`${formatStatus(status)} applications`} className="min-w-0 rounded-2xl border border-ink-200 bg-white p-3 shadow-sm" onDragOver={(event) => event.preventDefault()} onDrop={async (event) => { event.preventDefault(); if (draggingId) { const dragged = rows?.find((row) => row.id === draggingId); if (dragged && statusBucket(dragged.status) !== "saved") await handleStatusChange(draggingId, status); setDraggingId(null) } }}>
             <div className="mb-3 flex items-center justify-between">
               <span className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${cardStyle[status]}`}>{formatStatus(status)}</span>
               <span className="text-xs text-ink-500">{grouped[status]?.length ?? 0}</span>
             </div>
             <div className="space-y-3">
               {(grouped[status] || []).map((item) => (
-                <div key={item.id} draggable onDragStart={() => setDraggingId(item.id)} className="rounded-xl border border-ink-200 bg-ink-50 p-3 text-sm text-ink-800 shadow-sm">
+                <div key={item.id} draggable={statusBucket(item.status) !== "saved"} onDragStart={() => { if (statusBucket(item.status) !== "saved") setDraggingId(item.id) }} className="rounded-xl border border-ink-200 bg-ink-50 p-3 text-sm text-ink-800 shadow-sm">
                   <div className="font-semibold text-ink-900">{item.job_title}</div>
                   <div className="mt-1 text-ink-600">{item.job_company || "Company"}</div>
                   <div className="mt-2 text-xs text-ink-500">{statusBucket(item.status) === "saved" ? "Not applied" : `Applied ${formatDate(item.submitted_at)}`}</div>
