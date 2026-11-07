@@ -294,6 +294,7 @@ function ApplicationsPage() {
                       {(statusBucket(item.status) === "saved" ? ["saved"] : STATUS_ORDER.filter((option) => option !== "saved")).map((option) => <option key={option} value={option}>{formatStatus(option)}</option>)}
                     </select>
                   </label>
+                  {item.status === "saved" && !item.archived_at && <Button size="sm" className="mt-2 w-full" onClick={() => openApply(item)}>Apply with approved resume</Button>}
                   <Button size="sm" variant="secondary" className="mt-2 w-full" onClick={() => openDetails(item)}>Details</Button>
                 </div>
               ))}
