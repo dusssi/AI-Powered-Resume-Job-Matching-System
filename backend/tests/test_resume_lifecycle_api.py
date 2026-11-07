@@ -637,3 +637,33 @@ def test_unsave_archives_saved_record_without_deleting_it(client):
     assert client.get("/applications", headers=headers).json() == []
     archived = client.get("/applications?include_archived=true", headers=headers).json()
     assert len(archived) == 1 and archived[0]["id"] == app_id
+
+
+def test_saved_without_resume_cannot_bypass_approved_apply_action(client):
+    candidate = _make_user()
+    _resume_id, external_job_id, _source, _snapshot_id = _make_candidate_data(candidate)
+    headers = _headers(candidate)
+
+    saved = client.post(
+        "/applications/save",
+        headers=headers,
+        json={"external_job_id": external_job_id, "notes": "Review this role first."},
+    )
+    assert saved.status_code == 201, saved.text
+    application_id = saved.json()["id"]
+    assert saved.json()["resume_version_id"] is None
+    assert saved.json()["status"] == "saved"
+
+    for next_status in ("applied", "assessment", "interview", "rejected", "offer", "withdrawn"):
+        response = client.patch(
+            f"/applications/{application_id}",
+            headers=headers,
+            json={"status": next_status},
+        )
+        assert response.status_code == 409, (next_status, response.text)
+
+    unchanged = client.get(f"/applications/{application_id}", headers=headers)
+    assert unchanged.status_code == 200
+    assert unchanged.json()["status"] == "saved"
+    assert unchanged.json()["resume_version_id"] is None
+    assert unchanged.json()["notes"] == "Review this role first."
