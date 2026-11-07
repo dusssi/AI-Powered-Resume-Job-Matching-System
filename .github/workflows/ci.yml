@@ -34,7 +34,7 @@ jobs:
         env:
           PYTHONPATH: backend
           DATABASE_URL: sqlite:///./ci-test.db
-          JWT_SECRET_KEY: ci-only-not-for-production
+          JWT_SECRET_KEY: ci-test-secret-not-for-production-only
           ADZUNA_APP_ID: ci-test-app-id
           ADZUNA_APP_KEY: ci-test-app-key
         run: python -m pytest backend/tests -q

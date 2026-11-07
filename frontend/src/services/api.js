@@ -45,6 +45,47 @@ export async function getMyResumes() {
   return request("/resumes/my", {headers:{Authorization:`Bearer ${token}`},errorMessage:"Failed to fetch resumes"})
 }
 
+async function candidateApi(path, options = {}) {
+  const token = localStorage.getItem("access_token")
+  if (!token) throw new Error("You must be logged in to continue.")
+  return request(path, { ...options, headers: { Authorization: `Bearer ${token}`, ...(options.headers || {}) } })
+}
+
+export function previewResumeDraft(payload) {
+  return candidateApi("/resume-versions/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
+}
+export function saveResumeVersion(payload) {
+  return candidateApi("/resume-versions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
+}
+export function listResumeVersions(resumeId) { return candidateApi(`/resume-versions?source_resume_id=${encodeURIComponent(resumeId)}`) }
+export function approveResumeVersion(id, confirmReviewedStatements) {
+  return candidateApi(`/resume-versions/${id}/approve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm_reviewed_statements: confirmReviewedStatements }) })
+}
+export function getCandidateApplications() { return candidateApi("/applications") }
+export function getOpenApplicationJobs() { return candidateApi("/applications/jobs") }
+export function submitCandidateApplication(resumeVersionId) {
+  return candidateApi("/applications", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ resume_version_id: resumeVersionId }) })
+}
+export function listRecruiterApplications(jobPostingId) {
+  return candidateApi(`/recruiter/applications?job_posting_id=${encodeURIComponent(jobPostingId)}`)
+}
+export function updateRecruiterApplication(id, status) {
+  return candidateApi(`/recruiter/applications/${id}/status`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) })
+}
+export async function downloadResumeVersion(id, format) {
+  const token = localStorage.getItem("access_token")
+  if (!token) throw new Error("You must be logged in to export a resume.")
+  let response
+  try { response = await fetch(apiUrl(`/resume-versions/${id}/export/${format}`), { headers: { Authorization: `Bearer ${token}` } }) }
+  catch { throw new Error("Unable to reach the server. Check your connection and try again.") }
+  if (!response.ok) {
+    const data = await response.json().catch(() => null)
+    if (response.status === 401) notifySessionExpired()
+    throw new Error(data?.detail || "Resume export failed.")
+  }
+  return response.blob()
+}
+
 function copilotRequest(path, options = {}) {
   const token = localStorage.getItem("access_token")
   if (!token) throw new Error("You must be logged in to use Career Copilot.")

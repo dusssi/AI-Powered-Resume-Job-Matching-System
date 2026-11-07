@@ -43,6 +43,8 @@ function Navbar() {
                   <>
                     <Link to="/upload-resume" className={linkClass("/upload-resume")} aria-current={isActive("/upload-resume") ? "page" : undefined}>Resume</Link>
                     <Link to="/dashboard" className={linkClass("/dashboard")} aria-current={isActive("/dashboard") ? "page" : undefined}>Matches</Link>
+                    <Link to="/applications" className={linkClass("/applications")} aria-current={isActive("/applications") ? "page" : undefined}>Applications</Link>
+                    <Link to="/openings" className={linkClass("/openings")} aria-current={isActive("/openings") ? "page" : undefined}>Open jobs</Link>
                     <Link to="/learning" className={linkClass("/learning")} aria-current={isActive("/learning") ? "page" : undefined}>Learning</Link>
                     <Link to="/profile" className={linkClass("/profile")} aria-current={isActive("/profile") ? "page" : undefined}>Profile</Link>
                     <Link to="/copilot" className={linkClass("/copilot")} aria-current={isActive("/copilot") ? "page" : undefined}>Copilot</Link>

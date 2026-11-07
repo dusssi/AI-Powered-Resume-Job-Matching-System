@@ -18,11 +18,20 @@ password_hash = PasswordHash.recommended()
 
 # JWT configuration
 SECRET_KEY = os.getenv("JWT_SECRET_KEY")
+_JWT_SECRET_PLACEHOLDERS = {
+    "change-me-to-a-long-random-secret",
+    "your-secret-key",
+    "replace-this-placeholder-with-a-unique-random-secret",
+}
 
 if not SECRET_KEY:
     raise RuntimeError(
         "JWT_SECRET_KEY is not configured in the project root .env"
     )
+if len(SECRET_KEY) < 32:
+    raise RuntimeError("JWT_SECRET_KEY must be at least 32 characters long.")
+if SECRET_KEY.lower() in _JWT_SECRET_PLACEHOLDERS:
+    raise RuntimeError("JWT_SECRET_KEY must be replaced with a unique random secret.")
 
 
 ALGORITHM = "HS256"

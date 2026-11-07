@@ -1,0 +1,427 @@
+import uuid
+from datetime import date
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.api.ats import router as ats_router
+from app.api.applications import candidate_router as applications_router
+from app.api.applications import recruiter_router as recruiter_applications_router
+from app.api.resume_versions import router as versions_router
+from app.database.connection import SessionLocal
+from app.models.matched_job import MatchedJob
+from app.models.profile import CandidateProfile, ProfileEducation, ProfileExperience, ProfileSkill
+from app.models.recruiter import JobPosting
+from app.models.resume import Resume
+from app.models.user import User
+from app.services.security import create_access_token
+
+
+@pytest.fixture
+def client():
+    app = FastAPI()
+    app.include_router(ats_router)
+    app.include_router(versions_router)
+    app.include_router(applications_router)
+    app.include_router(recruiter_applications_router)
+    return TestClient(app)
+
+
+def _make_user(role="candidate"):
+    db = SessionLocal()
+    try:
+        user = User(
+            name="ATS Test Candidate",
+            email=f"{uuid.uuid4().hex}@example.test",
+            password_hash="not-a-real-hash",
+            role=role,
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+        db.expunge(user)
+        return user
+    finally:
+        db.close()
+
+
+def _headers(user):
+    token = create_access_token(user_id=user.id, email=user.email, role=user.role)
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _make_candidate_data(user):
+    db = SessionLocal()
+    try:
+        profile = CandidateProfile(
+            user_id=user.id,
+            headline="Backend Engineer",
+            professional_summary="Backend engineer with Python experience.",
+            total_experience_years=3.0,
+        )
+        profile.skills.append(ProfileSkill(name="Python", category="programming"))
+        profile.experience.append(
+            ProfileExperience(
+                employment_type="full_time",
+                company="Example Corp",
+                title="Software Engineer",
+                start_date=date(2021, 1, 1),
+                description="Built Python services and maintained PostgreSQL data.",
+            )
+        )
+        profile.education.append(
+            ProfileEducation(institution="Example University", degree="BSc", field_of_study="Computer Science")
+        )
+        resume = Resume(
+            user_id=user.id,
+            filename="original.pdf",
+            file_path="/not-used/original.pdf",
+            extracted_text=(
+                "Professional Summary\nBackend engineer with Python experience.\n"
+                "Skills\nPython, FastAPI, PostgreSQL\n"
+                "Experience\nBuilt Python services and maintained PostgreSQL data.\n"
+                "Education\nBSc Computer Science"
+            ),
+            skills=["Python", "FastAPI", "PostgreSQL"],
+        )
+        db.add_all([profile, resume])
+        db.commit()
+        db.refresh(resume)
+        snapshot = MatchedJob(
+            user_id=user.id,
+            resume_id=resume.id,
+            external_id="external-123",
+            title="Backend Engineer",
+            company="Example Hiring Co",
+            location="Remote",
+            url="https://jobs.example.test/123",
+            description=(
+                "Required Skills\nPython and PostgreSQL.\n"
+                "Preferred Skills\nKubernetes.\n"
+                "Responsibilities\nBuild Python APIs and maintain PostgreSQL systems.\n"
+                "Bachelor's degree in Computer Science required."
+            ),
+            semantic_score=0.8,
+            skill_match=0.6,
+            hybrid_score=0.74,
+            matched_skills=["Python"],
+        )
+        db.add(snapshot)
+        db.commit()
+        db.refresh(snapshot)
+        return resume.id, snapshot.external_id, resume.extracted_text, snapshot.id
+    finally:
+        db.close()
+
+
+def test_ats_analysis_uses_only_owned_resume_and_job_snapshot(client):
+    owner = _make_user()
+    stranger = _make_user()
+    resume_id, external_id, _source, _snapshot_id = _make_candidate_data(owner)
+
+    payload = {"source_resume_id": resume_id, "external_job_id": external_id}
+    response = client.post("/ats/analyze", headers=_headers(owner), json=payload)
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    body = response.json()
+    assert body["analysis"]["overall_score"] is not None
+    assert body["analysis"]["methodology"]["proprietary_ats_replica"] is False
+    assert body["analysis"]["dimensions"]["required_skills"]["matched"] == ["python", "postgresql"]
+    assert client.post("/ats/analyze", headers=_headers(stranger), json=payload).status_code == 404
+
+
+def test_candidate_can_preview_save_version_approve_and_export(client):
+    owner = _make_user()
+    resume_id, external_id, original_text, _snapshot_id = _make_candidate_data(owner)
+    headers = _headers(owner)
+    target = {"source_resume_id": resume_id, "external_job_id": external_id}
+
+    preview = client.post("/resume-versions/preview", headers=headers, json=target)
+    assert preview.status_code == 200
+    assert preview.json()["generated_claims"] is False
+    sections = [
+        {"heading": section["heading"], "items": [{"text": item["text"]} for item in section["items"]]}
+        for section in preview.json()["sections"]
+    ]
+    created = client.post(
+        "/resume-versions",
+        headers=headers,
+        json={**target, "variant_name": "Backend Engineer", "sections": sections},
+    )
+    assert created.status_code == 201, created.text
+    version = created.json()
+    assert version["version_number"] == 1
+    assert version["approval_status"] == "draft"
+    assert version["analysis"]["original"]["overall_score"] is not None
+    assert version["analysis"]["optimized"]["overall_score"] is not None
+
+    approval = client.post(
+        f"/resume-versions/{version['id']}/approve",
+        headers=headers,
+        json={"confirm_reviewed_statements": True},
+    )
+    assert approval.status_code == 200
+    assert approval.json()["approval_status"] == "approved"
+    assert approval.json()["approved_at"]
+
+    docx = client.get(f"/resume-versions/{version['id']}/export/docx", headers=headers)
+    assert docx.status_code == 200
+    assert docx.content.startswith(b"PK")
+    assert docx.headers["cache-control"] == "no-store"
+
+    db = SessionLocal()
+    try:
+        saved_source = db.get(Resume, resume_id)
+        assert saved_source.extracted_text == original_text
+    finally:
+        db.close()
+
+
+def test_unapproved_and_unsupported_resume_versions_cannot_be_approved(client):
+    owner = _make_user()
+    resume_id, external_id, _source, _snapshot_id = _make_candidate_data(owner)
+    headers = _headers(owner)
+    target = {"source_resume_id": resume_id, "external_job_id": external_id}
+    preview = client.post("/resume-versions/preview", headers=headers, json=target).json()
+    sections = [
+        {"heading": section["heading"], "items": [{"text": item["text"]} for item in section["items"]]}
+        for section in preview["sections"]
+    ]
+    sections[0]["items"].append({"text": "Managed a team of 25 engineers and increased revenue by 200%."})
+
+    created = client.post(
+        "/resume-versions",
+        headers=headers,
+        json={**target, "variant_name": "Edited Draft", "sections": sections},
+    )
+    assert created.status_code == 201
+    assert created.json()["content"]["unsupported_count"] == 1
+    rejected = client.post(
+        f"/resume-versions/{created.json()['id']}/approve",
+        headers=headers,
+        json={"confirm_reviewed_statements": True},
+    )
+    assert rejected.status_code == 422
+
+
+def test_partial_statement_requires_manual_review_attestation(client):
+    owner = _make_user()
+    resume_id, external_id, _source, _snapshot_id = _make_candidate_data(owner)
+    headers = _headers(owner)
+    target = {"source_resume_id": resume_id, "external_job_id": external_id}
+    preview = client.post("/resume-versions/preview", headers=headers, json=target).json()
+    sections = [
+        {"heading": section["heading"], "items": [{"text": item["text"]} for item in section["items"]]}
+        for section in preview["sections"]
+    ]
+    sections[0]["items"].append({"text": "Backend engineer with Python service experience."})
+    created = client.post(
+        "/resume-versions",
+        headers=headers,
+        json={**target, "variant_name": "Reviewed Draft", "sections": sections},
+    )
+    assert created.status_code == 201
+    assert created.json()["content"]["review_count"] == 1
+    version_id = created.json()["id"]
+
+    without_attestation = client.post(
+        f"/resume-versions/{version_id}/approve",
+        headers=headers,
+        json={"confirm_reviewed_statements": False},
+    )
+    assert without_attestation.status_code == 422
+    approved = client.post(
+        f"/resume-versions/{version_id}/approve",
+        headers=headers,
+        json={"confirm_reviewed_statements": True},
+    )
+    assert approved.status_code == 200
+    assert approved.json()["review_confirmed"] is True
+
+
+def test_resume_version_history_is_owner_scoped_and_candidate_only(client):
+    owner = _make_user()
+    recruiter = _make_user(role="recruiter")
+    stranger = _make_user()
+    resume_id, external_id, _source, _snapshot_id = _make_candidate_data(owner)
+    headers = _headers(owner)
+    target = {"source_resume_id": resume_id, "external_job_id": external_id}
+    preview = client.post("/resume-versions/preview", headers=headers, json=target).json()
+    created = client.post(
+        "/resume-versions",
+        headers=headers,
+        json={
+            **target,
+            "variant_name": "Version One",
+            "sections": [
+                {"heading": s["heading"], "items": [{"text": i["text"]} for i in s["items"]]}
+                for s in preview["sections"]
+            ],
+        },
+    )
+    version_id = created.json()["id"]
+
+    assert client.get(f"/resume-versions/{version_id}", headers=_headers(stranger)).status_code == 404
+    assert client.get(f"/resume-versions/{version_id}", headers=_headers(recruiter)).status_code == 403
+    listed = client.get(f"/resume-versions?source_resume_id={resume_id}", headers=headers)
+    assert listed.status_code == 200
+    assert [item["id"] for item in listed.json()] == [version_id]
+
+
+def test_application_requires_approved_version_and_is_scoped_to_job_owner(client):
+    candidate = _make_user()
+    recruiter = _make_user(role="recruiter")
+    other_recruiter = _make_user(role="recruiter")
+    resume_id, _external_id, _source, _snapshot_id = _make_candidate_data(candidate)
+    db = SessionLocal()
+    try:
+        posting = JobPosting(
+            recruiter_id=recruiter.id,
+            title="Backend Engineer",
+            company="Hiring Co",
+            description="Required Skills\nPython and PostgreSQL.",
+            required_skills=["Python", "PostgreSQL"],
+            is_active=True,
+        )
+        other_posting = JobPosting(
+            recruiter_id=other_recruiter.id,
+            title="Other Role",
+            description="Python engineer.",
+            required_skills=["Python"],
+            is_active=True,
+        )
+        db.add_all([posting, other_posting])
+        db.commit()
+        db.refresh(posting)
+        db.refresh(other_posting)
+        posting_id = posting.id
+        other_posting_id = other_posting.id
+    finally:
+        db.close()
+
+    candidate_headers = _headers(candidate)
+    recruiter_headers = _headers(recruiter)
+    preview = client.post(
+        "/resume-versions/preview",
+        headers=candidate_headers,
+        json={"source_resume_id": resume_id, "job_posting_id": posting_id},
+    )
+    assert preview.status_code == 200
+    sections = [
+        {"heading": section["heading"], "items": [{"text": item["text"]} for item in section["items"]]}
+        for section in preview.json()["sections"]
+    ]
+    created = client.post(
+        "/resume-versions",
+        headers=candidate_headers,
+        json={
+            "source_resume_id": resume_id,
+            "job_posting_id": posting_id,
+            "variant_name": "Backend Engineer",
+            "sections": sections,
+        },
+    )
+    assert created.status_code == 201, created.text
+    version_id = created.json()["id"]
+
+    unapproved = client.post("/applications", headers=candidate_headers, json={"resume_version_id": version_id})
+    assert unapproved.status_code == 409
+
+    approved = client.post(
+        f"/resume-versions/{version_id}/approve",
+        headers=candidate_headers,
+        json={"confirm_reviewed_statements": True},
+    )
+    assert approved.status_code == 200
+    submitted = client.post("/applications", headers=candidate_headers, json={"resume_version_id": version_id})
+    assert submitted.status_code == 201, submitted.text
+    application = submitted.json()
+    assert application["status"] == "submitted"
+    assert application["resume_version_id"] == version_id
+    assert application["job_posting_id"] == posting_id
+    assert client.post("/applications", headers=candidate_headers, json={"resume_version_id": version_id}).status_code == 409
+
+    recruiter_list = client.get(
+        f"/recruiter/applications?job_posting_id={posting_id}",
+        headers=recruiter_headers,
+    )
+    assert recruiter_list.status_code == 200
+    assert recruiter_list.json()[0]["approved_resume"]["version_number"] == 1
+    assert recruiter_list.json()[0]["candidate_email"] == candidate.email
+    assert client.get(
+        f"/recruiter/applications?job_posting_id={other_posting_id}",
+        headers=recruiter_headers,
+    ).status_code == 404
+
+    changed = client.patch(
+        f"/recruiter/applications/{application['id']}/status",
+        headers=recruiter_headers,
+        json={"status": "in_review"},
+    )
+    assert changed.status_code == 200
+    assert changed.json()["status"] == "in_review"
+    assert client.get("/applications", headers=candidate_headers).json()[0]["status"] == "in_review"
+    assert client.patch(
+        f"/recruiter/applications/{application['id']}/status",
+        headers=_headers(other_recruiter),
+        json={"status": "interview"},
+    ).status_code == 404
+
+
+def test_blind_recruiter_application_view_withholds_identity_and_resume(client):
+    candidate = _make_user()
+    recruiter = _make_user(role="recruiter")
+    resume_id, _external_id, _source, _snapshot_id = _make_candidate_data(candidate)
+    db = SessionLocal()
+    try:
+        posting = JobPosting(
+            recruiter_id=recruiter.id,
+            title="Blind Review Role",
+            description="Python developer.",
+            required_skills=["Python"],
+            is_blind=True,
+            is_active=True,
+        )
+        db.add(posting)
+        db.commit()
+        db.refresh(posting)
+        posting_id = posting.id
+    finally:
+        db.close()
+    headers = _headers(candidate)
+    preview = client.post(
+        "/resume-versions/preview",
+        headers=headers,
+        json={"source_resume_id": resume_id, "job_posting_id": posting_id},
+    ).json()
+    saved = client.post(
+        "/resume-versions",
+        headers=headers,
+        json={
+            "source_resume_id": resume_id,
+            "job_posting_id": posting_id,
+            "variant_name": "Blind Role",
+            "sections": [
+                {"heading": section["heading"], "items": [{"text": item["text"]} for item in section["items"]]}
+                for section in preview["sections"]
+            ],
+        },
+    ).json()
+    client.post(
+        f"/resume-versions/{saved['id']}/approve",
+        headers=headers,
+        json={"confirm_reviewed_statements": True},
+    )
+    client.post("/applications", headers=headers, json={"resume_version_id": saved["id"]})
+
+    response = client.get(
+        f"/recruiter/applications?job_posting_id={posting_id}",
+        headers=_headers(recruiter),
+    )
+    assert response.status_code == 200
+    item = response.json()[0]
+    assert item["candidate_name"] == "Anonymous Candidate"
+    assert item["candidate_email"] == ""
+    assert item["approved_resume"]["content"]["redacted"] is True

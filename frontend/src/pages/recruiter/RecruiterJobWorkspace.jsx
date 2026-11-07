@@ -22,10 +22,11 @@ import {
   removeShortlistEntry,
   saveShortlistEntry,
 } from "../../services/recruiterService"
+import { listRecruiterApplications, updateRecruiterApplication } from "../../services/api"
 
 function RecruiterJobWorkspacePage({ jobId }) {
   const [searchParams] = useSearchParams()
-  const tab = searchParams.get("tab") === "shortlist" ? "shortlist" : "ranked"
+  const tab = ["shortlist", "applications"].includes(searchParams.get("tab")) ? searchParams.get("tab") : "ranked"
 
   const [job, setJob] = useState(null)
   const [ranked, setRanked] = useState(null)
@@ -40,6 +41,8 @@ function RecruiterJobWorkspacePage({ jobId }) {
 
   const [shortlistBusyId, setShortlistBusyId] = useState(null)
   const [notice, setNotice] = useState(null)
+  const [applications, setApplications] = useState(null)
+  const [applicationsError, setApplicationsError] = useState("")
 
   useEffect(() => {
     let active = true
@@ -101,6 +104,21 @@ function RecruiterJobWorkspacePage({ jobId }) {
       controller.abort()
     }
   }, [tab, job, jobId, shortlistRetryKey])
+
+  useEffect(() => {
+    if (tab !== "applications" || !job) return undefined
+    let active = true
+    listRecruiterApplications(job.id).then((rows) => { if (active) { setApplications(rows || []); setApplicationsError("") } }).catch((error) => { if (active) setApplicationsError(error.message || "Unable to load applications.") })
+    return () => { active = false }
+  }, [tab, job])
+
+  async function changeApplicationStatus(application, status) {
+    try {
+      const saved = await updateRecruiterApplication(application.id, status)
+      setApplications((current) => current.map((row) => row.id === saved.id ? { ...row, status: saved.status } : row))
+      setNotice({ kind: "success", text: "Application status updated." })
+    } catch (error) { setNotice({ kind: "error", text: error.message || "Unable to update application." }) }
+  }
 
   function retryLoad() {
     setLoading(true)
@@ -323,9 +341,12 @@ function RecruiterJobWorkspacePage({ jobId }) {
           >
             Shortlist
           </Link>
+          <Link to={`/recruiter/jobs/${job.id}?tab=applications`} aria-current={tab === "applications" ? "page" : undefined} className={`rounded-lg px-3 py-2 text-sm font-medium ${tab === "applications" ? "bg-ink-950 text-white" : "text-ink-700 hover:bg-ink-100"}`}>Applications</Link>
         </nav>
 
-        {tab === "ranked" ? (
+        {tab === "applications" ? (
+          <section aria-label="Applications" className="mt-6 space-y-4">{applications === null && !applicationsError ? <p role="status">Loading applications…</p> : applicationsError ? <Card role="alert" className="p-5">{applicationsError}</Card> : !applications || applications.length === 0 ? <Card className="p-8 text-center"><h2 className="text-xl font-semibold">No applications yet</h2><p className="mt-2 text-sm text-ink-600">Applications submitted with approved resume versions for this posting will appear here.</p></Card> : applications.map((application) => <Card key={application.id} className="space-y-3 p-5"><div className="flex flex-wrap justify-between gap-3"><div><h2 className="font-semibold">{application.candidate_name}</h2>{application.candidate_email && <p className="text-sm text-ink-600">{application.candidate_email}</p>}<p className="text-sm text-ink-600">Resume version {application.approved_resume.version_number} · {application.submitted_at ? formatDate(application.submitted_at) : "Submitted"}</p></div><Badge tone="info">{application.status.replaceAll("_", " ")}</Badge></div>{application.approved_resume.content?.redacted ? <p className="rounded-lg bg-sky-50 p-3 text-sm text-sky-900">{application.approved_resume.content.message}</p> : <div className="space-y-2">{(application.approved_resume.content?.sections || []).map((section) => <div key={section.heading}><strong className="text-sm">{section.heading}</strong>{section.items?.map((item, index) => <p key={index} className="text-sm text-ink-700">{item.text}</p>)}</div>)}</div>}<div className="flex flex-wrap gap-2">{["in_review", "interview", "rejected", "offer"].filter((status) => status !== application.status).map((status) => <Button key={status} variant="secondary" size="sm" onClick={() => changeApplicationStatus(application, status)}>Mark {status.replaceAll("_", " ")}</Button>)}</div></Card>)}</section>
+        ) : tab === "ranked" ? (
           <section aria-label="Ranked candidates" className="mt-6">
             {candidates.length === 0 ? (
               <Card className="p-10 text-center">

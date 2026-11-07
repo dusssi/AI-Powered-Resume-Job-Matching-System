@@ -35,6 +35,7 @@ from ..models.recruiter import (
     Shortlist,
 )
 from ..models.resume import Resume
+from ..models.resume_version import ResumeVersion
 from ..models.user import ROLE_CANDIDATE, User
 from ..schemas.recruiter import (
     CandidateDetailOut,
@@ -318,6 +319,18 @@ def delete_job_posting(
     db: Session = Depends(get_db),
 ):
     posting = _get_owned_posting(db, user.id, posting_id)
+
+    # Preserve job snapshots referenced by saved resume versions or
+    # applications; callers can deactivate the posting instead.
+    if db.scalar(
+        select(ResumeVersion.id)
+        .where(ResumeVersion.job_posting_id == posting.id)
+        .limit(1)
+    ) is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="This job has saved resume versions or applications and cannot be deleted. Deactivate it instead.",
+        )
 
     db.delete(posting)
     db.commit()

@@ -134,7 +134,10 @@ def build_candidate_read_registry(db: Session) -> ToolRegistry:
                 if isinstance(skill, str) and skill.strip()
             ]
         job = snapshot_as_job(match)
-        # Import lazily so importing the API/router does not load the spaCy model.\n        from ..ai.skill_extractor import extract_skills\n        detected_job_skills = extract_skills(create_job_text(job))
+        # Import lazily so importing the API/router does not load the spaCy model.
+        from ..ai.skill_extractor import extract_skills
+
+        detected_job_skills = extract_skills(create_job_text(job))
         result = build_skill_gap(
             resume_id=resume.id,
             user_id=actor.user_id,

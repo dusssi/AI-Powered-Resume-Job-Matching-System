@@ -196,6 +196,7 @@ function JobDetailPage() {
                   <p className="text-sm text-ink-500">External listing link unavailable</p>
                 )}
               </div>
+              <Link to={`/resume-lab?resume_id=${encodeURIComponent(resumeId)}&external_job_id=${encodeURIComponent(externalId)}`} className="mt-5 inline-flex rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800">Tailor resume for this job</Link>
             </Card>
 
             <Card className="mt-4 p-6">

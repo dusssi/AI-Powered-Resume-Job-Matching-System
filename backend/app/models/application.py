@@ -1,0 +1,119 @@
+"""Candidate applications with an exact reference to the approved resume."""
+
+from datetime import datetime
+
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    String,
+    text,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from ..database.connection import Base
+
+
+def _utcnow() -> datetime:
+    return datetime.utcnow()
+
+
+APPLICATION_SUBMITTED = "submitted"
+APPLICATION_IN_REVIEW = "in_review"
+APPLICATION_INTERVIEW = "interview"
+APPLICATION_REJECTED = "rejected"
+APPLICATION_OFFER = "offer"
+APPLICATION_WITHDRAWN = "withdrawn"
+APPLICATION_STATUSES = (
+    APPLICATION_SUBMITTED,
+    APPLICATION_IN_REVIEW,
+    APPLICATION_INTERVIEW,
+    APPLICATION_REJECTED,
+    APPLICATION_OFFER,
+    APPLICATION_WITHDRAWN,
+)
+
+
+class Application(Base):
+    __tablename__ = "applications"
+    __table_args__ = (
+        CheckConstraint(
+            "(job_posting_id IS NOT NULL) <> (external_job_id IS NOT NULL)",
+            name="ck_applications_exactly_one_job_target",
+        ),
+        CheckConstraint(
+            "(job_posting_id IS NOT NULL AND job_target_key = 'posting:' || CAST(job_posting_id AS VARCHAR)) OR "
+            "(external_job_id IS NOT NULL AND job_target_key = 'external:' || external_job_id)",
+            name="ck_applications_target_key_matches_target",
+        ),
+        CheckConstraint(
+            "status IN ('submitted', 'in_review', 'interview', 'rejected', 'offer', 'withdrawn')",
+            name="ck_applications_status",
+        ),
+        ForeignKeyConstraint(
+            ["resume_version_id", "user_id", "job_target_key"],
+            ["resume_versions.id", "resume_versions.user_id", "resume_versions.job_target_key"],
+            ondelete="RESTRICT",
+            name="fk_applications_approved_version_owner_target",
+        ),
+        Index(
+            "uq_applications_candidate_job_posting",
+            "user_id",
+            "job_posting_id",
+            unique=True,
+            sqlite_where=text("job_posting_id IS NOT NULL"),
+            postgresql_where=text("job_posting_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_applications_candidate_external_job",
+            "user_id",
+            "external_job_id",
+            unique=True,
+            sqlite_where=text("external_job_id IS NOT NULL"),
+            postgresql_where=text("external_job_id IS NOT NULL"),
+        ),
+        Index("ix_applications_user_id", "user_id"),
+        Index("ix_applications_job_posting_id", "job_posting_id"),
+        Index("ix_applications_resume_version_id", "resume_version_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    resume_version_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    job_target_key: Mapped[str] = mapped_column(String(120), nullable=False)
+    job_posting_id: Mapped[int | None] = mapped_column(
+        ForeignKey("job_postings.id", ondelete="RESTRICT"), nullable=True
+    )
+    external_job_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    job_title: Mapped[str] = mapped_column(String(255), nullable=False)
+    job_company: Mapped[str | None] = mapped_column(String(255))
+    job_url: Mapped[str | None] = mapped_column(String(1000))
+    status: Mapped[str] = mapped_column(
+        String(20), default=APPLICATION_SUBMITTED, nullable=False
+    )
+    submitted_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, onupdate=_utcnow, nullable=False
+    )
+
+
+__all__ = [
+    "Application",
+    "APPLICATION_SUBMITTED",
+    "APPLICATION_IN_REVIEW",
+    "APPLICATION_INTERVIEW",
+    "APPLICATION_REJECTED",
+    "APPLICATION_OFFER",
+    "APPLICATION_WITHDRAWN",
+    "APPLICATION_STATUSES",
+]
