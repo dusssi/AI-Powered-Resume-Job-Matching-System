@@ -485,7 +485,10 @@ def list_job_applications(
         select(Application, User, ResumeVersion)
         .join(User, Application.user_id == User.id)
         .join(ResumeVersion, Application.resume_version_id == ResumeVersion.id)
-        .where(Application.job_posting_id == posting.id)
+        .where(
+            Application.job_posting_id == posting.id,
+            Application.status != APPLICATION_SAVED,
+        )
         .order_by(Application.submitted_at.desc(), Application.id.desc())
     ).all()
     return [

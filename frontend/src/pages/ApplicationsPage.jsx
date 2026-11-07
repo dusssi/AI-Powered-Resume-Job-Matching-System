@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react"
 import { Link } from "react-router-dom"
 import Card from "../components/ui/Card"
 import Button from "../components/ui/Button"
-import { archiveCandidateApplication, getCandidateApplications, updateCandidateApplication } from "../services/api"
+import { archiveCandidateApplication, getCandidateApplications, updateCandidateApplication, unsaveCandidateOpportunity } from "../services/api"
 
 const STATUS_ORDER = ["saved", "applied", "assessment", "interview", "offer", "rejected", "withdrawn"]
 
@@ -137,6 +137,16 @@ function ApplicationsPage() {
     }
   }
 
+  const unsave = async (applicationId) => {
+    try {
+      setError("")
+      await unsaveCandidateOpportunity(applicationId)
+      setRows((current) => current?.filter((row) => row.id !== applicationId) || [])
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
   const cardStyle = {
     saved: "bg-slate-100 text-slate-800",
     applied: "bg-emerald-100 text-emerald-800",
@@ -207,10 +217,10 @@ function ApplicationsPage() {
                   <td className="px-4 py-3">{item.job_title}</td>
                   <td className="px-4 py-3">{statusBucket(item.status) === "saved" ? "Not applied" : formatDate(item.submitted_at)}</td>
                   <td className="px-4 py-3"><label className="sr-only" htmlFor={`application-status-${item.id}`}>Change {item.job_title} status</label><select id={`application-status-${item.id}`} value={statusBucket(item.status)} onChange={(event) => handleStatusChange(item.id, event.target.value)} className={`rounded-full px-2.5 py-1 text-xs font-semibold ${cardStyle[statusBucket(item.status)] || "bg-ink-100 text-ink-700"}`}>{STATUS_ORDER.map((option) => <option key={option} value={option}>{formatStatus(option)}</option>)}</select></td>
-                  <td className="px-4 py-3">v{item.resume_version_id}</td>
+                  <td className="px-4 py-3">{item.resume_version_id ? `v${item.resume_version_id}` : "Not selected"}</td>
                   <td className="px-4 py-3">{formatDate(item.follow_up_at)}</td>
                   <td className="px-4 py-3">{formatDate(item.last_activity_at || item.updated_at)}</td>
-                  <td className="px-4 py-3"><div className="flex gap-2"><Button size="sm" variant="secondary" onClick={() => openDetails(item)}>Details</Button>{!item.archived_at && <Button size="sm" variant="secondary" onClick={() => archive(item.id)}>Archive</Button>}</div></td>
+                  <td className="px-4 py-3"><div className="flex gap-2"><Button size="sm" variant="secondary" onClick={() => openDetails(item)}>Details</Button>{item.status === "saved" && !item.archived_at && <Button size="sm" variant="secondary" onClick={() => unsave(item.id)}>Unsave</Button>}{!item.archived_at && <Button size="sm" variant="secondary" onClick={() => archive(item.id)}>Archive</Button>}</div></td>
                 </tr>
               ))}
             </tbody>
