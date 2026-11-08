@@ -95,7 +95,8 @@ describe("Resume AI Lab", () => {
         variant_name: "Backend Engineer",
       }),
     ))
-    expect(await screen.findByText("v1 · Backend Engineer")).toBeTruthy()
+    expect(await screen.findByText("v1 · Backend Engineer", { selector: "p" })).toBeTruthy()
+    expect(screen.getByRole("option", { name: "v1 · Backend Engineer" })).toBeTruthy()
 
     fireEvent.click(screen.getByRole("button", { name: "Review PDF" }))
     expect(await screen.findByText(/Export quality report · PDF · version 1/)).toBeTruthy()

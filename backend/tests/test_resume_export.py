@@ -77,7 +77,7 @@ def test_export_rejects_pdf_text_that_cannot_round_trip():
 
 
 def test_pdf_layout_and_visual_diagnostics_are_measurable():
-    source = "\\n".join(
+    source = "\n".join(
         f"Experience {index}: delivered Python software systems."
         for index in range(90)
     )
@@ -100,7 +100,7 @@ def test_pdf_layout_and_visual_diagnostics_are_measurable():
 
 def test_docx_layout_is_structural_and_visual_limit_is_explicit():
     payload, _media_type, _filename, _validation = export_resume(
-        _version("Python developer.\\nBuilt reliable APIs."), "docx"
+        _version("Python developer.\nBuilt reliable APIs."), "docx"
     )
     layout = inspect_export_layout(payload, "docx")
     visual = render_export_diagnostics(payload, "docx")
