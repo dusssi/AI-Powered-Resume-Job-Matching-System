@@ -36,3 +36,25 @@ requires every non-saved application to reference a resume version. The
 existing composite owner/target foreign key is retained. Review the live schema
 and migration ledger, back up the database, and obtain explicit approval before
 applying this migration. It is not executed by this code change.
+
+## PostgreSQL migration verification in CI
+
+The CI workflow includes a separate PostgreSQL 16 service job that creates an
+ephemeral database, applies the ATS, application-lifecycle, and saved-opportunity
+SQL migrations in order, and checks the saved-without-resume rule, in-place
+conversion, saved timestamp preservation, candidate/job uniqueness, and
+composite resume-version ownership. The job uses only its disposable CI
+database; it does not connect to Supabase or any developer database.
+
+Run the same check locally from the repository root after starting a disposable
+PostgreSQL database:
+
+```powershell
+python -m pip install "psycopg[binary]>=3.1,<4.0"
+$env:POSTGRES_TEST_URL = "postgresql://postgres:postgres@localhost:5432/careermatch_test"
+python backend/scripts/verify_saved_opportunities_postgres.py
+```
+
+Use a fresh, empty database. The script creates the minimal pre-existing
+`users`, `resumes`, and `job_postings` tables needed to exercise the additive
+migration chain. Never point this command at Supabase, staging, or production.
