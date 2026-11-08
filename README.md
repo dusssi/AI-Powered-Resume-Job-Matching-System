@@ -105,6 +105,34 @@ The dashboard displays:
 * Job location
 * External job link
 
+## Saved Opportunities and Applications
+
+Candidates can discover active recruiter postings and save them before selecting
+or preparing a resume. Saved opportunities are candidate-owned application
+records, so they persist across dashboard reloads and can be viewed, edited, or
+unsaved from the Applications page.
+
+Applying to a saved opportunity converts that same record and preserves its
+saved timestamp, notes, and status history. The candidate must select an
+approved resume version created for the exact job target. Direct application
+submission remains available through the existing application endpoint.
+Recruiter application listings include submitted applications only, not saved
+opportunities.
+
+The workflow uses `GET /applications/jobs`, `POST /applications/save`,
+`GET /applications?status=saved`, `POST /applications/{id}/unsave`, and
+`POST /applications/{id}/apply`. Candidate ownership, exact resume-version
+ownership and job target, application uniqueness, and the requirement for a
+resume version on every non-saved status are enforced by the API and database
+constraints. See [backend/migrations/README.md](backend/migrations/README.md)
+before considering the saved-opportunities migration; it has not been applied
+to Supabase and requires separate review and approval.
+
+Local Sprint 3 verification: dashboard tests 13/13; full Vitest 203 tests
+across 29 files; ESLint and production build passed; focused application
+lifecycle tests 11/11; full pytest 526 passed with 390 warnings. No Supabase
+migration was executed.
+
 ---
 
 # System Architecture
@@ -1184,6 +1212,7 @@ The project currently provides a functional end-to-end MVP covering:
 - Skill compatibility scoring
 - Hybrid job ranking
 - Candidate dashboard
+- Resume-independent saved opportunities and application tracking
 - Protected frontend routes
 
 The system is currently implemented as an academic MVP and can be extended with additional production, testing, deployment, and performance features.

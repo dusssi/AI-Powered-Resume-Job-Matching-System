@@ -9,6 +9,9 @@ vi.mock("../services/api", () => ({
   getMatchedJobs: vi.fn(),
   getMyResumes: vi.fn(),
   getResume: vi.fn(),
+  getOpenApplicationJobs: vi.fn(),
+  getCandidateApplications: vi.fn(),
+  saveCandidateOpportunity: vi.fn(),
 }))
 
 vi.mock("../services/skillGapService", async (importOriginal) => ({
@@ -45,9 +48,9 @@ const gapOk = {
   summary: "Compared 1 skills from your profile with 2 skills detected in the job description: 1 matched and 1 are new to your profile.",
 }
 
-function renderDashboard() {
+function renderDashboard(initialEntry = "/dashboard?resume_id=9") {
   return render(
-    <MemoryRouter initialEntries={["/dashboard?resume_id=9"]}>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <Routes>
         <Route path="/dashboard" element={<CandidateDashboard />} />
       </Routes>
@@ -80,6 +83,9 @@ beforeEach(() => {
     search_query: "Python Developer",
     matches: [job],
   })
+  api.getOpenApplicationJobs.mockResolvedValue([])
+  api.getCandidateApplications.mockResolvedValue([])
+  api.saveCandidateOpportunity.mockResolvedValue({})
   skillGap.getSkillGap.mockResolvedValue(gapOk)
   skillGap.getLearningRecommendations.mockResolvedValue({
     skill_count: 1,
@@ -244,5 +250,46 @@ describe("candidate dashboard with skill gap (Phase 4)", () => {
     expect(titleLink.getAttribute("href")).toBe(
       "/jobs/IN-PY-1?resume_id=9"
     )
+  })
+
+  it("saves recruiter opportunities without a selected resume", async () => {
+    api.getOpenApplicationJobs.mockResolvedValueOnce([
+      { job_posting_id: 17, title: "Recruiter Posting Engineer", company: "Northstar Labs" },
+    ])
+    renderDashboard("/dashboard")
+
+    fireEvent.click(await screen.findByRole("button", { name: "Save opportunity" }))
+
+    expect(await screen.findByRole("button", { name: "Saved to applications" })).toBeTruthy()
+    expect(api.saveCandidateOpportunity).toHaveBeenCalledWith({ jobPostingId: 17 })
+    expect(api.getMatchedJobs).not.toHaveBeenCalled()
+  })
+
+  it("hydrates saved recruiter opportunities from the application API", async () => {
+    api.getOpenApplicationJobs.mockResolvedValueOnce([
+      { job_posting_id: 17, title: "Recruiter Posting Engineer", company: "Northstar Labs" },
+    ])
+    api.getCandidateApplications.mockResolvedValueOnce([{ job_posting_id: 17 }])
+
+    renderDashboard("/dashboard")
+
+    expect(await screen.findByRole("button", { name: "Saved to applications" })).toBeTruthy()
+    expect(api.getCandidateApplications).toHaveBeenCalledWith({ status: "saved" })
+  })
+
+  it("retries discovery failures without showing a false empty state", async () => {
+    api.getOpenApplicationJobs
+      .mockRejectedValueOnce(new Error("Opportunity service unavailable"))
+      .mockResolvedValueOnce([
+        { job_posting_id: 17, title: "Recruiter Posting Engineer", company: "Northstar Labs" },
+      ])
+    renderDashboard("/dashboard")
+
+    expect(await screen.findByText("Opportunity service unavailable")).toBeTruthy()
+    expect(screen.queryByText("No active recruiter postings are available right now.")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+
+    expect(await screen.findByText("Recruiter Posting Engineer")).toBeTruthy()
+    expect(api.getOpenApplicationJobs).toHaveBeenCalledTimes(2)
   })
 })

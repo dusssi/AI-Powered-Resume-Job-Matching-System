@@ -30,6 +30,7 @@ function CandidateDashboard() {
   const [savingOpenJobId, setSavingOpenJobId] = useState(null)
   const [discoveryLoading, setDiscoveryLoading] = useState(true)
   const [discoveryError, setDiscoveryError] = useState("")
+  const [discoveryRetryKey, setDiscoveryRetryKey] = useState(0)
   const [searchQuery, setSearchQuery] = useState("")
 
   const [loading, setLoading] = useState(true)
@@ -66,7 +67,7 @@ function CandidateDashboard() {
     }
     loadOpenJobs()
     return () => { active = false }
-  }, [])
+  }, [discoveryRetryKey])
 
   const handleSaveOpenJob = async (job) => {
     try {
@@ -79,6 +80,11 @@ function CandidateDashboard() {
     } finally {
       setSavingOpenJobId(null)
     }
+  }
+
+  const retryDiscovery = () => {
+    setDiscoveryLoading(true)
+    setDiscoveryRetryKey((current) => current + 1)
   }
 
   // Load resume history
@@ -440,12 +446,12 @@ function CandidateDashboard() {
             <button type="button" onClick={() => navigate("/applications")} className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">View saved opportunities</button>
           </div>
 
-          {discoveryError && <div role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{discoveryError}</div>}
+          {discoveryError && <div role="alert" className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800"><span>{discoveryError}</span><button type="button" onClick={retryDiscovery} className="rounded-md border border-red-300 px-3 py-2 font-semibold hover:bg-red-100">Try again</button></div>}
           {discoveryLoading ? (
             <p role="status" className="mt-5 text-sm text-gray-500">Loading open roles…</p>
-          ) : openJobs.length === 0 ? (
+          ) : !discoveryError && openJobs.length === 0 ? (
             <p className="mt-5 rounded-xl bg-gray-50 p-5 text-sm text-gray-600">No active recruiter postings are available right now.</p>
-          ) : (
+          ) : !discoveryError && (
             <div className="mt-5 grid gap-4 md:grid-cols-2">
               {openJobs.map((job) => {
                 const saved = savedOpenJobIds.includes(job.job_posting_id)
