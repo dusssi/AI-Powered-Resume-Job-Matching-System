@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
 import Card from "../components/ui/Card"
 import Button from "../components/ui/Button"
-import { getMyResumes, listResumeVersions, previewResumeDraft, saveResumeVersion, approveResumeVersion, downloadResumeVersion, submitCandidateApplication } from "../services/api"
+import { getMyResumes, listResumeVersions, previewResumeDraft, saveResumeVersion, approveResumeVersion, downloadResumeVersion, submitCandidateApplication, getResumeExportQuality } from "../services/api"
 
 function ResumeAILab() {
   const [params] = useSearchParams()
@@ -17,6 +17,8 @@ function ResumeAILab() {
   const [versions, setVersions] = useState([])
   const [variantName, setVariantName] = useState("Job-specific draft")
   const [compareVersionId, setCompareVersionId] = useState("")
+  const [qualityReport, setQualityReport] = useState(null)
+  const [qualityLoading, setQualityLoading] = useState("")
   const [confirmReviewed, setConfirmReviewed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -49,6 +51,20 @@ function ResumeAILab() {
   function save() { return run(async () => { const saved = await saveResumeVersion({ ...requestBody(), variant_name: variantName.trim(), sections: sections.map(({ heading, items }) => ({ heading, items: items.map(({ text }) => ({ text })) })) }); setVersion(saved); setVersions((current) => [saved, ...current.filter((item) => item.id !== saved.id)]); setNotice(`Saved version ${saved.version_number}. Original resume remains unchanged.`) }) }
   function approve() { if (!version) return; return run(async () => { const saved = await approveResumeVersion(version.id, confirmReviewed); setVersion(saved); setNotice("This resume version is approved and ready to apply.") }) }
   function exportFile(format) { if (!version) return; return run(async () => { const blob = await downloadResumeVersion(version.id, format); const url = URL.createObjectURL(blob); const anchor = document.createElement("a"); anchor.href = url; anchor.download = `resume-version-${version.id}.${format}`; anchor.click(); URL.revokeObjectURL(url) }) }
+  async function reviewQuality(saved, format) {
+    const key = `${saved.id}:${format}`
+    setQualityLoading(key)
+    setQualityReport(null)
+    setError("")
+    try {
+      const report = await getResumeExportQuality(saved.id, format)
+      setQualityReport(report)
+    } catch (e) {
+      setError(e.message || "Could not inspect this export.")
+    } finally {
+      setQualityLoading("")
+    }
+  }
   function loadVersion(saved) {
     setVersion(saved)
     setVariantName(saved.variant_name || "Job-specific draft")
@@ -80,7 +96,8 @@ function ResumeAILab() {
       <Card className="space-y-3 p-5"><p className="text-sm text-ink-700">Unsupported claims: {draft.unsupported_claims?.length ?? draft.unsupported_count ?? 0}. Review-required items: {draft.review_claims?.length ?? draft.review_count ?? 0}. Only save claims you can support.</p><Button disabled={busy} onClick={save}>Save new version</Button>{version && <div className="flex flex-wrap items-center gap-3"><span className="text-sm">Version {version.version_number} · {version.approval_status}</span>{version.content.review_count > 0 && <label className="text-sm"><input type="checkbox" checked={confirmReviewed} onChange={(e) => setConfirmReviewed(e.target.checked)} /> I manually reviewed partially matched statements</label>}<Button disabled={busy || version.approval_status === "approved"} onClick={approve}>Approve this version</Button><Button variant="secondary" disabled={busy} onClick={() => exportFile("docx")}>Export DOCX</Button><Button variant="secondary" disabled={busy} onClick={() => exportFile("pdf")}>Export PDF</Button>{version.job_posting_id && <Button disabled={busy || version.approval_status !== "approved"} onClick={apply}>Apply with approved version</Button>}</div>}</Card></>}
     {resumeId && <Card className="space-y-3 p-5">
       <div><h2 className="text-lg font-semibold">Resume version history</h2><p className="text-xs text-ink-500">Every save creates a new immutable snapshot. Loading a version never overwrites it.</p></div>
-      {versions.length === 0 ? <p className="text-sm text-ink-600">No saved versions for this source resume yet.</p> : <ul className="space-y-2">{versions.map((saved) => <li key={saved.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ink-200 p-3"><div><p className="text-sm font-medium">v{saved.version_number} · {saved.variant_name}</p><p className="text-xs text-ink-500">{saved.approval_status} · {saved.created_at ? new Date(saved.created_at).toLocaleString() : "Date unavailable"}</p></div><Button size="sm" variant="secondary" onClick={() => loadVersion(saved)}>Load version</Button></li>)}</ul>}
+      {versions.length === 0 ? <p className="text-sm text-ink-600">No saved versions for this source resume yet.</p> : <ul className="space-y-2">{versions.map((saved) => <li key={saved.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ink-200 p-3"><div><p className="text-sm font-medium">v{saved.version_number} · {saved.variant_name}</p><p className="text-xs text-ink-500">{saved.approval_status} · {saved.created_at ? new Date(saved.created_at).toLocaleString() : "Date unavailable"}</p></div><div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => loadVersion(saved)}>Load version</Button><Button size="sm" variant="secondary" disabled={Boolean(qualityLoading)} onClick={() => reviewQuality(saved, "pdf")}>{qualityLoading === `${saved.id}:pdf` ? "Checking PDF…" : "Review PDF"}</Button><Button size="sm" variant="secondary" disabled={Boolean(qualityLoading)} onClick={() => reviewQuality(saved, "docx")}>{qualityLoading === `${saved.id}:docx` ? "Checking DOCX…" : "Review DOCX"}</Button></div></li>)}</ul>}
+      {qualityReport && <section className="rounded-xl border border-ink-200 bg-ink-50 p-4" aria-live="polite"><h3 className="text-sm font-semibold">Export quality report · {qualityReport.export_format.toUpperCase()} · version {qualityReport.version_number}</h3><p className="mt-2 text-sm">Text coverage: {Math.round((qualityReport.validation?.word_coverage || 0) * 100)}% · Pages: {qualityReport.layout?.page_count ?? "Not available"}</p><p className="mt-1 text-xs text-ink-600">Layout check: {qualityReport.layout?.layout_check || "Not available"} · Rendered pages: {qualityReport.visual_render?.rendered_page_count ?? "Not rendered"}</p><p className="mt-2 text-xs text-ink-600">{qualityReport.disclaimer}</p><p className="mt-1 text-xs font-semibold text-amber-800">Human review required. Open the exported document before using it.</p></section>}
       {draft && versions.length > 0 && <div className="space-y-2 border-t border-ink-200 pt-3"><label className="block text-sm font-medium">Compare current draft with a saved version<select className="mt-1 block w-full rounded-lg border p-2" value={compareVersionId} onChange={(e) => setCompareVersionId(e.target.value)}><option value="">Choose a version</option>{versions.map((saved) => <option key={saved.id} value={saved.id}>v{saved.version_number} · {saved.variant_name}</option>)}</select></label>{comparedVersion && <div className="grid gap-3 md:grid-cols-2"><div className="min-w-0 rounded-lg bg-ink-50 p-3"><h3 className="text-sm font-semibold">Saved v{comparedVersion.version_number}</h3><pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap text-xs">{snapshotText(comparedVersion)}</pre></div><div className="min-w-0 rounded-lg bg-ink-50 p-3"><h3 className="text-sm font-semibold">Current draft</h3><pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap text-xs">{sections.map((section) => `${section.heading}\n${section.items.map((item) => item.text).join("\n")}`).join("\n\n")}</pre></div></div>}</div>}
     </Card>}
     <p className="text-sm"><Link className="text-brand-700 underline" to="/applications">Track applications</Link></p>
