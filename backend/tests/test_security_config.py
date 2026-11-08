@@ -1,10 +1,10 @@
-import os
 import subprocess
 import sys
-
 from pathlib import Path
 
 import pytest
+
+from backend.tests.process_helpers import python_subprocess_env
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -30,11 +30,11 @@ def test_unsafe_jwt_secret_fails_closed_without_echoing_secret(
     result = subprocess.run(
         [sys.executable, "-c", "import backend.app.services.security"],
         cwd=REPO_ROOT,
-        env={
-            "PATH": os.environ.get("PATH", ""),
-            "PYTHONPATH": str(REPO_ROOT),
-            "JWT_SECRET_KEY": supplied_secret,
-        },
+        env=python_subprocess_env(
+            REPO_ROOT,
+            unset=("DATABASE_URL",),
+            overrides={"JWT_SECRET_KEY": supplied_secret},
+        ),
         capture_output=True,
         text=True,
     )

@@ -4,7 +4,7 @@ Authorization always uses the database role, never the role claim in a token.
 """
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jose import JWTError
+from jwt.exceptions import PyJWTError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -26,7 +26,7 @@ def get_current_user(credentials: HTTPAuthorizationCredentials | None = Depends(
     try:
         claims = decode_access_token(token)
         user_id = int(claims.get("sub"))
-    except (JWTError, ValueError, TypeError):
+    except (PyJWTError, ValueError, TypeError):
         raise _unauthorized("Invalid or expired authentication token.")
     user = db.scalar(select(User).where(User.id == user_id))
     if user is None:

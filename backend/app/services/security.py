@@ -1,9 +1,10 @@
 import os
-from pathlib import Path
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
+import jwt
 from dotenv import load_dotenv
-from jose import JWTError, jwt
+from jwt.exceptions import PyJWTError
 from pwdlib import PasswordHash
 
 
@@ -97,7 +98,7 @@ def decode_access_token(token: str) -> dict:
 
         return payload
 
-    except JWTError as exc:
+    except PyJWTError as exc:
         raise ValueError(
             "Invalid or expired token."
         ) from exc
