@@ -16,7 +16,7 @@ Set these values in the project-root `.env` (backend only) and `frontend/.env` (
 3. Configure Supabase Auth email confirmation and allow-list the deployed app's `/login`, `/reset-password` and local development callback URLs.
 4. Configure the two environment files; restart FastAPI and Vite. Do not commit local env files.
 5. Existing users must establish/confirm a Supabase Auth identity using the same verified email. On first successful sign-in, bootstrap links the Supabase UUID to the existing `users` row, preserving the integer ID, stored role, resumes, matches and related ownership records. No bulk email-based linking is run.
-6. New users start as candidates. Recruiter role remains database-authoritative and should be granted by an administrator; client-side metadata cannot elevate a user.
+6. New users start as candidates. Recruiter role remains database-authoritative and may only be granted by an authorized administrator through an approved out-of-band provisioning workflow. The repository has no public role-grant endpoint; the specific provisioning tool is an operational decision. Record the administrator, target user, approval, and change time. Public registration rejects every client-supplied role, including while legacy auth is enabled, and client-side metadata is never trusted.
 7. Test candidate and recruiter authorization, expired tokens, refresh, sign-out, reset links, and resume ownership in staging before deployment.
 
 ## Tests

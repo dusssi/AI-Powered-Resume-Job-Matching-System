@@ -69,10 +69,13 @@ function RecruiterCandidateDirectory() {
   }, [postingsRetryKey, searchParams])
 
   useEffect(() => {
-    // Wait for the postings list: the selected posting supplies the
-    // blind-hiring context. Fetching first would briefly request the
-    // platform-wide (unmasked) directory even for a blind posting.
+    // Candidate discovery is eligible only inside an owned posting.
     if (postingsLoading) return undefined
+
+    const hasOwnedPosting = (postings ?? []).some(
+      (job) => String(job.id) === selectedJobId,
+    )
+    if (!hasOwnedPosting) return undefined
 
     let active = true
     const controller = new AbortController()
@@ -101,7 +104,7 @@ function RecruiterCandidateDirectory() {
       active = false
       controller.abort()
     }
-  }, [filters, searchRetryKey, selectedJobId, postingsLoading])
+  }, [filters, searchRetryKey, selectedJobId, postings, postingsLoading])
 
   function retryPostings() {
     setPostingsLoading(true)
@@ -112,6 +115,12 @@ function RecruiterCandidateDirectory() {
   function changeJob(event) {
     setCandidatesLoading(true)
     setCandidatesError("")
+    const nextJob = (postings ?? []).find(
+      (job) => String(job.id) === event.target.value,
+    )
+    if (nextJob?.is_blind) {
+      setFilters((current) => ({ ...current, q: "", location: "" }))
+    }
     setSelectedJobId(event.target.value)
   }
 
@@ -129,8 +138,10 @@ function RecruiterCandidateDirectory() {
 
   const selectedJob =
     (postings ?? []).find((job) => String(job.id) === selectedJobId) ?? null
+  const hasSelectedPosting = selectedJob !== null
   const masked = Boolean(selectedJob?.is_blind)
-  const resultCount = candidates?.length ?? 0
+  const candidateResultsLoading = hasSelectedPosting && candidatesLoading
+  const resultCount = hasSelectedPosting ? candidates?.length ?? 0 : 0
 
   return (
     <div className="min-h-screen bg-canvas pb-16">
@@ -228,17 +239,17 @@ function RecruiterCandidateDirectory() {
 
           {masked && (
             <p className="mt-4 rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">
-              Names and locations are masked in these directory results because
-              the selected posting uses blind review. Job-relevant details such as
-              skills, headline and experience level remain visible.
+              Only candidates with an approved application for this posting are
+              shown. Names and resume content are masked during blind review;
+              search by name and location is disabled.
             </p>
           )}
 
           {!masked && selectedJob && (
             <p className="mt-4 text-xs leading-5 text-ink-500">
-              The directory endpoint lists candidate identities directly. Profile
-              views opened from here are job-scoped and apply that posting&apos;s
-              blind-hiring flag.
+              Only candidates with an approved application for this posting are
+              shown. Candidate discovery uses the resume version submitted for
+              this application and does not expose account contact details.
             </p>
           )}
         </Card>
@@ -248,7 +259,7 @@ function RecruiterCandidateDirectory() {
             Search and filter
           </h2>
           <Card className="mt-3 p-5 sm:p-6">
-            <CandidateFilters busy={candidatesLoading} onApply={applyFilters} />
+            <CandidateFilters busy={candidatesLoading} blind={masked} onApply={applyFilters} />
           </Card>
         </section>
 
@@ -259,21 +270,21 @@ function RecruiterCandidateDirectory() {
                 Candidates
               </h2>
               <p className="mt-1 text-sm text-ink-600" role="status">
-                {candidatesLoading
+                {candidateResultsLoading
                   ? "Searching candidates…"
                   : `${resultCount} ${resultCount === 1 ? "candidate" : "candidates"} found`}
               </p>
             </div>
           </div>
 
-          {candidatesLoading && (
+          {candidateResultsLoading && (
             <div className="mt-4 grid gap-5 md:grid-cols-2" aria-busy="true">
               <Skeleton className="h-64 w-full" />
               <Skeleton className="h-64 w-full" />
             </div>
           )}
 
-          {!candidatesLoading && candidatesError && (
+          {hasSelectedPosting && !candidateResultsLoading && candidatesError && (
             <Card className="mt-4 p-8 text-center">
               <p className="font-semibold text-ink-900">We couldn&apos;t search candidates.</p>
               <p className="mt-2 text-sm text-ink-600">{candidatesError}</p>
@@ -283,7 +294,7 @@ function RecruiterCandidateDirectory() {
             </Card>
           )}
 
-          {!candidatesLoading && !candidatesError && candidates && candidates.length === 0 && (
+          {hasSelectedPosting && !candidateResultsLoading && !candidatesError && candidates && candidates.length === 0 && (
             <Card className="mt-4 p-10 text-center">
               <h3 className="text-lg font-semibold text-ink-950">No candidates match these filters</h3>
               <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-ink-600">
@@ -293,7 +304,7 @@ function RecruiterCandidateDirectory() {
             </Card>
           )}
 
-          {!candidatesLoading && !candidatesError && candidates && candidates.length > 0 && (
+          {hasSelectedPosting && !candidateResultsLoading && !candidatesError && candidates && candidates.length > 0 && (
             <div className="mt-4 grid items-stretch gap-5 md:grid-cols-2">
               {candidates.map((candidate) => (
                 <CandidateDirectoryCard

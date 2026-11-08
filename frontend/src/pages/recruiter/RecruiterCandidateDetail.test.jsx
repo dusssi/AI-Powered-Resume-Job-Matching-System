@@ -42,11 +42,10 @@ beforeEach(() => {
 })
 
 describe("Recruiter candidate detail", () => {
-  it("renders the job-scoped profile with real contact links and sections", async () => {
+  it("renders only the resume submitted for this job and omits account contact data", async () => {
     renderDetail()
 
     expect(await screen.findByRole("heading", { name: "Aarav Sharma" })).toBeTruthy()
-    expect(screen.getByText(/Backend engineer · Mid level · 4.5 years/)).toBeTruthy()
     expect(screen.getByText(/Profile review · Senior Backend Engineer/)).toBeTruthy()
     expect(recruiter.getCandidateDetail).toHaveBeenCalledWith(
       "11",
@@ -59,22 +58,12 @@ describe("Recruiter candidate detail", () => {
     )
 
     expect(screen.getByText("I build reliable Python services.")).toBeTruthy()
-    expect(screen.getByText("+91 90000 00000")).toBeTruthy()
-    expect(screen.getByRole("link", { name: "Open LinkedIn profile" }).getAttribute("href"))
-      .toBe("https://linkedin.com/in/aarav")
-    expect(screen.getByRole("link", { name: "Open GitHub profile" }).getAttribute("href"))
-      .toBe("https://github.com/aarav")
-    expect(screen.getByRole("link", { name: "Open project" }).getAttribute("href"))
-      .toBe("https://example.test/search")
-    expect(screen.getByRole("link", { name: "Verify credential" }).getAttribute("href"))
-      .toBe("https://example.test/credential")
-
-    expect(screen.getByText("North University")).toBeTruthy()
-    expect(screen.getByRole("heading", { name: /Backend Engineer/ })).toBeTruthy()
-    expect(screen.getByText("Search Tool")).toBeTruthy()
-    expect(screen.getByText("Cloud Certified")).toBeTruthy()
-    expect(screen.getByText("aarav-sharma-resume.pdf")).toBeTruthy()
-    expect(screen.getByText(/Detected skills: Python, FastAPI/)).toBeTruthy()
+    expect(screen.getByText("Built FastAPI services.")).toBeTruthy()
+    expect(screen.getByText("Backend Engineer · Version 2")).toBeTruthy()
+    expect(screen.getByText(/Account contact details and other saved profile data are not shared/)).toBeTruthy()
+    expect(screen.queryByText("+91 90000 00000")).toBeNull()
+    expect(screen.queryByRole("link", { name: "Open LinkedIn profile" })).toBeNull()
+    expect(screen.queryByText("North University")).toBeNull()
     expect(screen.getByText("This candidate is not on the shortlist yet.")).toBeTruthy()
   })
 
@@ -92,12 +81,10 @@ describe("Recruiter candidate detail", () => {
     expect(screen.queryByRole("link", { name: "Open LinkedIn profile" })).toBeNull()
     expect(screen.queryByRole("link", { name: "Open GitHub profile" })).toBeNull()
 
-    expect(screen.getByText(/Contact details, location and profile links are hidden/)).toBeTruthy()
-    expect(screen.getByText("Resume on file")).toBeTruthy()
-    expect(screen.getByText(/The filename and raw resume text are withheld/)).toBeTruthy()
+    expect(screen.getByText(/Resume content is withheld during blind review/)).toBeTruthy()
+    expect(screen.queryByText("I build reliable Python services.")).toBeNull()
     expect(screen.getAllByText(/Blind review/).length).toBeGreaterThan(0)
-    // Job-relevant skills and the summary remain visible in blind mode.
-    expect(screen.getByText("I build reliable Python services.")).toBeTruthy()
+    // Job-relevant skills remain visible without exposing resume text.
     expect(screen.getAllByText("Python").length).toBeGreaterThan(0)
   })
 
@@ -222,7 +209,7 @@ describe("Recruiter candidate detail", () => {
     expect(await screen.findByRole("heading", { name: "Aarav Sharma" })).toBeTruthy()
   })
 
-  it("shows Not provided instead of fabricating missing contact data", async () => {
+  it("does not render account contact data from candidate profile responses", async () => {
     recruiter.getCandidateDetail.mockResolvedValue(makeCandidateDetail({
       phone: null,
       linkedin_url: null,
@@ -235,7 +222,8 @@ describe("Recruiter candidate detail", () => {
     renderDetail()
 
     await screen.findByRole("heading", { name: "Aarav Sharma" })
-    expect(screen.getAllByText("Not provided").length).toBeGreaterThanOrEqual(5)
+    expect(screen.getByText(/Account contact details and other saved profile data are not shared/)).toBeTruthy()
+    expect(screen.queryByText("Not provided")).toBeNull()
     expect(screen.queryByRole("link", { name: "Open LinkedIn profile" })).toBeNull()
   })
 })

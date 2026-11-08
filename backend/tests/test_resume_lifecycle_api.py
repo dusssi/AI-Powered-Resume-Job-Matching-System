@@ -384,7 +384,7 @@ def test_application_requires_approved_version_and_is_scoped_to_job_owner(client
     )
     assert recruiter_list.status_code == 200
     assert recruiter_list.json()[0]["approved_resume"]["version_number"] == 1
-    assert recruiter_list.json()[0]["candidate_email"] == candidate.email
+    assert recruiter_list.json()[0]["candidate_email"] is None
     assert client.get(
         f"/recruiter/applications?job_posting_id={other_posting_id}",
         headers=recruiter_headers,
@@ -402,6 +402,7 @@ def test_application_requires_approved_version_and_is_scoped_to_job_owner(client
     )
     assert changed.status_code == 200
     assert changed.json()["status"] == "in_review"
+    assert changed.json()["user_id"] is None
     assert client.get("/applications", headers=candidate_headers).json()[0]["status"] == "in_review"
     assert len(client.get("/applications?status=assessment", headers=candidate_headers).json()) == 1
     assert client.patch(
@@ -569,7 +570,8 @@ def test_blind_recruiter_application_view_withholds_identity_and_resume(client):
     assert response.status_code == 200
     item = response.json()[0]
     assert item["candidate_name"] == "Anonymous Candidate"
-    assert item["candidate_email"] == ""
+    assert item["candidate_email"] is None
+    assert item["user_id"] is None
     assert item["approved_resume"]["content"]["redacted"] is True
 
 

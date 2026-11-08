@@ -44,6 +44,18 @@ APPLICATION_STATUSES = (
     APPLICATION_WITHDRAWN,
 )
 
+# A recruiter can review an application submitted to that exact posting.
+# Saved-only records and candidate-withdrawn applications are never eligible.
+APPLICATION_RECRUITER_VISIBLE_STATUSES = (
+    APPLICATION_APPLIED,
+    APPLICATION_ASSESSMENT,
+    APPLICATION_INTERVIEW,
+    APPLICATION_IN_REVIEW,
+    APPLICATION_OFFER,
+    APPLICATION_REJECTED,
+    APPLICATION_SUBMITTED,
+)
+
 
 class Application(Base):
     __tablename__ = "applications"
@@ -138,4 +150,5 @@ __all__ = [
     "APPLICATION_OFFER",
     "APPLICATION_WITHDRAWN",
     "APPLICATION_STATUSES",
+    "APPLICATION_RECRUITER_VISIBLE_STATUSES",
 ]

@@ -1,8 +1,4 @@
-from typing import Annotated, Literal
-
-from pydantic import BaseModel, EmailStr, Field, field_validator
-
-from ..models.user import ROLE_CANDIDATE, ROLE_RECRUITER
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 def _tidy_name(value: str) -> str:
@@ -14,15 +10,13 @@ def _tidy_name(value: str) -> str:
 
 
 class RegisterRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: str = Field(min_length=1, max_length=100)
     email: EmailStr
     # Length is enforced by the endpoint with a specific
     # 400 message; the schema only requires presence.
     password: str = Field(min_length=1, max_length=128)
-    # Optional at registration; defaults to ``candidate`` when omitted
-    # or blank. Unknown roles are rejected rather than silently mapped.
-    role: Literal[ROLE_CANDIDATE, ROLE_RECRUITER] | None = None
-
     @field_validator("name")
     @classmethod
     def _name_must_not_be_blank(cls, value):

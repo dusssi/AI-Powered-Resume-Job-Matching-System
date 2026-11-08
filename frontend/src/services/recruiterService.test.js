@@ -94,30 +94,25 @@ describe("recruiter API client", () => {
     await expect(removeShortlistEntry(2, 9)).resolves.toBe(null)
   })
 
-  it("omits blank search filters and encodes the rest", async () => {
+  it("requires a job context and encodes supported search filters", async () => {
     fetchMock.mockResolvedValue(reply([]))
 
-    await searchCandidates()
     await searchCandidates({
       q: "a b & c",
       skill: "  Python  ",
-      location: "   ",
-      experience_level: "mid",
-      domain: "technology",
       ignored: "value",
-    })
+    }, { jobId: 5 })
     await searchCandidates({ skill: "SQL" }, { jobId: 7 })
     await searchCandidates({}, { jobId: "8" })
 
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/recruiter/candidates")
-    expect(fetchMock.mock.calls[1][0]).toBe(
-      "/api/recruiter/candidates?q=a%20b%20%26%20c&skill=Python&experience_level=mid&domain=technology",
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      "/api/recruiter/candidates?job_id=5&q=a%20b%20%26%20c&skill=Python",
     )
-    // A job-scoped directory request lets the backend apply blind hiring.
-    expect(fetchMock.mock.calls[2][0]).toBe(
+    expect(fetchMock.mock.calls[1][0]).toBe(
       "/api/recruiter/candidates?job_id=7&skill=SQL",
     )
-    expect(fetchMock.mock.calls[3][0]).toBe("/api/recruiter/candidates?job_id=8")
+    expect(fetchMock.mock.calls[2][0]).toBe("/api/recruiter/candidates?job_id=8")
+    expect(() => searchCandidates()).toThrow("A valid job ID")
     expect(() => searchCandidates({}, { jobId: 0 })).toThrow("A valid job ID")
   })
 

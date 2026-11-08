@@ -54,14 +54,14 @@ export default function CandidateDirectoryCard({ candidate, job = null, masked =
           )}
         </ul>
       ) : (
-        <p className="mt-4 text-xs text-ink-500">No skills recorded on the profile or resumes.</p>
+        <p className="mt-4 text-xs text-ink-500">No skills found in the submitted resume.</p>
       )}
 
       <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-ink-100 pt-4">
         <p className="text-xs text-ink-500">
           {candidate.resume_count > 0
-            ? `${candidate.resume_count} ${candidate.resume_count === 1 ? "resume" : "resumes"} on file`
-            : "No resume uploaded"}
+            ? `${candidate.resume_count} submitted ${candidate.resume_count === 1 ? "resume" : "resumes"}`
+            : "No approved resume submitted"}
         </p>
         {profileHref ? (
           <Link

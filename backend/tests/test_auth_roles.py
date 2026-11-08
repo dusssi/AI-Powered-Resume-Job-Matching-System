@@ -1,10 +1,4 @@
-"""Tests for registration, login and role handling.
-
-The auth router is mounted on a throwaway app. Covers
-role selection at registration (defaulting to candidate),
-the role returned by login and ``/auth/me``, duplicate
-and invalid registration, and the JWT role claim.
-"""
+"""Tests for registration, login and server-controlled role handling."""
 
 import uuid
 
@@ -19,6 +13,7 @@ from backend.app.models.user import User
 from backend.app.services.security import (
     create_access_token,
     decode_access_token,
+    hash_password,
 )
 
 
@@ -43,6 +38,22 @@ def _register(client, **overrides):
     }
     payload.update(overrides)
     return client.post("/auth/register", json=payload)
+
+
+def _seed_user(*, email, role, name="Test User"):
+    session = SessionLocal()
+    try:
+        user = User(
+            name=name,
+            email=email,
+            password_hash=hash_password("Test@123"),
+            role=role,
+        )
+        session.add(user)
+        session.commit()
+        return user.id
+    finally:
+        session.close()
 
 
 # ---------------------------------------------------------------------
@@ -88,16 +99,23 @@ def test_register_defaults_to_candidate_role(client):
     assert "access_token" not in body["user"]
 
 
-def test_register_explicit_recruiter_role(client):
-    response = _register(client, role="recruiter")
+@pytest.mark.parametrize("role", ["candidate", "recruiter", "admin"])
+@pytest.mark.parametrize("legacy_enabled", [True, False])
+def test_public_registration_rejects_privilege_assignment(
+    client, monkeypatch, role, legacy_enabled
+):
+    email = _unique_email()
+    monkeypatch.setenv(
+        "ALLOW_LEGACY_AUTH", "true" if legacy_enabled else "false"
+    )
+    response = _register(client, email=email, role=role)
 
-    assert response.status_code == 201
-    assert response.json()["user"]["role"] == "recruiter"
-
-
-def test_register_rejects_unknown_role(client):
-    response = _register(client, role="admin")
     assert response.status_code == 422
+    session = SessionLocal()
+    try:
+        assert session.scalar(select(User).where(User.email == email)) is None
+    finally:
+        session.close()
 
 
 def test_register_rejects_duplicate_email(client):
@@ -164,7 +182,7 @@ def test_registered_password_is_hashed(monkeypatch):
 
 def test_login_returns_role_and_token(client):
     email = _unique_email()
-    _register(client, email=email, role="recruiter")
+    _seed_user(email=email, role="recruiter")
 
     response = client.post(
         "/auth/login",

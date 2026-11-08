@@ -2,7 +2,7 @@
  * Recruiter API client.
  *
  * Mirrors the existing `/recruiter` FastAPI router exactly: job postings
- * owned by the signed-in recruiter, job-agnostic candidate discovery,
+ * owned by the signed-in recruiter, application-scoped candidate discovery,
  * job-scoped ranked candidates and detail (so blind hiring applies), and
  * the shortlist workflow. No endpoint, field or score is invented here.
  *
@@ -38,7 +38,7 @@
  * @property {boolean} [is_active]
  *
  * @typedef {Object} CandidateSummary
- * @property {number} user_id
+ * @property {number|null} user_id
  * @property {string} name
  * @property {string|null} headline
  * @property {string|null} current_city
@@ -53,9 +53,6 @@
  * @typedef {Object} CandidateSearchFilters
  * @property {string} [q]
  * @property {string} [skill]
- * @property {string} [location]
- * @property {string} [experience_level]
- * @property {string} [domain]
  *
  * @typedef {"new"|"reviewed"|"shortlisted"|"rejected"} ShortlistStatus
  *
@@ -284,29 +281,21 @@ export const deleteJobPosting = (id) =>
   request(jobPath(id), { method: "DELETE" })
 
 // ---------------------------------------------------------------------
-// Candidate discovery (directory is not job-scoped by contract)
+// Candidate discovery (requires an owned posting and an eligible application)
 // ---------------------------------------------------------------------
 
 /**
- * Search/filter the candidate directory. Blank filters are omitted, so
- * `{}` lists every candidate.
- *
- * Passing `jobId` scopes the response to an owned posting so the backend
- * applies that posting's blind-hiring mask. Without it the directory is
- * the platform-wide, non-masked listing.
+ * Search candidates eligible for one owned posting. The backend applies
+ * the posting's blind-hiring policy and only searches submitted resume data.
  *
  * @param {CandidateSearchFilters} [filters]
- * @param {{signal?: AbortSignal, jobId?: number|string}} [options]
+ * @param {{signal?: AbortSignal, jobId: number|string}} options
  * @returns {Promise<CandidateSummary[]>}
  */
 export function searchCandidates(filters = {}, { signal, jobId } = {}) {
-  const params = []
+  const params = [`job_id=${positiveId(jobId, "A valid job ID")}`]
 
-  if (jobId !== undefined && jobId !== null && jobId !== "") {
-    params.push(`job_id=${positiveId(jobId, "A valid job ID")}`)
-  }
-
-  for (const key of ["q", "skill", "location", "experience_level", "domain"]) {
+  for (const key of ["q", "skill"]) {
     const value = filters?.[key]
 
     if (typeof value === "string" && value.trim()) {
@@ -314,9 +303,7 @@ export function searchCandidates(filters = {}, { signal, jobId } = {}) {
     }
   }
 
-  const query = params.length ? `?${params.join("&")}` : ""
-
-  return request(`/recruiter/candidates${query}`, { signal })
+  return request(`/recruiter/candidates?${params.join("&")}`, { signal })
 }
 
 // ---------------------------------------------------------------------

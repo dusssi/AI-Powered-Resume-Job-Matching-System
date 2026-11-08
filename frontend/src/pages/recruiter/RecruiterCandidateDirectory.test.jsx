@@ -44,10 +44,8 @@ describe("Recruiter candidate directory", () => {
     expect(await screen.findByText("Aarav Sharma")).toBeTruthy()
     expect(screen.getByRole("combobox", { name: "Review against job" }).value).toBe("7")
     expect(screen.getByText("1 candidate found")).toBeTruthy()
-    expect(screen.getByText("Backend engineer")).toBeTruthy()
-    expect(screen.getByText(/Pune, Maharashtra, India/)).toBeTruthy()
-    expect(screen.getByText(/Mid level · 4.5 years/)).toBeTruthy()
-    expect(screen.getByText("1 resume on file")).toBeTruthy()
+    expect(screen.getByText("Location not provided")).toBeTruthy()
+    expect(screen.getByText("1 submitted resume")).toBeTruthy()
 
     const link = screen.getByRole("link", { name: "View profile for Aarav Sharma" })
     expect(link.getAttribute("href")).toBe("/recruiter/jobs/7/candidates/11")
@@ -110,18 +108,16 @@ describe("Recruiter candidate directory", () => {
     )
   })
 
-  it("sends trimmed filters and resets to an unfiltered search", async () => {
+  it("sends supported filters and resets to an unfiltered search", async () => {
     renderDirectory()
     await screen.findByText("Aarav Sharma")
 
     fireEvent.change(screen.getByLabelText("Search"), { target: { value: "  Python  " } })
     fireEvent.change(screen.getByLabelText("Skill"), { target: { value: " FastAPI " } })
-    fireEvent.change(screen.getByLabelText("Experience level"), { target: { value: "senior" } })
-    fireEvent.change(screen.getByLabelText("Preferred domain"), { target: { value: "technology" } })
     fireEvent.click(screen.getByRole("button", { name: "Apply filters" }))
 
     await waitFor(() => expect(recruiter.searchCandidates).toHaveBeenLastCalledWith(
-      { q: "Python", skill: "FastAPI", experience_level: "senior", domain: "technology" },
+      { q: "Python", skill: "FastAPI" },
       expect.any(Object),
     ))
 
@@ -131,7 +127,8 @@ describe("Recruiter candidate directory", () => {
       expect.any(Object),
     ))
     expect(screen.getByLabelText("Search").value).toBe("")
-    expect(screen.getByLabelText("Experience level").value).toBe("")
+    expect(screen.getByLabelText("Experience level").disabled).toBe(true)
+    expect(screen.getByLabelText("Preferred domain").disabled).toBe(true)
   })
 
   it("masks directory identities when the selected posting is blind", async () => {
@@ -144,37 +141,55 @@ describe("Recruiter candidate directory", () => {
     expect(await screen.findByText("Hidden candidate")).toBeTruthy()
     expect(screen.queryByText("Aarav Sharma")).toBeNull()
     expect(screen.queryByText("Pune, Maharashtra, India")).toBeNull()
-    expect(screen.getByText(/Names and locations are masked/)).toBeTruthy()
+    expect(screen.getByText(/Only candidates with an approved application/)).toBeTruthy()
     expect(screen.getByText(/Location hidden during blind review/)).toBeTruthy()
     expect(screen.getByRole("link", { name: "View profile for Hidden candidate" })).toBeTruthy()
   })
 
-  it("keeps search usable when postings fail, then restores profile links on retry", async () => {
+  it("does not search candidates until an owned posting is loaded", async () => {
     recruiter.listJobPostings
       .mockRejectedValueOnce(new recruiter.RecruiterApiError(500, "Postings unavailable."))
       .mockResolvedValueOnce([makeJob()])
     renderDirectory()
 
     expect(await screen.findByText("Postings unavailable.")).toBeTruthy()
-    expect(await screen.findByText("Aarav Sharma")).toBeTruthy()
+    expect(screen.queryByText("Aarav Sharma")).toBeNull()
+    expect(recruiter.searchCandidates).not.toHaveBeenCalled()
     expect(screen.queryByRole("link", { name: "View profile for Aarav Sharma" })).toBeNull()
-    expect(screen.getByText("Select a job to open profiles")).toBeTruthy()
+    expect(screen.getByText(/Retry the job postings above to open profiles/)).toBeTruthy()
 
     fireEvent.click(screen.getByRole("button", { name: "Retry job postings" }))
     expect(await screen.findByRole("link", {
       name: "View profile for Aarav Sharma",
     })).toBeTruthy()
+    expect(recruiter.searchCandidates).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({ jobId: "7" }),
+    )
   })
 
   it("explains the no-posting state without inventing a job context", async () => {
     recruiter.listJobPostings.mockResolvedValue([])
     renderDirectory()
 
-    expect(await screen.findByText("Aarav Sharma")).toBeTruthy()
+    expect(await screen.findByText("0 candidates found")).toBeTruthy()
     expect(screen.getByText(/Create a job posting to open candidate profiles/)).toBeTruthy()
     expect(screen.getByText(/You have no postings yet/)).toBeTruthy()
     expect(screen.getByRole("combobox", { name: "Review against job" }).disabled).toBe(true)
     expect(screen.queryByRole("link", { name: /View profile for/ })).toBeNull()
+    expect(recruiter.searchCandidates).not.toHaveBeenCalled()
+  })
+
+  it("disables identity-based filters for blind postings", async () => {
+    recruiter.listJobPostings.mockResolvedValue([makeJob({ is_blind: true })])
+    renderDirectory()
+
+    await screen.findByText("Hidden candidate")
+    expect(screen.getByLabelText("Search").disabled).toBe(true)
+    expect(screen.getByLabelText("Location").disabled).toBe(true)
+    expect(screen.getByLabelText("Experience level").disabled).toBe(true)
+    expect(screen.getByLabelText("Preferred domain").disabled).toBe(true)
+    expect(screen.getByLabelText("Skill").disabled).toBe(false)
   })
 
   it("shows a retryable search failure and then results", async () => {
@@ -214,7 +229,7 @@ describe("Recruiter candidate directory", () => {
 
     expect(await screen.findByText("Python")).toBeTruthy()
     expect(screen.getByText("FastAPI")).toBeTruthy()
-    expect(screen.getByText("No resume uploaded")).toBeTruthy()
-    expect(screen.getByText(/No skills recorded/)).toBeTruthy()
+    expect(screen.getByText("No approved resume submitted")).toBeTruthy()
+    expect(screen.getByText(/No skills found in the submitted resume/)).toBeTruthy()
   })
 })

@@ -14,6 +14,7 @@ from ..models.application import (
     APPLICATION_INTERVIEW,
     APPLICATION_IN_REVIEW,
     APPLICATION_OFFER,
+    APPLICATION_RECRUITER_VISIBLE_STATUSES,
     APPLICATION_REJECTED,
     APPLICATION_SAVED,
     APPLICATION_SUBMITTED,
@@ -23,11 +24,12 @@ from ..models.application import (
 from ..models.recruiter import JobPosting
 from ..models.matched_job import MatchedJob
 from ..models.resume_version import ResumeVersion
-from ..models.user import User
+from ..models.user import ROLE_CANDIDATE, User
 from ..schemas.application import (
     ApplicationCreate,
     ApplicationOut,
     ApplicationRecruiterOut,
+    RecruiterApplicationStatusOut,
     ApplicationStatusUpdate,
     SaveOpportunity,
     ApplySavedOpportunity,
@@ -515,10 +517,18 @@ def list_job_applications(
     rows = db.execute(
         select(Application, User, ResumeVersion)
         .join(User, Application.user_id == User.id)
-        .join(ResumeVersion, Application.resume_version_id == ResumeVersion.id)
+        .join(
+            ResumeVersion,
+            (ResumeVersion.id == Application.resume_version_id)
+            & (ResumeVersion.user_id == Application.user_id)
+            & (ResumeVersion.job_target_key == Application.job_target_key),
+        )
         .where(
             Application.job_posting_id == posting.id,
-            Application.status != APPLICATION_SAVED,
+            Application.status.in_(APPLICATION_RECRUITER_VISIBLE_STATUSES),
+            ResumeVersion.approval_status == "approved",
+            ResumeVersion.approved_at.is_not(None),
+            User.role == ROLE_CANDIDATE,
         )
         .order_by(Application.submitted_at.desc(), Application.id.desc())
     ).all()
@@ -529,8 +539,9 @@ def list_job_applications(
                 "job_title", "job_company", "job_url", "notes", "follow_up_at", "archived_at",
                 "status", "status_history", "submitted_at", "last_activity_at", "created_at", "updated_at",
             )},
+            "user_id": None if posting.is_blind else application.user_id,
             "candidate_name": "Anonymous Candidate" if posting.is_blind else applicant.name,
-            "candidate_email": "" if posting.is_blind else applicant.email,
+            "candidate_email": None,
             "approved_resume": {
                 "variant_name": version.variant_name,
                 "version_number": version.version_number,
@@ -545,7 +556,10 @@ def list_job_applications(
     ]
 
 
-@recruiter_router.patch("/{application_id}/status", response_model=ApplicationOut)
+@recruiter_router.patch(
+    "/{application_id}/status",
+    response_model=RecruiterApplicationStatusOut,
+)
 def update_application_status(
     application_id: int,
     payload: ApplicationStatusUpdate,
@@ -577,4 +591,9 @@ def update_application_status(
     application.updated_at = datetime.utcnow()
     db.commit()
     db.refresh(application)
-    return application
+    result = {
+        field: getattr(application, field)
+        for field in ApplicationOut.model_fields
+    }
+    result["user_id"] = None
+    return result

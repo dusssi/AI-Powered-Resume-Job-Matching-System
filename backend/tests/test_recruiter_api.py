@@ -15,6 +15,7 @@ candidate detail, and shortlist persistence.
 import sys
 import types
 import uuid
+from datetime import datetime
 
 import pytest
 from fastapi import FastAPI
@@ -67,9 +68,11 @@ sys.modules.setdefault("sentence_transformers.util", _st_util)
 import backend.app.api.recruiter as recruiter_api  # noqa: E402
 from backend.app.database.connection import SessionLocal  # noqa: E402
 from backend.app.models import (  # noqa: E402
+    Application,
     CandidateProfile,
     ProfileSkill,
     Resume,
+    ResumeVersion,
     User,
 )
 from backend.app.services.security import create_access_token  # noqa: E402
@@ -129,16 +132,15 @@ def _seed_candidate(
                     source="candidate",
                 )
             )
-        if resume_text:
-            session.add(
-                Resume(
-                    user_id=user.id,
-                    filename=resume_filename,
-                    file_path="/tmp/not-a-real-file.pdf",
-                    extracted_text=resume_text,
-                    skills=skills,
-                )
+        session.add(
+            Resume(
+                user_id=user.id,
+                filename=resume_filename,
+                file_path="/tmp/not-a-real-file.pdf",
+                extracted_text=resume_text,
+                skills=skills,
             )
+        )
         session.commit()
     finally:
         session.close()
@@ -167,6 +169,92 @@ def _seed_posting(recruiter_id, **overrides):
         session.refresh(posting)
         session.expunge(posting)
         return posting
+    finally:
+        session.close()
+
+
+def _seed_application(
+    candidate, posting, status="applied", approval_status="approved"
+):
+    session = SessionLocal()
+    try:
+        resume = session.scalar(
+            select(Resume)
+            .where(Resume.user_id == candidate.id)
+            .order_by(Resume.id)
+        )
+        assert resume is not None
+        texts = list(resume.skills or [])
+        if resume.extracted_text:
+            texts.append(resume.extracted_text)
+        content = {
+            "sections": [
+                {
+                    "heading": "Submitted resume",
+                    "items": [{"text": text} for text in texts],
+                }
+            ]
+            if texts
+            else []
+        }
+        now = datetime.utcnow()
+        version = ResumeVersion(
+            user_id=candidate.id,
+            source_resume_id=resume.id,
+            job_posting_id=posting.id,
+            job_target_key=f"posting:{posting.id}",
+            job_title=posting.title,
+            job_company=posting.company,
+            job_url=None,
+            job_description=posting.description,
+            version_number=1,
+            variant_name="Submitted resume",
+            content=content,
+            analysis={},
+            approval_status=approval_status,
+            review_confirmed=True,
+            approved_at=now if approval_status == "approved" else None,
+        )
+        session.add(version)
+        session.flush()
+        session.add(
+            Application(
+                user_id=candidate.id,
+                resume_version_id=version.id,
+                job_posting_id=posting.id,
+                external_job_id=None,
+                job_target_key=version.job_target_key,
+                job_title=posting.title,
+                job_company=posting.company,
+                job_url=None,
+                status=status,
+                status_history=[],
+                submitted_at=now,
+            )
+        )
+        session.commit()
+    finally:
+        session.close()
+
+
+def _seed_saved_opportunity(candidate, posting):
+    session = SessionLocal()
+    try:
+        session.add(
+            Application(
+                user_id=candidate.id,
+                resume_version_id=None,
+                job_posting_id=posting.id,
+                external_job_id=None,
+                job_target_key=f"posting:{posting.id}",
+                job_title=posting.title,
+                job_company=posting.company,
+                job_url=None,
+                status="saved",
+                status_history=[],
+            )
+        )
+        session.commit()
     finally:
         session.close()
 
@@ -333,6 +421,8 @@ def test_ranking_orders_candidates_and_explains(client):
         ["Java"],
         resume_text="I work with Java.",
     )
+    _seed_application(strong, posting)
+    _seed_application(weak, posting)
 
     response = client.get(
         f"/recruiter/jobs/{posting.id}/candidates",
@@ -374,6 +464,68 @@ def test_ranking_is_empty_when_no_candidates_exist(client):
     assert body["candidates"] == []
 
 
+def test_candidate_discovery_requires_a_submitted_application_for_exact_job(client):
+    recruiter = _seed_user("recruiter", "Riley")
+    other_recruiter = _seed_user("recruiter", "Other Recruiter")
+    posting = _seed_posting(recruiter.id)
+    same_recruiter_other_job = _seed_posting(recruiter.id, title="Other role")
+    foreign_posting = _seed_posting(other_recruiter.id)
+
+    unrelated = _seed_candidate("Unrelated Candidate", ["Python"])
+    saved = _seed_candidate("Saved Candidate", ["Python"])
+    withdrawn = _seed_candidate("Withdrawn Candidate", ["Python"])
+    draft = _seed_candidate("Draft Candidate", ["Python"])
+    other_job_applicant = _seed_candidate("Other Job Applicant", ["Python"])
+    foreign_job_applicant = _seed_candidate("Foreign Applicant", ["Python"])
+    _seed_saved_opportunity(saved, posting)
+    _seed_application(withdrawn, posting, status="withdrawn")
+    _seed_application(draft, posting, approval_status="draft")
+    _seed_application(other_job_applicant, same_recruiter_other_job)
+    _seed_application(foreign_job_applicant, foreign_posting)
+
+    headers = _auth(recruiter)
+    directory = client.get(
+        "/recruiter/candidates",
+        headers=headers,
+        params={"job_id": posting.id},
+    )
+    ranked = client.get(
+        f"/recruiter/jobs/{posting.id}/candidates",
+        headers=headers,
+    )
+
+    assert directory.status_code == 200
+    assert directory.json() == []
+    assert ranked.status_code == 200
+    assert ranked.json()["candidates"] == []
+    for candidate in (
+        unrelated,
+        saved,
+        withdrawn,
+        draft,
+        other_job_applicant,
+        foreign_job_applicant,
+    ):
+        detail = client.get(
+            f"/recruiter/candidates/{candidate.id}?job_id={posting.id}",
+            headers=headers,
+        )
+        assert detail.status_code == 404
+
+    shortlist = client.post(
+        f"/recruiter/jobs/{posting.id}/shortlist/{unrelated.id}",
+        headers=headers,
+        json={"status": "shortlisted"},
+    )
+    assert shortlist.status_code == 404
+
+
+def test_recruiter_cannot_enumerate_candidates_without_job_context(client):
+    recruiter = _seed_user("recruiter", "Riley")
+    response = client.get("/recruiter/candidates", headers=_auth(recruiter))
+    assert response.status_code == 422
+
+
 # ---------------------------------------------------------------------
 # Blind hiring
 # ---------------------------------------------------------------------
@@ -388,6 +540,7 @@ def test_blind_posting_masks_candidate_identifiers(client):
         resume_text="Jane Doe python developer",
         city="Pune",
     )
+    _seed_application(candidate, posting)
 
     response = client.get(
         f"/recruiter/jobs/{posting.id}/candidates",
@@ -402,7 +555,7 @@ def test_blind_posting_masks_candidate_identifiers(client):
     assert "Jane Doe" not in response.text
     assert "Pune" not in response.text
     # ...but job-relevant qualifications remain visible.
-    assert "Python" in entry["skills"]
+    assert "python" in entry["skills"]
     assert entry["explanation"]
 
 
@@ -416,6 +569,7 @@ def test_blind_detail_withholds_raw_resume_text(client):
         city="Pune",
         resume_filename="jane-doe-resume.pdf",
     )
+    _seed_application(candidate, posting)
 
     detail = client.get(
         f"/recruiter/candidates/{candidate.id}?job_id={posting.id}",
@@ -434,6 +588,7 @@ def test_blind_detail_withholds_raw_resume_text(client):
     assert "email" not in body
     assert "resume_text" not in body
     assert "resumes" in body
+    assert body["submitted_resume"]["content"]["redacted"] is True
 
     # Resume metadata stays available for review, but the filename
     # (often "jane-doe-resume.pdf") is withheld along with the raw text.
@@ -455,6 +610,7 @@ def test_blind_candidate_directory_with_owned_posting_masks_identifiers(client):
         city="Pune",
         resume_filename="jane-doe-resume.pdf",
     )
+    _seed_application(candidate, posting)
 
     response = client.get(
         f"/recruiter/candidates?job_id={posting.id}",
@@ -462,6 +618,7 @@ def test_blind_candidate_directory_with_owned_posting_masks_identifiers(client):
     )
 
     assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
     [entry] = response.json()
 
     # Direct identifiers are masked...
@@ -472,12 +629,34 @@ def test_blind_candidate_directory_with_owned_posting_masks_identifiers(client):
     assert "email" not in entry
     # ...while the internal id and job-relevant facts remain usable.
     assert entry["user_id"] == candidate.id
-    assert entry["skills"] == ["Python"]
+    assert entry["skills"] == ["python"]
     assert entry["resume_count"] == 1
     assert entry["latest_resume_id"]
 
     for token in ("Jane Doe", "Pune", "jane-doe-resume.pdf"):
         assert token not in response.text
+
+
+def test_blind_name_and_location_filters_cannot_map_masked_candidates(client):
+    recruiter = _seed_user("recruiter", "Riley")
+    posting = _seed_posting(recruiter.id, is_blind=True)
+    candidate = _seed_candidate(
+        "Jane Doe", ["Python"], resume_text="Jane Doe python", city="Pune"
+    )
+    _seed_application(candidate, posting)
+
+    for params in (
+        {"job_id": posting.id, "q": "Jane Doe"},
+        {"job_id": posting.id, "location": "Pune"},
+    ):
+        response = client.get(
+            "/recruiter/candidates",
+            headers=_auth(recruiter),
+            params=params,
+        )
+        assert response.status_code == 422
+        assert "Jane Doe" not in response.text
+        assert "Pune" not in response.text
 
 
 def test_blind_candidate_directory_rejects_foreign_posting(client):
@@ -500,7 +679,8 @@ def test_blind_candidate_directory_rejects_foreign_posting(client):
 def test_non_blind_candidate_directory_with_owned_posting_reveals_identifiers(client):
     recruiter = _seed_user("recruiter", "Riley")
     posting = _seed_posting(recruiter.id, is_blind=False)
-    _seed_candidate("Jane Doe", ["Python"], city="Pune")
+    candidate = _seed_candidate("Jane Doe", ["Python"], city="Pune")
+    _seed_application(candidate, posting)
 
     response = client.get(
         f"/recruiter/candidates?job_id={posting.id}",
@@ -510,13 +690,14 @@ def test_non_blind_candidate_directory_with_owned_posting_reveals_identifiers(cl
     assert response.status_code == 200
     [entry] = response.json()
     assert entry["name"] == "Jane Doe"
-    assert entry["current_city"] == "Pune"
+    assert entry["current_city"] is None
 
 
 def test_blind_shortlist_masks_candidate_name(client):
     recruiter = _seed_user("recruiter", "Riley")
     posting = _seed_posting(recruiter.id, is_blind=True)
     candidate = _seed_candidate("Jane Doe", ["Python"])
+    _seed_application(candidate, posting)
     headers = _auth(recruiter)
 
     created = client.post(
@@ -543,19 +724,26 @@ def test_non_blind_posting_reveals_identifiers(client):
     recruiter = _seed_user("recruiter", "Riley")
     posting = _seed_posting(recruiter.id, is_blind=False)
     candidate = _seed_candidate("Jane Doe", ["Python"])
+    _seed_application(candidate, posting)
 
     detail = client.get(
         f"/recruiter/candidates/{candidate.id}?job_id={posting.id}",
         headers=_auth(recruiter),
     )
 
-    assert detail.json()["name"] == "Jane Doe"
+    body = detail.json()
+    assert body["name"] == "Jane Doe"
+    assert body["phone"] is None
+    assert body["linkedin_url"] is None
+    assert body["submitted_resume"]["variant_name"] == "Submitted resume"
+    assert body["resumes"][0]["resume_id"] > 0
 
 
 def test_toggling_blind_off_reveals_identifiers(client):
     recruiter = _seed_user("recruiter", "Riley")
     posting = _seed_posting(recruiter.id, is_blind=True)
     candidate = _seed_candidate("Jane Doe", ["Python"])
+    _seed_application(candidate, posting)
 
     # Reveal by turning blind mode off (the auditable action).
     client.patch(
@@ -578,29 +766,58 @@ def test_toggling_blind_off_reveals_identifiers(client):
 
 def test_candidate_directory_search_and_filter(client):
     recruiter = _seed_user("recruiter", "Riley")
+    posting = _seed_posting(recruiter.id)
     aarav = _seed_candidate(
         "Aarav Sharma", ["Python"], resume_text="python dev"
     )
     diya = _seed_candidate(
         "Diya Patel", ["SQL"], resume_text="sql analyst"
     )
+    _seed_application(aarav, posting)
+    _seed_application(diya, posting)
 
     headers = _auth(recruiter)
 
     all_candidates = client.get(
-        "/recruiter/candidates", headers=headers
+        "/recruiter/candidates",
+        headers=headers,
+        params={"job_id": posting.id},
     ).json()
     assert len(all_candidates) == 2
 
     by_name = client.get(
-        "/recruiter/candidates", headers=headers, params={"q": "aarav"}
+        "/recruiter/candidates",
+        headers=headers,
+        params={"q": "aarav", "job_id": posting.id},
     ).json()
     assert [c["user_id"] for c in by_name] == [aarav.id]
 
     by_skill = client.get(
-        "/recruiter/candidates", headers=headers, params={"skill": "sql"}
+        "/recruiter/candidates",
+        headers=headers,
+        params={"skill": "sql", "job_id": posting.id},
     ).json()
     assert [c["user_id"] for c in by_skill] == [diya.id]
+
+
+def test_directory_rejects_filters_requiring_private_account_profile(client):
+    recruiter = _seed_user("recruiter", "Riley")
+    posting = _seed_posting(recruiter.id)
+    candidate = _seed_candidate("Jane Doe", ["Python"])
+    _seed_application(candidate, posting)
+
+    for params in (
+        {"location": "Pune"},
+        {"experience_level": "senior"},
+        {"domain": "technology"},
+    ):
+        response = client.get(
+            "/recruiter/candidates",
+            headers=_auth(recruiter),
+            params={"job_id": posting.id, **params},
+        )
+        assert response.status_code == 422
+        assert "profile sharing" in response.json()["detail"]
 
 
 # ---------------------------------------------------------------------
@@ -611,6 +828,7 @@ def test_shortlist_persists_and_updates_status(client):
     recruiter = _seed_user("recruiter", "Riley")
     posting = _seed_posting(recruiter.id)
     candidate = _seed_candidate("Jane Doe", ["Python"])
+    _seed_application(candidate, posting)
     headers = _auth(recruiter)
 
     created = client.post(
@@ -681,6 +899,7 @@ def test_shortlist_status_shown_in_ranking(client):
     recruiter = _seed_user("recruiter", "Riley")
     posting = _seed_posting(recruiter.id)
     candidate = _seed_candidate("Jane Doe", ["Python"])
+    _seed_application(candidate, posting)
     headers = _auth(recruiter)
 
     client.post(
