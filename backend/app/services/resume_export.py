@@ -409,7 +409,10 @@ def render_export_diagnostics(payload: bytes, export_format: str, dpi: int = 72)
             if index >= max_rendered_pages:
                 break
             pixmap = page.get_pixmap(dpi=dpi, alpha=False)
-            pixels = np.frombuffer(pixmap.samples, dtype=np.uint8).reshape(
+            rows = np.frombuffer(pixmap.samples, dtype=np.uint8).reshape(
+                pixmap.height, pixmap.stride
+            )
+            pixels = rows[:, : pixmap.width * pixmap.n].reshape(
                 pixmap.height, pixmap.width, pixmap.n
             )
             rgb = pixels[:, :, :3]
