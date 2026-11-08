@@ -17,12 +17,12 @@ DATABASE_URL = os.environ["POSTGRES_TEST_URL"]
 
 
 def expect_error(connection, error_type, statement, params=None):
-    with connection.transaction():
-        try:
+    try:
+        with connection.transaction():
             connection.execute(statement, params)
-        except error_type:
-            return
-        raise AssertionError(f"Expected {error_type.__name__}: {statement}")
+    except error_type:
+        return
+    raise AssertionError(f"Expected {error_type.__name__}: {statement}")
 
 
 def main() -> None:
