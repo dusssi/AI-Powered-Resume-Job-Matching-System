@@ -19,7 +19,11 @@ from ..schemas.resume_version import (
 )
 from ..services.auth import require_candidate
 from ..services.resume_tailoring import validate_draft_statements
-from ..services.resume_export import export_resume
+from ..services.resume_export import (
+    export_resume,
+    inspect_export_layout,
+    render_export_diagnostics,
+)
 from ..services.resume_workflow import (
     build_analysis,
     build_draft,
@@ -320,3 +324,51 @@ def export_saved_resume_version(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+
+@router.get("/{version_id}/quality")
+def review_saved_resume_export_quality(
+    version_id: int,
+    response: Response,
+    export_format: str = "pdf",
+    user: User = Depends(require_candidate),
+    db: Session = Depends(get_db),
+):
+    """Return owner-scoped export diagnostics; the report is not a visual approval."""
+    response.headers["Cache-Control"] = "no-store"
+    if export_format not in {"pdf", "docx"}:
+        raise HTTPException(status_code=404, detail="Export format not found.")
+
+    version = db.scalar(
+        select(ResumeVersion).where(
+            ResumeVersion.id == version_id,
+            ResumeVersion.user_id == user.id,
+        )
+    )
+    if version is None:
+        raise HTTPException(status_code=404, detail="Saved resume version not found.")
+    if get_owned_resume(db, user.id, version.source_resume_id) is None:
+        raise HTTPException(status_code=404, detail="Source resume not found.")
+
+    try:
+        payload, _media_type, _filename, validation = export_resume(version, export_format)
+        layout = inspect_export_layout(payload, export_format)
+        visual = render_export_diagnostics(payload, export_format)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    return {
+        "version_id": version.id,
+        "version_number": version.version_number,
+        "export_format": export_format,
+        "validation": validation,
+        "layout": layout,
+        "visual_render": visual,
+        "human_review_required": True,
+        "disclaimer": (
+            "These automated checks measure text preservation and document structure. "
+            "They do not prove factual accuracy, guarantee visual quality, or replace "
+            "opening and reviewing the downloaded document."
+        ),
+    }
