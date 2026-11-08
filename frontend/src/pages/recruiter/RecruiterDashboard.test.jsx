@@ -9,6 +9,7 @@ import { makeJob } from "../../test/recruiterFixtures"
 vi.mock("../../services/recruiterService", async (importOriginal) => ({
   ...await importOriginal(),
   listJobPostings: vi.fn(),
+  getRecruiterAnalytics: vi.fn(),
   createJobPosting: vi.fn(),
   updateJobPosting: vi.fn(),
   deleteJobPosting: vi.fn(),
@@ -25,11 +26,22 @@ function renderDashboard() {
 beforeEach(() => {
   vi.resetAllMocks()
   recruiter.listJobPostings.mockResolvedValue([makeJob()])
+  recruiter.getRecruiterAnalytics.mockResolvedValue({
+    generated_at: "2026-11-08T00:00:00Z",
+    jobs: { total: 1, active: 1 },
+    applications: { total: 3, by_status: { applied: 2, interview: 1 } },
+    shortlist: { total: 1, by_status: { shortlisted: 1 } },
+    definitions: {
+      applications: "Persisted eligible applications.",
+      shortlist: "Persisted shortlist records.",
+      jobs: "Postings owned by the recruiter.",
+    },
+  })
   vi.spyOn(window, "confirm").mockReturnValue(true)
 })
 
 describe("Recruiter dashboard", () => {
-  it("lists owned postings with active/blind counts and no invented metrics", async () => {
+  it("lists owned postings and displays server-computed operational metrics", async () => {
     recruiter.listJobPostings.mockResolvedValue([
       makeJob(),
       makeJob({
@@ -54,6 +66,9 @@ describe("Recruiter dashboard", () => {
     expect(screen.getByText(/Hybrid/)).toBeTruthy()
     expect(screen.getByText(/Full-time/)).toBeTruthy()
     expect(recruiter.listJobPostings).toHaveBeenCalledTimes(1)
+    expect(await screen.findByText("Eligible applications")).toBeTruthy()
+    expect(screen.getByText("Shortlist records")).toBeTruthy()
+    expect(screen.getByText("Persisted eligible applications.")).toBeTruthy()
   })
 
   it("shows an honest empty state and opens the create form", async () => {
@@ -231,3 +246,26 @@ describe("Recruiter dashboard", () => {
     expect(recruiter.listJobPostings).toHaveBeenCalledTimes(2)
   })
 })
+
+
+  it("shows an analytics error without inventing metrics and supports retry", async () => {
+    recruiter.getRecruiterAnalytics
+      .mockRejectedValueOnce(new recruiter.RecruiterApiError(503, "Analytics unavailable."))
+      .mockResolvedValueOnce({
+        generated_at: "2026-11-08T00:00:00Z",
+        jobs: { total: 1, active: 1 },
+        applications: { total: 0, by_status: {} },
+        shortlist: { total: 0, by_status: {} },
+        definitions: {
+          applications: "Persisted eligible applications.",
+          shortlist: "Persisted shortlist records.",
+          jobs: "Postings owned by the recruiter.",
+        },
+      })
+
+    renderDashboard()
+    expect(await screen.findByText("Analytics unavailable.")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Retry analytics" }))
+    expect(await screen.findByText("Eligible applications")).toBeTruthy()
+    expect(recruiter.getRecruiterAnalytics).toHaveBeenCalledTimes(2)
+  })
