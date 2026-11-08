@@ -158,3 +158,13 @@ export async function sendCopilotMessage(message, conversationId = null) {
     errorMessage: "Career Copilot couldn't respond. Please try again.",
   })
 }
+
+
+export function getResumeExportQuality(versionId, format = "pdf") {
+  if (!["pdf", "docx"].includes(format)) {
+    throw new Error("Choose PDF or DOCX quality review.")
+  }
+  return candidateApi(
+    `/resume-versions/${encodeURIComponent(versionId)}/quality?export_format=${format}`,
+  )
+}
