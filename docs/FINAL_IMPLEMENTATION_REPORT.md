@@ -79,7 +79,7 @@ PostgreSQL verification used a separate no-volume test container on host port 55
 
 - **Branch:** `implementation/careermatch-end-to-end-2026-11-08`.
 - **Starting implementation head:** `5860a2070055da6910244415a4819835f29d6ab6`.
-- **Session commit:** pending at report preparation; record the commit hash after commit in the delivery update.
+- **Session commits:** `0afdd60` (regression-test fixes), `07cf6ef` (documentation and CI dependency audit).
 - **PR:** [#40](https://github.com/dusssi/AI-Powered-Resume-Job-Matching-System/pull/40), to remain draft until all acceptance checks pass.
 - **Push/remote verification:** pending at report preparation.
 - **Merge:** not performed.
@@ -98,5 +98,5 @@ PostgreSQL verification used a separate no-volume test container on host port 55
 - [ ] Dependency vulnerability audit — **BLOCKED/PENDING** CI run.
 - [ ] Current GitHub Actions run — **PENDING** push.
 - [ ] Production deployment/security — **NOT TESTED**.
-- [ ] Commit and push branch; verify remote and update PR #40 — **PENDING**.
+- [ ] Push commits, verify remote and update PR #40 — **PENDING**.
 - [x] PR remains unmerged and in draft state at audit time.
