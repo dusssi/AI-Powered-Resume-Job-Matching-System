@@ -125,13 +125,14 @@ The workflow uses `GET /applications/jobs`, `POST /applications/save`,
 ownership and job target, application uniqueness, and the requirement for a
 resume version on every non-saved status are enforced by the API and database
 constraints. See [backend/migrations/README.md](backend/migrations/README.md)
-before considering the saved-opportunities migration; it has not been applied
-to Supabase and requires separate review and approval.
+before applying the ordered migration chain. It is intended for a fresh
+PostgreSQL 16 database; existing databases require a separately reviewed,
+backup-based adoption plan.
 
-Local Sprint 3 verification: dashboard tests 13/13; full Vitest 203 tests
-across 29 files; ESLint and production build passed; focused application
-lifecycle tests 11/11; full pytest 526 passed with 390 warnings. No Supabase
-migration was executed.
+GitHub Actions on baseline commit `6df1798`: backend tests passed and the
+PostgreSQL 16 migration integration job passed. The frontend lint/tests/build
+job failed at the AuthProvider React Hooks lint rule. A candidate fix is on the
+current implementation branch and requires a fresh CI run before release.
 
 ---
 
