@@ -289,6 +289,82 @@ def main() -> None:
         assert audit == ("candidate", "recruiter", other_user_id, "Integration test provisioning")
         print("PASS role changes are audited and non-admin actors are rejected")
 
+        role_target = "custom:" + "a" * 64
+        role_version_id = connection.execute(
+            """
+            INSERT INTO resume_versions (
+                user_id, source_resume_id, job_posting_id, external_job_id,
+                target_mode, target_role, job_target_key, job_title,
+                job_description, version_number, variant_name, content, analysis
+            ) VALUES (
+                %s, %s, NULL, NULL, 'role', 'Data Analyst', %s,
+                'Data Analyst', '', 1, 'Role draft', '{}'::jsonb, '{}'::jsonb
+            ) RETURNING id
+            """,
+            (user_id, resume_id, role_target),
+        ).fetchone()[0]
+        connection.execute(
+            """
+            INSERT INTO resume_versions (
+                user_id, source_resume_id, job_posting_id, external_job_id,
+                target_mode, target_role, job_target_key, job_title,
+                job_description, version_number, variant_name, content, analysis
+            ) VALUES (
+                %s, %s, NULL, NULL, 'description', 'Data Analyst', %s,
+                'Data Analyst', %s, 1, 'Pasted JD draft', '{}'::jsonb, '{}'::jsonb
+            )
+            """,
+            (user_id, resume_id, "custom:" + "b" * 64, "A verified job description with at least thirty characters."),
+        )
+        print("PASS role-only and pasted-description resume targets persist in PostgreSQL")
+
+        expect_error(
+            connection,
+            UniqueViolation,
+            """
+            INSERT INTO resume_versions (
+                user_id, source_resume_id, job_posting_id, external_job_id,
+                target_mode, target_role, job_target_key, job_title,
+                job_description, version_number, variant_name, content, analysis
+            ) VALUES (
+                %s, %s, NULL, NULL, 'role', 'Data Analyst', %s,
+                'Data Analyst', '', 1, 'Duplicate role draft', '{}'::jsonb, '{}'::jsonb
+            )
+            """,
+            (user_id, resume_id, role_target),
+        )
+        print("PASS custom-target version numbers remain unique")
+
+        expect_error(
+            connection,
+            CheckViolation,
+            """
+            INSERT INTO resume_versions (
+                user_id, source_resume_id, job_posting_id, external_job_id,
+                target_mode, target_role, job_target_key, job_title,
+                job_description, version_number, variant_name, content, analysis
+            ) VALUES (
+                %s, %s, NULL, NULL, 'role', '', 'custom:invalid',
+                'Invalid', '', 1, 'Invalid target', '{}'::jsonb, '{}'::jsonb
+            )
+            """,
+            (user_id, resume_id),
+        )
+        print("PASS malformed custom targets are rejected by PostgreSQL constraints")
+
+        expect_error(
+            connection,
+            CheckViolation,
+            """
+            INSERT INTO applications (
+                user_id, resume_version_id, job_target_key, job_title, status
+            ) VALUES (%s, NULL, %s, 'Role only', 'saved')
+            """,
+            (user_id, role_target),
+        )
+        assert role_version_id > 0
+        print("PASS role-only targets cannot enter the job application tracker")
+
         print("PostgreSQL migration integration: ALL CHECKS PASSED")
 
 

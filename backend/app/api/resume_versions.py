@@ -40,7 +40,16 @@ router = APIRouter(
 )
 
 
-def _load_inputs(db: Session, user_id: int, source_resume_id: int, external_job_id=None, job_posting_id=None):
+def _load_inputs(
+    db: Session,
+    user_id: int,
+    source_resume_id: int,
+    external_job_id=None,
+    job_posting_id=None,
+    target_mode=None,
+    target_role=None,
+    job_description=None,
+):
     resume = get_owned_resume(db, user_id, source_resume_id)
     if resume is None:
         raise HTTPException(status_code=404, detail="Source resume not found.")
@@ -50,6 +59,9 @@ def _load_inputs(db: Session, user_id: int, source_resume_id: int, external_job_
         source_resume_id=resume.id,
         external_job_id=external_job_id,
         job_posting_id=job_posting_id,
+        target_mode=target_mode,
+        target_role=target_role,
+        job_description=job_description,
     )
     if job is None:
         raise HTTPException(status_code=404, detail="Selected job not found.")
@@ -77,6 +89,9 @@ def preview_job_specific_resume(
         payload.source_resume_id,
         payload.external_job_id,
         payload.job_posting_id,
+        payload.target_mode,
+        payload.target_role,
+        payload.job_description,
     )
     return {
         **build_draft(resume, profile, job),
@@ -180,6 +195,9 @@ def create_resume_version(
         payload.source_resume_id,
         payload.external_job_id,
         payload.job_posting_id,
+        payload.target_mode,
+        payload.target_role,
+        payload.job_description,
     )
     # The parent lock serializes version allocation for the same source resume.
     get_owned_resume(db, user.id, resume.id, lock=True)
@@ -187,8 +205,7 @@ def create_resume_version(
         select(func.max(ResumeVersion.version_number)).where(
             ResumeVersion.user_id == user.id,
             ResumeVersion.source_resume_id == resume.id,
-            ResumeVersion.job_posting_id == job["job_posting_id"],
-            ResumeVersion.external_job_id == job["external_job_id"],
+            ResumeVersion.job_target_key == job["job_target_key"],
         )
     )
     generated_draft = build_draft(resume, profile, job)
@@ -203,6 +220,8 @@ def create_resume_version(
         source_resume_id=resume.id,
         job_posting_id=job["job_posting_id"],
         external_job_id=job["external_job_id"],
+        target_mode=job["target_mode"],
+        target_role=job["target_role"],
         job_target_key=job["job_target_key"],
         job_title=job["title"],
         job_company=job["company"],

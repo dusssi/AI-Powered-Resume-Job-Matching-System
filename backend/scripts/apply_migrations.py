@@ -21,6 +21,7 @@ MIGRATION_FILES = (
     "20261108_saved_opportunities_without_resume.sql",
     "20261109_blind_candidate_references.sql",
     "20261110_user_role_audit.sql",
+    "20261111_resume_custom_targets.sql",
 )
 
 

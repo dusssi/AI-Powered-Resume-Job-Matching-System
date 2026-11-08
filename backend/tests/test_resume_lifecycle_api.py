@@ -115,6 +115,118 @@ def _make_candidate_data(user):
         db.close()
 
 
+def _version_sections(preview):
+    return [
+        {
+            "heading": section["heading"],
+            "items": [{"text": item["text"]} for item in section["items"]],
+        }
+        for section in preview["sections"]
+    ]
+
+
+def test_role_only_resume_target_persists_context_without_changing_source(client):
+    candidate = _make_user()
+    resume_id, _external_id, source_text, _snapshot_id = _make_candidate_data(candidate)
+    headers = _headers(candidate)
+    target = {
+        "source_resume_id": resume_id,
+        "target_mode": "role",
+        "target_role": "  Data   Analyst  ",
+    }
+
+    preview = client.post("/resume-versions/preview", headers=headers, json=target)
+    assert preview.status_code == 200, preview.text
+    draft = preview.json()
+    assert draft["target_mode"] == "role"
+    assert draft["target_role"] == "Data Analyst"
+    assert draft["manual_review_required"] is True
+    assert draft["role_suggestions"]
+    assert all(item["verified"] is False for item in draft["role_suggestions"])
+    assert draft["generated_claims"] is False
+
+    create_payload = {
+        **target,
+        "variant_name": "Data Analyst role draft",
+        "sections": _version_sections(draft),
+    }
+    created = client.post("/resume-versions", headers=headers, json=create_payload)
+    assert created.status_code == 201, created.text
+    saved = created.json()
+    assert saved["target_mode"] == "role"
+    assert saved["target_role"] == "Data Analyst"
+    assert saved["job_title"] == "Data Analyst"
+    assert saved["job_description"] == ""
+    assert saved["job_posting_id"] is None
+    assert saved["external_job_id"] is None
+
+    second = client.post(
+        "/resume-versions",
+        headers=headers,
+        json={**create_payload, "variant_name": "Data Analyst role revision"},
+    )
+    assert second.status_code == 201, second.text
+    assert second.json()["version_number"] == 2
+
+    db = SessionLocal()
+    try:
+        source = db.get(Resume, resume_id)
+        assert source.extracted_text == source_text
+    finally:
+        db.close()
+
+
+def test_pasted_job_description_is_bounded_and_stored_with_each_version(client):
+    candidate = _make_user()
+    resume_id, _external_id, _source_text, _snapshot_id = _make_candidate_data(candidate)
+    headers = _headers(candidate)
+    description = (
+        "Required Skills\nPython, PostgreSQL, and Kubernetes.\n"
+        "Responsibilities\nBuild and maintain backend services."
+    )
+    target = {
+        "source_resume_id": resume_id,
+        "target_mode": "description",
+        "target_role": "Backend Engineer",
+        "job_description": description,
+    }
+
+    preview = client.post("/resume-versions/preview", headers=headers, json=target)
+    assert preview.status_code == 200, preview.text
+    draft = preview.json()
+    assert draft["target_mode"] == "description"
+    assert draft["target_role"] == "Backend Engineer"
+    assert draft["manual_review_required"] is False
+    assert {item["requirement"] for item in draft["gaps"]} >= {"kubernetes"}
+
+    created = client.post(
+        "/resume-versions",
+        headers=headers,
+        json={**target, "variant_name": "Pasted backend role", "sections": _version_sections(draft)},
+    )
+    assert created.status_code == 201, created.text
+    saved = created.json()
+    assert saved["target_mode"] == "description"
+    assert saved["target_role"] == "Backend Engineer"
+    assert saved["job_description"] == description
+    assert saved["job_posting_id"] is None
+    assert saved["external_job_id"] is None
+
+    too_short = client.post(
+        "/resume-versions/preview",
+        headers=headers,
+        json={**target, "job_description": "Short description"},
+    )
+    assert too_short.status_code == 422
+
+    too_long = client.post(
+        "/resume-versions/preview",
+        headers=headers,
+        json={**target, "job_description": "x" * 20_001},
+    )
+    assert too_long.status_code == 422
+
+
 def test_ats_analysis_uses_only_owned_resume_and_job_snapshot(client):
     owner = _make_user()
     stranger = _make_user()

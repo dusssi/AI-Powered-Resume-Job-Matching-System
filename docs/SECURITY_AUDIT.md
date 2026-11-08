@@ -23,7 +23,7 @@
 | Prompt injection | Resume/job text is untrusted and tools are bounded; expand adversarial tests and sanitize provider output. |
 | Blind hiring | Reviewed routes mask identity; test every response, search, error and export path across blind/non-blind postings. |
 | Secrets and logs | `.env` is ignored; history/log scan and production secret-store review are unverified. Never put secrets in frontend variables. |
-| Dependencies | No completed vulnerability scan is recorded for this run. Run pip/npm audit in CI and resolve findings explicitly. |
+| Dependencies | `backend/requirements.txt` uses `PyJWT>=2.15.1,<3.0`; `python-jose` and its transitive `ecdsa` dependency are removed. `python -m pip_audit -r backend/requirements.txt` completed with `No known vulnerabilities found`. Recheck GitHub Actions after the follow-up commit. |
 | Web protections | Production TLS, CSP/HSTS, exact deployed CORS origins and XSS review remain unverified. |
 | Database | Existing database adoption, backup restore and production access controls are unverified. |
 

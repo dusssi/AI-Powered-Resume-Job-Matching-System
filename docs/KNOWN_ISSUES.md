@@ -1,14 +1,13 @@
 # Known issues and blocked acceptance
 
-- **Approved PRD v4 source is unavailable in the repository.** Provide the approved document before claiming full requirements mapping.
-- **Default sandbox access to Docker is restricted.** The PostgreSQL verifier was run successfully after authorized access to a separate no-volume PostgreSQL 16 container. The existing Compose database was not modified.
-- **Full browser E2E suite is absent.** Component and API tests do not prove the whole candidate/recruiter journey.
-- **Production deployment is not configured.** Hosting, TLS, monitoring, persistent private resume storage, backup/restore and secret injection remain open.
-- **Existing database migration/adoption is unsupported by the fresh-database runner.** It requires inventory and rehearsal on a restored copy.
-- **External provider checks require credentials.** Adzuna and Copilot provider-backed behavior is not verified without configured valid keys and service access.
-- **Rate limiting, complete account recovery, token revocation and operational retention policy remain open security work.**
-- **Dependency vulnerability scan is pending.** The CI audit job is configured; this local environment lacks `pip-audit` and does not allow installing it from the package registry.
-- **DOCX quality checks are structural.** DOCX pagination/visual rendering is not performed by the current diagnostic service.
-- **Local Python reports `datetime.utcnow()` deprecation warnings and PyMuPDF's `fitz` compatibility warning.** These warnings do not fail the current tests but should be addressed before runtime upgrades.
+- **Approved PRD v4 source:** Reviewed in full from the user-supplied project document. Requirement mapping is in `PRD_REQUIREMENTS_TRACEABILITY.md`; remaining partial and untested criteria are listed there.
+- **Browser acceptance:** No full browser E2E or viewport matrix is configured. Component/API tests do not prove the complete candidate/recruiter journeys.
+- **Production deployment:** Hosting, TLS, monitoring, persistent private resume storage, backup/restore and secret injection remain open.
+- **Existing database migration/adoption:** Fresh PostgreSQL 16 migration validation passed in a disposable tmpfs-backed container. Existing database adoption still requires inventory and rehearsal on a restored copy; the project Compose database and volumes were not touched.
+- **External providers:** A read-only Adzuna query using configured credentials returned one result. Full search/matching journeys and provider link quality were not manually accepted. Copilot credentials are not configured, so its live provider behavior remains blocked.
+- **Security operations:** Rate limiting, complete account recovery, token revocation and an operational retention policy remain open work.
+- **Dependency scan:** `python -m pip_audit -r backend/requirements.txt` reported `No known vulnerabilities found`. GitHub Actions must be checked again after the follow-up commit.
+- **DOCX quality:** Current DOCX diagnostics are structural; pagination and visual rendering are not performed by the diagnostic service.
+- **Runtime warnings:** The full backend suite passes with 573 warnings, including `datetime.utcnow()` deprecations, Starlette's httpx TestClient deprecation and PyMuPDF's `fitz` compatibility warning.
 
-See [implementation audit](IMPLEMENTATION_AUDIT.md), [security audit](SECURITY_AUDIT.md) and [deployment guide](DEPLOYMENT_GUIDE.md) for scope and next steps.
+See [implementation audit](IMPLEMENTATION_AUDIT.md), [security audit](SECURITY_AUDIT.md), [PRD traceability](PRD_REQUIREMENTS_TRACEABILITY.md) and [deployment guide](DEPLOYMENT_GUIDE.md) for scope and next steps.

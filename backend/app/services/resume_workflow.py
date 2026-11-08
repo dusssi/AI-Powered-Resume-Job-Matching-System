@@ -1,5 +1,8 @@
 """Owner-scoped data assembly for ATS analysis and resume drafts."""
 
+import hashlib
+import json
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -54,10 +57,50 @@ def get_job_target(
     source_resume_id: int,
     external_job_id: str | None = None,
     job_posting_id: int | None = None,
+    target_mode: str | None = None,
+    target_role: str | None = None,
+    job_description: str | None = None,
 ) -> dict | None:
+    if target_mode in {"role", "description"}:
+        if external_job_id is not None or job_posting_id is not None:
+            return None
+        role = " ".join((target_role or "").split())
+        description = (job_description or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+        if not role or len(role) > 120:
+            return None
+        if target_mode == "role":
+            if job_description is not None:
+                return None
+        elif not 30 <= len(description) <= 20_000:
+            return None
+        target_identity = json.dumps(
+            {"mode": target_mode, "role": role, "description": description},
+            sort_keys=True,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        digest = hashlib.sha256(target_identity.encode("utf-8")).hexdigest()
+        return {
+            "job_posting_id": None,
+            "external_job_id": None,
+            "target_mode": target_mode,
+            "target_role": role,
+            "job_target_key": f"custom:{digest}",
+            "title": role,
+            "company": None,
+            "url": None,
+            "description": description,
+            "target_reference": f"custom:{digest}",
+            "is_application_target": False,
+        }
+
+    if target_mode not in (None, "job_posting", "external_job"):
+        return None
     if (external_job_id is None) == (job_posting_id is None):
         return None
     if job_posting_id is not None:
+        if target_mode == "external_job":
+            return None
         posting = db.scalar(
             select(JobPosting).where(
                 JobPosting.id == job_posting_id,
@@ -73,14 +116,19 @@ def get_job_target(
         return {
             "job_posting_id": posting.id,
             "external_job_id": None,
+            "target_mode": "job_posting",
+            "target_role": None,
             "job_target_key": f"posting:{posting.id}",
             "title": posting.title,
             "company": posting.company,
             "url": None,
             "description": description,
             "target_reference": f"job-posting:{posting.id}",
+            "is_application_target": True,
         }
 
+    if target_mode == "job_posting":
+        return None
     snapshot = db.scalar(
         select(MatchedJob).where(
             MatchedJob.user_id == user_id,
@@ -93,12 +141,15 @@ def get_job_target(
     return {
         "job_posting_id": None,
         "external_job_id": snapshot.external_id,
+        "target_mode": "external_job",
+        "target_role": None,
         "job_target_key": f"external:{snapshot.external_id}",
         "title": snapshot.title,
         "company": snapshot.company,
         "url": snapshot.url,
         "description": snapshot.description or "",
         "target_reference": f"external:{snapshot.external_id}",
+        "is_application_target": True,
     }
 
 
@@ -116,7 +167,7 @@ def build_analysis(resume: Resume, profile: dict, job: dict, *, resume_text: str
 
 
 def build_draft(resume: Resume, profile: dict, job: dict) -> dict:
-    return build_job_specific_draft(
+    draft = build_job_specific_draft(
         source_resume_id=resume.id,
         source_filename=resume.filename,
         source_text=resume.extracted_text or "",
@@ -125,3 +176,21 @@ def build_draft(resume: Resume, profile: dict, job: dict) -> dict:
         job_title=job["title"],
         job_reference=job["target_reference"],
     )
+    draft["target_mode"] = job["target_mode"]
+    draft["target_role"] = job["target_role"]
+    draft["role_suggestions"] = (
+        [
+            {
+                "type": "manual_review",
+                "verified": False,
+                "text": (
+                    "No job description was supplied. Review whether the selected source evidence "
+                    "supports this target role; add no facts that are absent from your resume or profile."
+                ),
+            }
+        ]
+        if job["target_mode"] == "role"
+        else []
+    )
+    draft["manual_review_required"] = job["target_mode"] == "role"
+    return draft

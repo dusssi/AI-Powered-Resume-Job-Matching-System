@@ -10,8 +10,13 @@ function ResumeAILab() {
   const externalJobId = params.get("external_job_id")
   const postingId = params.get("job_posting_id")
   const target = useMemo(() => ({ ...(externalJobId ? { external_job_id: externalJobId } : {}), ...(postingId ? { job_posting_id: Number(postingId) } : {}) }), [externalJobId, postingId])
+  const hasExistingTarget = Boolean(externalJobId || postingId)
   const [resumes, setResumes] = useState([])
   const [resumeId, setResumeId] = useState(resumeIdParam || "")
+  const [targetMode, setTargetMode] = useState(postingId ? "job_posting" : externalJobId ? "external_job" : "role")
+  const [targetRole, setTargetRole] = useState("")
+  const [jobDescription, setJobDescription] = useState("")
+  const [loadedTarget, setLoadedTarget] = useState(null)
   const [draft, setDraft] = useState(null)
   const [version, setVersion] = useState(null)
   const [versions, setVersions] = useState([])
@@ -43,7 +48,18 @@ function ResumeAILab() {
     setBusy(true); setError(""); setNotice("")
     try { await action() } catch (e) { setError(e.message || "The request could not be completed.") } finally { setBusy(false) }
   }
-  function requestBody() { return { source_resume_id: Number(resumeId), ...target } }
+  function requestBody() {
+    if (loadedTarget) return { ...loadedTarget, source_resume_id: Number(resumeId) }
+    if (targetMode === "role" || targetMode === "description") {
+      return {
+        source_resume_id: Number(resumeId),
+        target_mode: targetMode,
+        target_role: targetRole.trim(),
+        ...(targetMode === "description" ? { job_description: jobDescription.trim() } : {}),
+      }
+    }
+    return { source_resume_id: Number(resumeId), target_mode: targetMode, ...target }
+  }
   function save() { return run(async () => { const saved = await saveResumeVersion({ ...requestBody(), variant_name: variantName.trim(), sections: sections.map(({ heading, items }) => ({ heading, items: items.map(({ text }) => ({ text })) })) }); setVersion(saved); setVersions((current) => [saved, ...current.filter((item) => item.id !== saved.id)]); setNotice(`Saved version ${saved.version_number}. Original resume remains unchanged.`) }) }
   function approve() { if (!version) return; return run(async () => { const saved = await approveResumeVersion(version.id, confirmReviewed); setVersion(saved); setNotice("This resume version is approved and ready to apply.") }) }
   function exportFile(format) { if (!version) return; return run(async () => { const blob = await downloadResumeVersion(version.id, format); const url = URL.createObjectURL(blob); const anchor = document.createElement("a"); anchor.href = url; anchor.download = `resume-version-${version.id}.${format}`; anchor.click(); URL.revokeObjectURL(url) }) }
@@ -63,6 +79,19 @@ function ResumeAILab() {
   }
   function loadVersion(saved) {
     setVersion(saved)
+    const mode = saved.target_mode || (saved.job_posting_id ? "job_posting" : "external_job")
+    setTargetMode(mode)
+    setTargetRole(saved.target_role || saved.job_title || "")
+    setJobDescription(saved.job_description || "")
+    setLoadedTarget({
+      target_mode: mode,
+      ...(saved.job_posting_id ? { job_posting_id: saved.job_posting_id } : {}),
+      ...(saved.external_job_id ? { external_job_id: saved.external_job_id } : {}),
+      ...(mode === "role" || mode === "description" ? {
+        target_role: saved.target_role || saved.job_title,
+        ...(mode === "description" ? { job_description: saved.job_description || "" } : {}),
+      } : {}),
+    })
     setVariantName(saved.variant_name || "Job-specific draft")
     setConfirmReviewed(Boolean(saved.review_confirmed))
     setDraft({
@@ -84,12 +113,41 @@ function ResumeAILab() {
   function apply() { if (!version) return; return run(async () => { await submitCandidateApplication(version.id); setNotice("Application added to your tracker. Track its status in Applications.") }) }
 
   return <main className="mx-auto max-w-5xl space-y-5 px-4 py-8 sm:px-6">
-    <header><p className="text-sm font-medium uppercase tracking-wide text-ink-500">CareerMatch AI</p><h1 className="mt-1 text-3xl font-bold text-ink-950">Resume AI Lab</h1><p className="mt-2 text-sm text-ink-600">Review a source-based draft, save an immutable version, approve it yourself, then export or apply.</p></header>
+    <header><p className="text-sm font-medium uppercase tracking-wide text-ink-500">CareerMatch AI</p><h1 className="mt-1 text-3xl font-bold text-ink-950">Resume AI Lab</h1><p className="mt-2 text-sm text-ink-600">Review a source-based draft, save an immutable version, approve it yourself, then export or apply. Drafting uses a deterministic template grounded in your resume and profile evidence; it does not use a generative model to rewrite facts.</p></header>
     {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-800">{error}</p>}{notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-emerald-800">{notice}</p>}
-    <Card className="space-y-4 p-5"><div className="grid gap-4 sm:grid-cols-2"><label className="text-sm font-medium">Source resume<select className="mt-1 block w-full rounded-lg border p-2" value={resumeId} onChange={(e) => { setResumeId(e.target.value); setVersions([]); setCompareVersionId(""); setDraft(null); setVersion(null); setQualityReport(null) }}><option value="">Select resume</option>{resumes.map((resume) => <option key={resume.id} value={resume.id}>{resume.original_filename || `Resume ${resume.id}`}</option>)}</select></label><p className="text-sm text-ink-600">Selected job: {externalJobId || (postingId ? `Recruiter posting #${postingId}` : "Missing job target")}</p></div><label className="block text-sm font-medium">Variant name<input className="mt-1 block w-full rounded-lg border p-2" value={variantName} maxLength={80} onChange={(e) => setVariantName(e.target.value)} /></label><Button disabled={busy || !resumeId || !variantName.trim() || !Object.keys(target).length} onClick={() => run(async () => { const data = await previewResumeDraft(requestBody()); setDraft(data); setVersion(null); setConfirmReviewed(false); setNotice("Draft generated. Review every statement and edit as needed.") })}>{busy ? "Working…" : "Analyze and generate draft"}</Button></Card>
-    {draft && <><Card className="p-5"><h2 className="text-lg font-semibold">ATS-style comparison</h2><p className="mt-1 text-3xl font-bold text-brand-700">Original {draft.analysis?.overall_score ?? "—"}/100</p><p className="text-xs text-ink-500">Deterministic text comparison, not a proprietary ATS score or factual verification.</p><div className="mt-4 grid gap-3 sm:grid-cols-2">{Object.entries(draft.analysis?.dimensions || {}).map(([name, dim]) => <div key={name} className="rounded-lg bg-ink-50 p-3"><strong>{name.replaceAll("_", " ")}: {dim.score ?? "Unavailable"}</strong><p className="mt-1 text-xs text-ink-600">{dim.explanation}</p></div>)}</div></Card>
+    <Card className="space-y-4 p-5">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="text-sm font-medium">Source resume
+          <select className="mt-1 block w-full rounded-lg border p-2" value={resumeId} onChange={(e) => { setResumeId(e.target.value); setVersions([]); setCompareVersionId(""); setDraft(null); setVersion(null); setLoadedTarget(null); setQualityReport(null) }}>
+            <option value="">Select resume</option>
+            {resumes.map((resume) => <option key={resume.id} value={resume.id}>{resume.original_filename || `Resume ${resume.id}`}</option>)}
+          </select>
+        </label>
+        <label className="text-sm font-medium">Draft target
+          <select aria-label="Draft target" className="mt-1 block w-full rounded-lg border p-2" value={targetMode} onChange={(e) => { setTargetMode(e.target.value); setLoadedTarget(null); setDraft(null); setVersion(null) }}>
+            {hasExistingTarget && <option value={postingId ? "job_posting" : "external_job"}>{postingId ? `Recruiter posting #${postingId}` : `Matched job ${externalJobId}`}</option>}
+            {loadedTarget && !hasExistingTarget && (targetMode === "job_posting" || targetMode === "external_job") && <option value={targetMode}>{targetMode === "job_posting" ? "Saved recruiter posting" : "Saved matched job"}</option>}
+            <option value="role">Role only</option>
+            <option value="description">Pasted job description</option>
+          </select>
+        </label>
+      </div>
+      {(targetMode === "role" || targetMode === "description") && <label className="block text-sm font-medium">Target role or domain
+        <input aria-label="Target role or domain" className="mt-1 block w-full rounded-lg border p-2" value={targetRole} maxLength={120} onChange={(e) => { setTargetRole(e.target.value); setLoadedTarget(null) }} placeholder="For example, Data Analyst" />
+      </label>}
+      {targetMode === "description" && <label className="block text-sm font-medium">Job description
+        <textarea aria-label="Job description" className="mt-1 min-h-40 w-full rounded-lg border p-3" value={jobDescription} maxLength={20000} onChange={(e) => { setJobDescription(e.target.value); setLoadedTarget(null) }} placeholder="Paste the job description (30 to 20,000 characters)." />
+        <span className="mt-1 block text-xs text-ink-500">{jobDescription.length}/20,000 characters; at least 30 are required.</span>
+      </label>}
+      {(targetMode === "job_posting" || targetMode === "external_job") && <p className="text-sm text-ink-600">Selected existing job: {loadedTarget ? version?.job_title : externalJobId || (postingId ? `Recruiter posting #${postingId}` : "Not selected")}</p>}
+      <label className="block text-sm font-medium">Variant name
+        <input className="mt-1 block w-full rounded-lg border p-2" value={variantName} maxLength={80} onChange={(e) => setVariantName(e.target.value)} />
+      </label>
+      <Button disabled={busy || !resumeId || !variantName.trim() || ((targetMode === "role" || targetMode === "description") && !targetRole.trim()) || (targetMode === "description" && jobDescription.trim().length < 30) || ((targetMode === "job_posting" || targetMode === "external_job") && !loadedTarget && !hasExistingTarget)} onClick={() => run(async () => { const data = await previewResumeDraft(requestBody()); setDraft(data); setVersion(null); setConfirmReviewed(false); setNotice("Draft generated. Review every statement and edit as needed.") })}>{busy ? "Working…" : "Analyze and generate draft"}</Button>
+    </Card>
+    {draft && <>{draft.manual_review_required && <Card className="border-amber-300 bg-amber-50 p-5" role="note"><h2 className="font-semibold text-amber-950">Role-based draft requires manual review</h2><p className="mt-1 text-sm text-amber-900">This deterministic baseline only reorganizes source resume and profile evidence. It does not infer role requirements or rewrite facts.</p>{draft.role_suggestions?.map((suggestion, index) => <p key={index} className="mt-2 text-sm text-amber-900">Unverified suggestion: {suggestion.text}</p>)}</Card>}<Card className="p-5"><h2 className="text-lg font-semibold">ATS-style comparison</h2><p className="mt-1 text-3xl font-bold text-brand-700">Original {draft.analysis?.overall_score ?? "—"}/100</p><p className="text-xs text-ink-500">Deterministic text comparison, not a proprietary ATS score or factual verification.</p><div className="mt-4 grid gap-3 sm:grid-cols-2">{Object.entries(draft.analysis?.dimensions || {}).map(([name, dim]) => <div key={name} className="rounded-lg bg-ink-50 p-3"><strong>{name.replaceAll("_", " ")}: {dim.score ?? "Unavailable"}</strong><p className="mt-1 text-xs text-ink-600">{dim.explanation}</p></div>)}</div></Card>
       {sections.map((section, si) => <Card key={section.heading} className="space-y-3 p-5"><h2 className="text-lg font-semibold">{section.heading}</h2>{section.items.map((item, ii) => <div key={`${si}-${ii}`}><textarea aria-label={`${section.heading} item ${ii + 1}`} className="min-h-20 w-full rounded-lg border border-ink-200 p-3 text-sm" value={item.text} onChange={(e) => editItem(si, ii, e.target.value)} />{item.evidence?.length > 0 && <details className="mt-1 text-xs text-ink-600"><summary className="cursor-pointer">View source evidence ({item.evidence.length})</summary><ul className="mt-2 space-y-2">{item.evidence.map((source, index) => <li key={`${source.source_type}-${source.source_id}-${source.field}-${index}`} className="rounded bg-ink-50 p-2"><strong>{source.source_type} · {source.field}</strong><p className="mt-1 whitespace-pre-wrap">{source.excerpt}</p></li>)}</ul></details>}</div>)}</Card>)}
-      <Card className="space-y-3 p-5"><p className="text-sm text-ink-700">Unsupported claims: {draft.unsupported_claims?.length ?? draft.unsupported_count ?? 0}. Review-required items: {draft.review_claims?.length ?? draft.review_count ?? 0}. Only save claims you can support.</p><Button disabled={busy} onClick={save}>Save new version</Button>{version && <div className="flex flex-wrap items-center gap-3"><span className="text-sm">Version {version.version_number} · {version.approval_status}</span>{version.approval_status !== "approved" && <span className="text-xs text-ink-500">Approve this version before exporting or applying.</span>}{version.content.review_count > 0 && <label className="text-sm"><input type="checkbox" checked={confirmReviewed} onChange={(e) => setConfirmReviewed(e.target.checked)} /> I manually reviewed partially matched statements</label>}<Button disabled={busy || version.approval_status === "approved"} onClick={approve}>Approve this version</Button><Button variant="secondary" disabled={busy || version.approval_status !== "approved"} onClick={() => exportFile("docx")}>Export DOCX</Button><Button variant="secondary" disabled={busy || version.approval_status !== "approved"} onClick={() => exportFile("pdf")}>Export PDF</Button>{version.job_posting_id && <Button disabled={busy || version.approval_status !== "approved"} onClick={apply}>Apply with approved version</Button>}</div>}</Card></>}
+      <Card className="space-y-3 p-5"><p className="text-sm text-ink-700">Unsupported claims: {draft.unsupported_claims?.length ?? draft.unsupported_count ?? 0}. Review-required items: {draft.review_claims?.length ?? draft.review_count ?? 0}. Only save claims you can support.</p><Button disabled={busy} onClick={save}>Save new version</Button>{version && <div className="flex flex-wrap items-center gap-3"><span className="text-sm">Version {version.version_number} · {version.approval_status}</span>{version.approval_status !== "approved" && <span className="text-xs text-ink-500">Approve this version before exporting or applying.</span>}{version.content.review_count > 0 && <label className="text-sm"><input type="checkbox" checked={confirmReviewed} onChange={(e) => setConfirmReviewed(e.target.checked)} /> I manually reviewed partially matched statements</label>}<Button disabled={busy || version.approval_status === "approved"} onClick={approve}>Approve this version</Button><Button variant="secondary" disabled={busy || version.approval_status !== "approved"} onClick={() => exportFile("docx")}>Export DOCX</Button><Button variant="secondary" disabled={busy || version.approval_status !== "approved"} onClick={() => exportFile("pdf")}>Export PDF</Button>{(version.job_posting_id || version.external_job_id) && <Button disabled={busy || version.approval_status !== "approved"} onClick={apply}>Apply with approved version</Button>}</div>}</Card></>}
     {resumeId && <Card className="space-y-3 p-5">
       <div><h2 className="text-lg font-semibold">Resume version history</h2><p className="text-xs text-ink-500">Every save creates a new immutable snapshot. Loading a version never overwrites it.</p></div>
       {versions.length === 0 ? <p className="text-sm text-ink-600">No saved versions for this source resume yet.</p> : <ul className="space-y-2">{versions.map((saved) => <li key={saved.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ink-200 p-3"><div><p className="text-sm font-medium">v{saved.version_number} · {saved.variant_name}</p><p className="text-xs text-ink-500">{saved.approval_status} · {saved.created_at ? new Date(saved.created_at).toLocaleString() : "Date unavailable"}</p></div><div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => loadVersion(saved)}>Load version</Button><Button size="sm" variant="secondary" disabled={Boolean(qualityLoading)} onClick={() => reviewQuality(saved, "pdf")}>{qualityLoading === `${saved.id}:pdf` ? "Checking PDF…" : "Review PDF"}</Button><Button size="sm" variant="secondary" disabled={Boolean(qualityLoading)} onClick={() => reviewQuality(saved, "docx")}>{qualityLoading === `${saved.id}:docx` ? "Checking DOCX…" : "Review DOCX"}</Button></div></li>)}</ul>}

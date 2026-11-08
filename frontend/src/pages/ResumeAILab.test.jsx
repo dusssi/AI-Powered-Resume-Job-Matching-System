@@ -45,9 +45,9 @@ const savedVersion = {
   analysis: { optimized: { overall_score: 80 } },
 }
 
-function renderLab() {
+function renderLab(initialEntry = "/resume-lab?resume_id=1&job_posting_id=42") {
   return render(
-    <MemoryRouter initialEntries={["/resume-lab?resume_id=1&job_posting_id=42"]}>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <Routes>
         <Route path="/resume-lab" element={<ResumeAILab />} />
       </Routes>
@@ -111,5 +111,72 @@ describe("Resume AI Lab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Load version" }))
     expect(await screen.findByText(/Saving edits will create a new immutable version/)).toBeTruthy()
     expect(screen.getByRole("textbox", { name: "Skills item 1" }).value).toBe("Python")
+  })
+
+  it("supports role-only drafts and labels role guidance as unverified", async () => {
+    api.previewResumeDraft.mockResolvedValueOnce({
+      ...draft,
+      target_mode: "role",
+      target_role: "Data Analyst",
+      manual_review_required: true,
+      role_suggestions: [{ verified: false, text: "Only add supported source facts." }],
+    })
+    api.saveResumeVersion.mockResolvedValueOnce({
+      ...savedVersion,
+      job_posting_id: null,
+      external_job_id: null,
+      target_mode: "role",
+      target_role: "Data Analyst",
+      job_title: "Data Analyst",
+      job_description: "",
+    })
+    renderLab("/resume-lab?resume_id=1")
+
+    await screen.findByText("resume.pdf")
+    expect(screen.getByText(/deterministic template grounded in your resume and profile evidence/)).toBeTruthy()
+    fireEvent.change(screen.getByRole("textbox", { name: "Target role or domain" }), {
+      target: { value: "Data Analyst" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Analyze and generate draft" }))
+
+    expect(await screen.findByText(/Role-based draft requires manual review/)).toBeTruthy()
+    expect(screen.getByText(/Unverified suggestion: Only add supported source facts/)).toBeTruthy()
+    expect(api.previewResumeDraft).toHaveBeenCalledWith({
+      source_resume_id: 1,
+      target_mode: "role",
+      target_role: "Data Analyst",
+    })
+
+    fireEvent.click(screen.getByRole("button", { name: "Save new version" }))
+    await waitFor(() => expect(api.saveResumeVersion).toHaveBeenCalledWith(expect.objectContaining({
+      source_resume_id: 1,
+      target_mode: "role",
+      target_role: "Data Analyst",
+    })))
+    expect(screen.queryByRole("button", { name: "Apply with approved version" })).toBeNull()
+  })
+
+  it("supports bounded pasted job descriptions as a separate target mode", async () => {
+    renderLab("/resume-lab?resume_id=1")
+
+    await screen.findByText("resume.pdf")
+    fireEvent.change(screen.getByRole("combobox", { name: "Draft target" }), {
+      target: { value: "description" },
+    })
+    fireEvent.change(screen.getByRole("textbox", { name: "Target role or domain" }), {
+      target: { value: "Backend Engineer" },
+    })
+    const description = "Required: Python and PostgreSQL. Build and maintain backend services safely."
+    fireEvent.change(screen.getByRole("textbox", { name: "Job description" }), {
+      target: { value: description },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Analyze and generate draft" }))
+
+    await waitFor(() => expect(api.previewResumeDraft).toHaveBeenCalledWith({
+      source_resume_id: 1,
+      target_mode: "description",
+      target_role: "Backend Engineer",
+      job_description: description,
+    }))
   })
 })

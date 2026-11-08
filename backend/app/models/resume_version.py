@@ -1,4 +1,4 @@
-"""Immutable candidate-owned resume snapshots for a specific job target."""
+"""Immutable candidate-owned resume snapshots for a target role or job."""
 
 from datetime import datetime
 
@@ -29,12 +29,16 @@ class ResumeVersion(Base):
     __tablename__ = "resume_versions"
     __table_args__ = (
         CheckConstraint(
-            "(job_posting_id IS NOT NULL) <> (external_job_id IS NOT NULL)",
-            name="ck_resume_versions_exactly_one_job_target",
-        ),
-        CheckConstraint(
-            "(job_posting_id IS NOT NULL AND job_target_key = 'posting:' || CAST(job_posting_id AS VARCHAR)) OR "
-            "(external_job_id IS NOT NULL AND job_target_key = 'external:' || external_job_id)",
+            "(target_mode = 'job_posting' AND job_posting_id IS NOT NULL AND external_job_id IS NULL "
+            "AND job_target_key = 'posting:' || CAST(job_posting_id AS VARCHAR)) OR "
+            "(target_mode = 'external_job' AND job_posting_id IS NULL AND external_job_id IS NOT NULL "
+            "AND job_target_key = 'external:' || external_job_id) OR "
+            "(target_mode = 'role' AND job_posting_id IS NULL AND external_job_id IS NULL "
+            "AND target_role IS NOT NULL AND length(trim(target_role)) > 0 AND job_description = '' "
+            "AND job_target_key LIKE 'custom:%') OR "
+            "(target_mode = 'description' AND job_posting_id IS NULL AND external_job_id IS NULL "
+            "AND target_role IS NOT NULL AND length(trim(target_role)) > 0 "
+            "AND length(job_description) BETWEEN 30 AND 20000 AND job_target_key LIKE 'custom:%')",
             name="ck_resume_versions_target_key_matches_target",
         ),
         CheckConstraint(
@@ -52,6 +56,13 @@ class ResumeVersion(Base):
             postgresql_where=text("external_job_id IS NOT NULL"),
         ),
         UniqueConstraint("id", "user_id", "job_target_key", name="uq_resume_versions_id_owner_target"),
+        UniqueConstraint(
+            "user_id",
+            "source_resume_id",
+            "job_target_key",
+            "version_number",
+            name="uq_resume_versions_owner_source_target_number",
+        ),
         Index(
             "uq_resume_versions_owner_source_posting_number",
             "user_id",
@@ -81,6 +92,10 @@ class ResumeVersion(Base):
     # MatchedJob rows are replaced on each match refresh, so external job
     # identity and its reviewed description are stored as a stable snapshot.
     external_job_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    target_mode: Mapped[str] = mapped_column(
+        String(24), default="job_posting", server_default="job_posting", nullable=False
+    )
+    target_role: Mapped[str | None] = mapped_column(String(255), nullable=True)
     job_target_key: Mapped[str] = mapped_column(String(120), nullable=False)
     job_title: Mapped[str] = mapped_column(String(255), nullable=False)
     job_company: Mapped[str | None] = mapped_column(String(255))

@@ -6,7 +6,11 @@ function Navbar() {
   const navigate = useNavigate()
   const { isAuthenticated, user, logout } = useAuth()
   const isCandidate = user?.role === "candidate"
-  const isActive = (path) => path === "/" ? location.pathname === path : location.pathname === path || location.pathname.startsWith(`${path}/`)
+  const isActive = (path) => path === "/"
+    ? location.pathname === path
+    : path === "/recruiter"
+      ? location.pathname === path || location.pathname.startsWith("/recruiter/jobs/")
+      : location.pathname === path || location.pathname.startsWith(`${path}/`)
   const linkClass = (path) => `inline-flex min-h-10 items-center rounded-full px-4 py-2 text-sm font-medium transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 ${isActive(path) ? "bg-brand-50 text-brand-800 shadow-sm" : "text-ink-600 hover:bg-ink-50 hover:text-ink-950"}`
 
   function handleLogout() {
@@ -52,6 +56,7 @@ function Navbar() {
                 ) : (
                   <>
                     <Link to="/recruiter" className={linkClass("/recruiter")} aria-current={isActive("/recruiter") ? "page" : undefined}>Workspace</Link>
+                    <Link to="/recruiter/analytics" className={linkClass("/recruiter/analytics")} aria-current={isActive("/recruiter/analytics") ? "page" : undefined}>Analytics</Link>
                     <Link to="/recruiter/candidates" className={linkClass("/recruiter/candidates")} aria-current={isActive("/recruiter/candidates") ? "page" : undefined}>Candidates</Link>
                   </>
                 )}
