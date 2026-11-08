@@ -76,6 +76,7 @@ from backend.app.models import (  # noqa: E402
     User,
 )
 from backend.app.services.security import create_access_token  # noqa: E402
+from backend.app.models.recruiter import Shortlist  # noqa: E402
 
 
 @pytest.fixture
@@ -975,3 +976,63 @@ def test_shortlist_status_shown_in_ranking(client):
 
     entry = next(c for c in ranked if c["user_id"] == candidate.id)
     assert entry["shortlist_status"] == "shortlisted"
+
+
+
+# ---------------------------------------------------------------------
+# Recruiter operational analytics
+# ---------------------------------------------------------------------
+
+def test_recruiter_analytics_counts_only_owned_persisted_records(client):
+    owner = _seed_user("recruiter", "Analytics Owner")
+    other_recruiter = _seed_user("recruiter", "Other Recruiter")
+    own_posting = _seed_posting(owner.id)
+    other_posting = _seed_posting(other_recruiter.id)
+
+    applied_candidate = _seed_candidate("Applied Candidate", ["Python"], "Python APIs")
+    saved_candidate = _seed_candidate("Saved Candidate", ["SQL"], "SQL reporting")
+    other_candidate = _seed_candidate("Other Candidate", ["Python"], "Python APIs")
+
+    _seed_application(applied_candidate, own_posting, status="applied")
+    _seed_saved_opportunity(saved_candidate, own_posting)
+    _seed_application(other_candidate, other_posting, status="applied")
+
+    session = SessionLocal()
+    try:
+        session.add(
+            Shortlist(
+                job_posting_id=own_posting.id,
+                candidate_user_id=applied_candidate.id,
+                status="shortlisted",
+                note="Reviewed by recruiter.",
+            )
+        )
+        session.add(
+            Shortlist(
+                job_posting_id=other_posting.id,
+                candidate_user_id=other_candidate.id,
+                status="shortlisted",
+            )
+        )
+        session.commit()
+    finally:
+        session.close()
+
+    response = client.get("/recruiter/analytics", headers=_auth(owner))
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    assert body["jobs"] == {"total": 1, "active": 1}
+    assert body["applications"]["total"] == 1
+    assert body["applications"]["by_status"] == {"applied": 1}
+    assert body["shortlist"]["total"] == 1
+    assert body["shortlist"]["by_status"] == {"shortlisted": 1}
+    assert "candidate_user_id" not in str(body)
+    assert applied_candidate.id not in body
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_recruiter_analytics_requires_recruiter_role(client):
+    candidate = _seed_candidate("Candidate", ["Python"])
+    response = client.get("/recruiter/analytics", headers=_auth(candidate))
+    assert response.status_code == 403
