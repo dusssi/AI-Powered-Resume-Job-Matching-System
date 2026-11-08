@@ -33,7 +33,6 @@ from ..models.application import (
 from ..models.recruiter import (
     JobPosting,
     Shortlist,
-    SHORTLIST_STATUSES,
 )
 from ..models.resume_version import ResumeVersion
 from ..models.user import ROLE_CANDIDATE, User
