@@ -311,6 +311,8 @@ def export_saved_resume_version(
     )
     if version is None:
         raise HTTPException(status_code=404, detail="Resume version not found.")
+    if version.approval_status != "approved" or version.approved_at is None:
+        raise HTTPException(status_code=409, detail="Approve this resume version before exporting.")
     try:
         payload, media_type, filename, _validation = export_resume(version, export_format)
     except ValueError as exc:
