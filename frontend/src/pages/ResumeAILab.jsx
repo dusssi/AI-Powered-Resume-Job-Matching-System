@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
 import Card from "../components/ui/Card"
 import Button from "../components/ui/Button"
@@ -20,6 +20,9 @@ function ResumeAILab() {
   const [draft, setDraft] = useState(null)
   const [version, setVersion] = useState(null)
   const [versions, setVersions] = useState([])
+  const [versionsLoading, setVersionsLoading] = useState(Boolean(resumeIdParam))
+  const [versionsError, setVersionsError] = useState("")
+  const historyRequestId = useRef(0)
   const [variantName, setVariantName] = useState("Job-specific draft")
   const [compareVersionId, setCompareVersionId] = useState("")
   const [qualityReport, setQualityReport] = useState(null)
@@ -29,16 +32,29 @@ function ResumeAILab() {
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
 
-  useEffect(() => { getMyResumes().then((rows) => { setResumes(rows || []); if (!resumeIdParam && rows?.length) setResumeId(String(rows[0].id)) }).catch((e) => setError(e.message)) }, [resumeIdParam])
+  useEffect(() => { getMyResumes().then((rows) => { setResumes(rows || []); if (!resumeIdParam && rows?.length) { setResumeId(String(rows[0].id)); setVersionsLoading(true) } }).catch((e) => setError(e.message)) }, [resumeIdParam])
 
   useEffect(() => {
+    if (!resumeId) return undefined
     let active = true
-    if (!resumeId) return () => { active = false }
+    const requestId = ++historyRequestId.current
     listResumeVersions(Number(resumeId))
-      .then((rows) => { if (active) setVersions(Array.isArray(rows) ? rows : []) })
-      .catch((e) => { if (active) setError(e.message || "Could not load resume version history.") })
-    return () => { active = false }
+      .then((rows) => { if (active && requestId === historyRequestId.current) setVersions(Array.isArray(rows) ? rows : []) })
+      .catch((e) => { if (active && requestId === historyRequestId.current) { setVersions([]); setVersionsError(e.message || "Could not load resume version history.") } })
+      .finally(() => { if (active && requestId === historyRequestId.current) setVersionsLoading(false) })
+    return () => { active = false; historyRequestId.current += 1 }
   }, [resumeId])
+
+  function retryVersions() {
+    if (!resumeId) return
+    setVersionsLoading(true)
+    setVersionsError("")
+    const requestId = ++historyRequestId.current
+    listResumeVersions(Number(resumeId))
+      .then((rows) => { if (requestId === historyRequestId.current) setVersions(Array.isArray(rows) ? rows : []) })
+      .catch((e) => { if (requestId === historyRequestId.current) { setVersions([]); setVersionsError(e.message || "Could not load resume version history.") } })
+      .finally(() => { if (requestId === historyRequestId.current) setVersionsLoading(false) })
+  }
 
   const sections = draft?.sections || []
   function editItem(sectionIndex, itemIndex, text) {
@@ -118,7 +134,7 @@ function ResumeAILab() {
     <Card className="space-y-4 p-5">
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="text-sm font-medium">Source resume
-          <select className="mt-1 block w-full rounded-lg border p-2" value={resumeId} onChange={(e) => { setResumeId(e.target.value); setVersions([]); setCompareVersionId(""); setDraft(null); setVersion(null); setLoadedTarget(null); setQualityReport(null) }}>
+          <select className="mt-1 block w-full rounded-lg border p-2" value={resumeId} onChange={(e) => { const nextResumeId = e.target.value; setResumeId(nextResumeId); setVersions([]); setVersionsError(""); setVersionsLoading(Boolean(nextResumeId)); setCompareVersionId(""); setDraft(null); setVersion(null); setLoadedTarget(null); setQualityReport(null) }}>
             <option value="">Select resume</option>
             {resumes.map((resume) => <option key={resume.id} value={resume.id}>{resume.original_filename || `Resume ${resume.id}`}</option>)}
           </select>
@@ -150,7 +166,10 @@ function ResumeAILab() {
       <Card className="space-y-3 p-5"><p className="text-sm text-ink-700">Unsupported claims: {draft.unsupported_claims?.length ?? draft.unsupported_count ?? 0}. Review-required items: {draft.review_claims?.length ?? draft.review_count ?? 0}. Only save claims you can support.</p><Button disabled={busy} onClick={save}>Save new version</Button>{version && <div className="flex flex-wrap items-center gap-3"><span className="text-sm">Version {version.version_number} · {version.approval_status}</span>{version.approval_status !== "approved" && <span className="text-xs text-ink-500">Approve this version before exporting or applying.</span>}{version.content.review_count > 0 && <label className="text-sm"><input type="checkbox" checked={confirmReviewed} onChange={(e) => setConfirmReviewed(e.target.checked)} /> I manually reviewed partially matched statements</label>}<Button disabled={busy || version.approval_status === "approved"} onClick={approve}>Approve this version</Button><Button variant="secondary" disabled={busy || version.approval_status !== "approved"} onClick={() => exportFile("docx")}>Export DOCX</Button><Button variant="secondary" disabled={busy || version.approval_status !== "approved"} onClick={() => exportFile("pdf")}>Export PDF</Button>{(version.job_posting_id || version.external_job_id) && <Button disabled={busy || version.approval_status !== "approved"} onClick={apply}>Apply with approved version</Button>}</div>}</Card></>}
     {resumeId && <Card className="space-y-3 p-5">
       <div><h2 className="text-lg font-semibold">Resume version history</h2><p className="text-xs text-ink-500">Every save creates a new immutable snapshot. Loading a version never overwrites it.</p></div>
-      {versions.length === 0 ? <p className="text-sm text-ink-600">No saved versions for this source resume yet.</p> : <ul className="space-y-2">{versions.map((saved) => <li key={saved.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ink-200 p-3"><div><p className="text-sm font-medium">v{saved.version_number} · {saved.variant_name}</p><p className="text-xs text-ink-500">{saved.approval_status} · {saved.created_at ? new Date(saved.created_at).toLocaleString() : "Date unavailable"}</p></div><div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => loadVersion(saved)}>Load version</Button><Button size="sm" variant="secondary" disabled={Boolean(qualityLoading)} onClick={() => reviewQuality(saved, "pdf")}>{qualityLoading === `${saved.id}:pdf` ? "Checking PDF…" : "Review PDF"}</Button><Button size="sm" variant="secondary" disabled={Boolean(qualityLoading)} onClick={() => reviewQuality(saved, "docx")}>{qualityLoading === `${saved.id}:docx` ? "Checking DOCX…" : "Review DOCX"}</Button></div></li>)}</ul>}
+      {versionsLoading && <p role="status" className="text-sm text-ink-600">Loading saved versions…</p>}
+      {versionsError && <div role="alert" className="space-y-2"><p className="text-sm text-rose-800">{versionsError}</p><Button size="sm" variant="secondary" disabled={versionsLoading} onClick={retryVersions}>Retry version history</Button></div>}
+      {!versionsLoading && !versionsError && versions.length === 0 && <p className="text-sm text-ink-600">No saved versions for this source resume yet.</p>}
+      {!versionsError && versions.length > 0 && <ul className="space-y-2">{versions.map((saved) => <li key={saved.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ink-200 p-3"><div><p className="text-sm font-medium">v{saved.version_number} · {saved.variant_name}</p><p className="text-xs text-ink-500">{saved.approval_status} · {saved.created_at ? new Date(saved.created_at).toLocaleString() : "Date unavailable"}</p></div><div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => loadVersion(saved)}>Load version</Button><Button size="sm" variant="secondary" disabled={Boolean(qualityLoading)} onClick={() => reviewQuality(saved, "pdf")}>{qualityLoading === `${saved.id}:pdf` ? "Checking PDF…" : "Review PDF"}</Button><Button size="sm" variant="secondary" disabled={Boolean(qualityLoading)} onClick={() => reviewQuality(saved, "docx")}>{qualityLoading === `${saved.id}:docx` ? "Checking DOCX…" : "Review DOCX"}</Button></div></li>)}</ul>}
       {qualityReport && <section className="rounded-xl border border-ink-200 bg-ink-50 p-4" aria-live="polite"><h3 className="text-sm font-semibold">Export quality report · {qualityReport.export_format.toUpperCase()} · version {qualityReport.version_number}</h3><p className="mt-2 text-sm">Text coverage: {Math.round((qualityReport.validation?.word_coverage || 0) * 100)}% · Pages: {qualityReport.layout?.page_count ?? "Not available"}</p><p className="mt-1 text-xs text-ink-600">Layout check: {qualityReport.layout?.layout_check || "Not available"} · Rendered pages: {qualityReport.visual_render?.rendered_page_count ?? "Not rendered"}</p><p className="mt-2 text-xs text-ink-600">{qualityReport.disclaimer}</p><p className="mt-1 text-xs font-semibold text-amber-800">Human review required. Open the exported document before using it.</p></section>}
       {draft && versions.length > 0 && <div className="space-y-2 border-t border-ink-200 pt-3"><label className="block text-sm font-medium">Compare current draft with a saved version<select className="mt-1 block w-full rounded-lg border p-2" value={compareVersionId} onChange={(e) => setCompareVersionId(e.target.value)}><option value="">Choose a version</option>{versions.map((saved) => <option key={saved.id} value={saved.id}>v{saved.version_number} · {saved.variant_name}</option>)}</select></label>{comparedVersion && <div className="grid gap-3 md:grid-cols-2"><div className="min-w-0 rounded-lg bg-ink-50 p-3"><h3 className="text-sm font-semibold">Saved v{comparedVersion.version_number}</h3><pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap text-xs">{snapshotText(comparedVersion)}</pre></div><div className="min-w-0 rounded-lg bg-ink-50 p-3"><h3 className="text-sm font-semibold">Current draft</h3><pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap text-xs">{sections.map((section) => `${section.heading}\n${section.items.map((item) => item.text).join("\n")}`).join("\n\n")}</pre></div></div>}</div>}
     </Card>}

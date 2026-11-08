@@ -113,6 +113,20 @@ describe("Resume AI Lab", () => {
     expect(screen.getByRole("textbox", { name: "Skills item 1" }).value).toBe("Python")
   })
 
+  it("keeps version-history failures distinct and retries the owner-scoped request", async () => {
+    api.listResumeVersions
+      .mockRejectedValueOnce(new Error("History unavailable"))
+      .mockResolvedValueOnce([savedVersion])
+    renderLab()
+
+    expect((await screen.findByRole("alert")).textContent).toContain("History unavailable")
+    fireEvent.click(screen.getByRole("button", { name: "Retry version history" }))
+
+    expect(await screen.findByText("v1 · Backend Engineer")).toBeTruthy()
+    expect(api.listResumeVersions).toHaveBeenCalledTimes(2)
+    expect(api.listResumeVersions).toHaveBeenLastCalledWith(1)
+  })
+
   it("supports role-only drafts and labels role guidance as unverified", async () => {
     api.previewResumeDraft.mockResolvedValueOnce({
       ...draft,
