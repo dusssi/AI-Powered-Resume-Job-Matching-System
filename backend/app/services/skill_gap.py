@@ -76,7 +76,11 @@ def clean_candidate_skills(candidate_skills) -> list[tuple[str, str]]:
     result: list[tuple[str, str]] = []
     seen: set[str] = set()
 
-    for display, normalized in candidate_skills or ():
+    for entry in candidate_skills or ():
+        if not isinstance(entry, (tuple, list)) or len(entry) < 2:
+            continue
+        display, normalized = entry[0], entry[1]
+        proficiency = entry[2] if len(entry) > 2 else None
         if not isinstance(normalized, str) or not normalized:
             continue
         if normalized in seen:
@@ -161,6 +165,13 @@ def build_skill_gap(
 
     candidate = clean_candidate_skills(candidate_skills)
     candidate_display = [display for display, _normalized in candidate]
+    beginner_skills = {
+        normalized
+        for entry in candidate_skills or ()
+        if isinstance(entry, (tuple, list)) and len(entry) > 2
+        for normalized in [entry[1]]
+        if isinstance(normalized, str) and str(entry[2] or "").casefold() == "beginner"
+    }
 
     if job is None:
         status = STATUS_JOB_UNAVAILABLE
@@ -199,6 +210,11 @@ def build_skill_gap(
         "methodology": METHODOLOGY_NOTE if job is not None else None,
         "matched_skills": matched,
         "missing_skills": missing,
+        # Only explicitly self-reported beginner proficiency is classified
+        # as underrepresented; absent evidence is never treated as inability.
+        "underrepresented_skills": sorted(
+            normalized for normalized in beginner_skills if normalized in matched
+        ),
         "candidate_skills": candidate_display,
         "candidate_skill_count": len(candidate),
         "job_skill_count": job_skill_count,

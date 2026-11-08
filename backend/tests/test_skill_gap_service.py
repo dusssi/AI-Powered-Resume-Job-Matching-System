@@ -123,6 +123,7 @@ EXPECTED_KEYS = {
     "methodology",
     "matched_skills",
     "missing_skills",
+    "underrepresented_skills",
     "candidate_skills",
     "candidate_skill_count",
     "job_skill_count",
@@ -150,11 +151,27 @@ def test_ok_partial_match_payload_shape_and_values():
     assert result["methodology"] == METHODOLOGY_NOTE
     assert result["matched_skills"] == ["python", "sql"]
     assert result["missing_skills"] == ["docker", "kubernetes"]
+    assert result["underrepresented_skills"] == []
     # Display names, stored order, from the profile.
     assert result["candidate_skills"] == ["Python", "SQL", "Git"]
     assert result["candidate_skill_count"] == 3
     assert result["job_skill_count"] == 4
     assert "3" in result["summary"] and "4" in result["summary"]
+
+
+def test_beginner_profile_skill_is_reported_as_underrepresented_only_when_job_requires_it():
+    result = build_skill_gap(
+        resume_id=7,
+        user_id=3,
+        requested_external_id="IN-PY-1",
+        job=JOB,
+        job_skills=JOB_SKILLS,
+        candidate_skills=[("Python", "python", "beginner"), ("Git", "git", "beginner")],
+    )
+
+    assert result["matched_skills"] == ["python"]
+    assert result["underrepresented_skills"] == ["python"]
+    assert "git" not in result["underrepresented_skills"]
 
 
 def test_ok_all_skills_present():

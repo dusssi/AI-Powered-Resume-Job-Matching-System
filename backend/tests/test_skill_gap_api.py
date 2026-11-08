@@ -640,6 +640,7 @@ def test_response_has_exactly_the_documented_keys(client, monkeypatch):
         "methodology",
         "matched_skills",
         "missing_skills",
+        "underrepresented_skills",
         "candidate_skills",
         "candidate_skill_count",
         "job_skill_count",

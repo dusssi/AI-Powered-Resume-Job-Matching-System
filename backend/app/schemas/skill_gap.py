@@ -87,6 +87,7 @@ class SkillGapOut(BaseModel):
     methodology: str | None
     matched_skills: list[str]
     missing_skills: list[str]
+    underrepresented_skills: list[str]
     candidate_skills: list[str]
     candidate_skill_count: int
     job_skill_count: int

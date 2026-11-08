@@ -244,6 +244,7 @@ function SkillGapPanel({ job, resumeId }) {
           {/* Missing skills */}
           <div>
             <h3 className="text-sm font-semibold text-gray-900">Missing skills</h3>
+            <p className="mt-1 text-xs text-gray-600">Not detected in the selected resume or confirmed profile does not mean you do not have the skill.</p>
             <div className="mt-2 flex flex-wrap gap-2">
               {gap.missing_skills.length > 0 ? (
                 gap.missing_skills.map((skill) => (
@@ -261,6 +262,16 @@ function SkillGapPanel({ job, resumeId }) {
               )}
             </div>
           </div>
+
+          {gap.underrepresented_skills?.length > 0 && (
+            <div aria-label="Skills marked beginner">
+              <h3 className="text-sm font-semibold text-gray-900">Matched skills marked beginner</h3>
+              <p className="mt-1 text-xs text-gray-600">These skills are matched, with beginner proficiency explicitly recorded in your profile.</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {gap.underrepresented_skills.map((skill) => <SkillChip key={skill}>{skill}</SkillChip>)}
+              </div>
+            </div>
+          )}
 
           {gap.candidate_skill_count === 0 && (
             <p role="note" className="rounded-lg bg-gray-50 p-3 text-xs leading-5 text-gray-600">

@@ -138,7 +138,7 @@ def analyze_skill_gap(
     )
 
     profile_skills = [
-        (skill.name, skill.normalized_name)
+        (skill.name, skill.normalized_name, skill.proficiency)
         for skill in (profile.skills if profile is not None else [])
     ]
 
@@ -149,7 +149,7 @@ def analyze_skill_gap(
 
         resume_skills = resume.skills or extract_skills(resume.extracted_text)
         candidate_skills = [
-            (skill, normalize_skill_name(skill))
+            (skill, normalize_skill_name(skill), None)
             for skill in resume_skills
             if isinstance(skill, str) and skill.strip()
         ]
