@@ -17,9 +17,10 @@ content. Name and location searches are rejected for blind postings.
 """
 
 import logging
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..ai.embedding_service import generate_embedding
@@ -32,6 +33,7 @@ from ..models.application import (
 from ..models.recruiter import (
     JobPosting,
     Shortlist,
+    SHORTLIST_STATUSES,
 )
 from ..models.resume_version import ResumeVersion
 from ..models.user import ROLE_CANDIDATE, User
@@ -223,6 +225,73 @@ def _get_owned_posting(db: Session, recruiter_id: int, posting_id: int):
         )
 
     return posting
+
+
+# ---------------------------------------------------------------------
+# Recruiter operational analytics (owned persisted records only)
+# ---------------------------------------------------------------------
+
+@router.get("/analytics")
+def recruiter_analytics(
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return aggregate counts for this recruiter's own persisted records.
+
+    This is an operational snapshot, not a predictive hiring score. Saved-only
+    opportunities are excluded from recruiter-visible application totals.
+    No candidate identifiers or resume content are returned.
+    """
+    _no_store(response)
+    total_jobs = db.scalar(
+        select(func.count(JobPosting.id)).where(JobPosting.recruiter_id == user.id)
+    ) or 0
+    active_jobs = db.scalar(
+        select(func.count(JobPosting.id)).where(
+            JobPosting.recruiter_id == user.id,
+            JobPosting.is_active.is_(True),
+        )
+    ) or 0
+
+    application_rows = db.execute(
+        select(Application.status, func.count(Application.id))
+        .join(JobPosting, Application.job_posting_id == JobPosting.id)
+        .where(
+            JobPosting.recruiter_id == user.id,
+            Application.status.in_(APPLICATION_RECRUITER_VISIBLE_STATUSES),
+        )
+        .group_by(Application.status)
+    ).all()
+    applications_by_status = {status: count for status, count in application_rows}
+    applications_total = sum(applications_by_status.values())
+
+    shortlist_rows = db.execute(
+        select(Shortlist.status, func.count(Shortlist.id))
+        .join(JobPosting, Shortlist.job_posting_id == JobPosting.id)
+        .where(JobPosting.recruiter_id == user.id)
+        .group_by(Shortlist.status)
+    ).all()
+    shortlist_by_status = {status: count for status, count in shortlist_rows}
+    shortlist_total = sum(shortlist_by_status.values())
+
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "jobs": {"total": int(total_jobs), "active": int(active_jobs)},
+        "applications": {
+            "total": int(applications_total),
+            "by_status": applications_by_status,
+        },
+        "shortlist": {
+            "total": int(shortlist_total),
+            "by_status": shortlist_by_status,
+        },
+        "definitions": {
+            "applications": "Persisted applications on this recruiter's postings in recruiter-visible statuses; saved-only and withdrawn records are excluded.",
+            "shortlist": "Persisted shortlist review records on this recruiter's postings.",
+            "jobs": "Job postings owned by the authenticated recruiter.",
+        },
+    }
 
 
 # ---------------------------------------------------------------------
