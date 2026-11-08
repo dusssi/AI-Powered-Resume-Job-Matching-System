@@ -399,3 +399,12 @@ export function saveShortlistEntry(job, candidate, entry) {
  */
 export const removeShortlistEntry = (job, candidate) =>
   request(shortlistPath(job, candidate), { method: "DELETE" })
+
+
+// ---------------------------------------------------------------------
+// Aggregate analytics (server-computed from this recruiter's owned records)
+// ---------------------------------------------------------------------
+
+/** @returns {Promise<{generated_at:string,jobs:{total:number,active:number},applications:{total:number,by_status:Record<string,number>},shortlist:{total:number,by_status:Record<string,number>},definitions:Record<string,string>}>} */
+export const getRecruiterAnalytics = ({ signal } = {}) =>
+  request("/recruiter/analytics", { signal })
