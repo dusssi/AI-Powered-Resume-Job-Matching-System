@@ -129,10 +129,14 @@ before applying the ordered migration chain. It is intended for a fresh
 PostgreSQL 16 database; existing databases require a separately reviewed,
 backup-based adoption plan.
 
-GitHub Actions on baseline commit `6df1798`: backend tests passed and the
-PostgreSQL 16 migration integration job passed. The frontend lint/tests/build
-job failed at the AuthProvider React Hooks lint rule. A candidate fix is on the
-current implementation branch and requires a fresh CI run before release.
+Local verification on `implementation/careermatch-end-to-end-2026-11-08`:
+backend tests passed (542), frontend tests passed (208 across 30 files),
+ESLint and the production build passed, and the migration/constraint verifier
+passed against a fresh disposable PostgreSQL 16 database. The security audit
+job and GitHub Actions run for the current changes are pending. No browser E2E,
+provider-backed, production deployment or existing-database adoption result
+is claimed. See [implementation status](docs/IMPLEMENTATION_STATUS.md),
+[testing guide](docs/TESTING_GUIDE.md) and [known issues](docs/KNOWN_ISSUES.md).
 
 ---
 

@@ -1,0 +1,28 @@
+# Testing guide
+
+## Local automated checks
+
+From the repository root:
+
+```powershell
+python -m pytest backend/tests -q
+python backend/scripts/verify_saved_opportunities_postgres.py
+npm --prefix frontend ci
+npm --prefix frontend run lint
+npm --prefix frontend test -- --passWithNoTests
+npm --prefix frontend run build
+```
+
+The backend suite uses a temporary SQLite database for ordinary API/unit behavior. PostgreSQL-specific migration and constraint behavior is separately verified on a fresh PostgreSQL 16 database. Set `POSTGRES_TEST_URL` only to a disposable database created for this purpose; details are in [Docker PostgreSQL development](DOCKER_POSTGRESQL_DEVELOPMENT.md).
+
+On Windows PowerShell, `npm.cmd` may be needed if execution policy blocks the `npm.ps1` shim. A single Vitest worker can be selected with `npm --prefix frontend test -- --maxWorkers=1` when diagnosing timeout failures; this does not change assertions.
+
+## CI
+
+`.github/workflows/ci.yml` runs backend tests, PostgreSQL migration integration, frontend lint, frontend tests, a production build and Python/npm dependency audits on pull requests. Do not report an audit as passed before CI executes it.
+
+## Workflow coverage and limits
+
+Automated component, service, route and API tests cover authentication, ownership, saved opportunities, resume lifecycle/export, recruiter access and AI services. The repository does not currently contain full browser E2E tests for the complete candidate and recruiter journeys. Live Adzuna/Copilot checks require valid provider configuration. Existing-database adoption, backup/restore and production deployment require isolated operational environments.
+
+Do not remove tests or relax assertions to obtain green checks. Record full failure output, identify root cause, add focused regression coverage, then rerun the affected and complete suites.
