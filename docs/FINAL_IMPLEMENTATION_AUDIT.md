@@ -42,18 +42,18 @@ The repository tree does not contain the approved PRD v4 itself. It contains PRD
 | Learning resources/progress | PARTIALLY IMPLEMENTED | Learning catalog, progress APIs/models | Verify every resource link and learning-to-gap mapping; no fabricated metadata |
 | Saved opportunities | IMPLEMENTED in source | `api/applications.py`, migration chain, Applications UI | Local PostgreSQL and full browser E2E; verify concurrent duplicate behavior |
 | Application tracking | PARTIALLY IMPLEMENTED | Persisted statuses, notes, follow-up and history | Kanban parity is not established; verify timeline and filters against approved PRD |
-| Resume AI Lab | PARTIALLY IMPLEMENTED | `api/resume_versions.py`, `ResumeAILab.jsx`, source evidence | Explicit source-review route, history UI, export quality diagnostics and E2E |
+| Resume AI Lab | PARTIALLY IMPLEMENTED | `api/resume_versions.py`, `ResumeAILab.jsx`, source evidence and version-history UI | Separate raw-source review route and full E2E remain; version history and side-by-side snapshot comparison are now present on this branch |
 | Source-grounded resume draft | IMPLEMENTED in source | `services/resume_tailoring.py`, evidence metadata and support checks | Human review of all low-overlap claims and usability acceptance |
 | Immutable approved versions | IMPLEMENTED in source | `ResumeVersion`, approval endpoint, ownership/target constraints | PostgreSQL and concurrency tests on deployed DB |
 | ATS analysis | PARTIALLY IMPLEMENTED | `api/ats.py`, deterministic comparison and methodology | Explainability and usability validation; never describe as a proprietary ATS replica |
 | PDF/DOCX export | IMPLEMENTED in source | `services/resume_export.py`, round-trip text checks | Visual/pagination review; PDF Unicode limitations are surfaced |
-| Export visual diagnostics | MISSING from active branch | No quality-report route/panel in current active tree | Review PR #34–#37 selectively; do not merge duplicate code blindly |
+| Export quality diagnostics | PARTIALLY IMPLEMENTED on this branch | Owner-scoped `/resume-versions/{id}/quality`; PDF text geometry and in-memory raster metrics; DOCX structure report | DOCX pagination rendering is explicitly unavailable; human review and CI verification remain required |
 | Career Copilot runtime | IMPLEMENTED in source | bounded tool runtime, schema validation, actor context | Independent security tests and provider failure E2E |
 | Career Copilot product | PARTIALLY IMPLEMENTED | `api/copilot.py`, `CareerCopilot.jsx`, persisted conversations | Provider credentials and configured-provider smoke test |
 | Recruiter job management | IMPLEMENTED in source | recruiter CRUD APIs and dashboard | Full recruiter journey and concurrency checks |
 | Candidate discovery/privacy | PARTIALLY IMPLEMENTED | Exact-posting application eligibility, approved submitted version, blind masking | Review every response field and test all blind/non-blind combinations |
 | Shortlisting/pipeline | PARTIALLY IMPLEMENTED | shortlist models/APIs and recruiter workspace | Full state transition and history acceptance |
-| Recruiter analytics | MISSING / UNVERIFIED | No evidence of a complete real-data analytics API/dashboard in inspected route set | Define approved metrics/cohorts and implement only against persisted data |
+| Recruiter analytics | IMPLEMENTED in source on this branch | `/recruiter/analytics` aggregates recruiter-owned postings, eligible applications and shortlist records; dashboard renders server results | CI and multi-recruiter isolation tests must pass; metrics are operational counts, not predictive scores |
 | E2E browser tests | MISSING | Component/API tests exist; no full browser journey suite found | Add candidate and recruiter browser E2E suite |
 | Production deployment | BLOCKED / UNVERIFIED | Docker development compose and CI only | Hosting, persistent DB, secrets, backups, monitoring and deployment smoke tests |
 
@@ -123,7 +123,7 @@ Stacked PR dependency chain: #29 → #31 → #32 → #33 → #34 → #35 → #36
 - GitHub Actions at base commit `6df1798`: backend tests passed; PostgreSQL Sprint 3 migration integration passed; frontend job failed.
 - The frontend failure is the React Hooks lint error in `AuthProvider.jsx`; a candidate fix is committed on this implementation branch, but it must be re-run in CI.
 - Historical local counts (536 backend / 205 frontend) are not proof for the current implementation branch head.
-- No full candidate or recruiter browser E2E execution has been observed.
+- No full candidate or recruiter browser E2E execution has been observed. The current branch adds recruiter analytics and export-quality API tests; their CI result is pending.
 - No local Docker PostgreSQL readiness/migration run has been observed after the container's first-start logs.
 - No staging/production backup-and-restore rehearsal has been performed.
 
@@ -131,8 +131,8 @@ Stacked PR dependency chain: #29 → #31 → #32 → #33 → #34 → #35 → #36
 
 1. Re-run CI on this implementation branch and resolve any newly exposed failures.
 2. Port the owner-scoped source-review capability into the existing Resume AI Lab without duplicating the version model.
-3. Review export-quality PR #35–#37 diffs and selectively integrate measurable diagnostics where compatible.
-4. Complete the PRD-aligned application tracker views and recruiter pipeline/analytics acceptance criteria once the approved PRD is available.
+3. Re-run export-quality diagnostics and verify PDF geometry/raster metrics plus the DOCX structural-only limitation.
+4. Complete recruiter pipeline acceptance and analytics definitions once the approved PRD is available; current dashboard only reports aggregate operational counts.
 5. Add browser E2E coverage for candidate and recruiter journeys, including cross-user denial.
 6. Harden auth/API rate limits, password recovery, file lifecycle and secret/dependency scanning.
 7. Update documentation and deployment configuration; do not claim production readiness until deployed and smoke-tested.
