@@ -6,7 +6,7 @@ import { AuthContext } from "./authContext"
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
-  const [isReady, setIsReady] = useState(false)
+  const [isReady, setIsReady] = useState(() => !getAccessToken())
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -14,7 +14,6 @@ export function AuthProvider({ children }) {
     const token = getAccessToken()
     if (!token) {
       clearSession()
-      setIsReady(true)
       return () => { active = false }
     }
 
