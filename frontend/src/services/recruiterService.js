@@ -39,6 +39,7 @@
  *
  * @typedef {Object} CandidateSummary
  * @property {number|null} user_id
+ * @property {string|null} candidate_ref Posting-scoped identifier for blind review.
  * @property {string} name
  * @property {string|null} headline
  * @property {string|null} current_city
@@ -57,7 +58,8 @@
  * @typedef {"new"|"reviewed"|"shortlisted"|"rejected"} ShortlistStatus
  *
  * @typedef {Object} RankedCandidate
- * @property {number} user_id
+ * @property {number|null} user_id
+ * @property {string|null} candidate_ref Posting-scoped identifier for blind review.
  * @property {string} name
  * @property {string|null} headline
  * @property {number} match_score Server-computed weighted hybrid score; semantic cosine can make this signed.
@@ -104,7 +106,8 @@
  * @typedef {Object} ShortlistEntry
  * @property {number} id
  * @property {number} job_posting_id
- * @property {number} candidate_user_id
+ * @property {number|null} candidate_user_id
+ * @property {string|null} candidate_ref Posting-scoped identifier for blind review.
  * @property {string} candidate_name
  * @property {ShortlistStatus} status
  * @property {string|null} note
@@ -170,8 +173,15 @@ function jobId(value) {
   return positiveId(value, "A valid job ID")
 }
 
-function candidateId(value) {
-  return positiveId(value, "A valid candidate ID")
+function candidateReference(value) {
+  const identifier = String(value ?? "")
+  if (/^-?\d+$/.test(identifier)) {
+    return String(positiveId(identifier, "A valid candidate ID"))
+  }
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(identifier)) {
+    return identifier
+  }
+  throw new Error("A valid candidate reference is required.")
 }
 
 function jobPath(value) {
@@ -179,7 +189,7 @@ function jobPath(value) {
 }
 
 function shortlistPath(job, candidate) {
-  return `${jobPath(job)}/shortlist/${candidateId(candidate)}`
+  return `${jobPath(job)}/shortlist/${encodeURIComponent(candidateReference(candidate))}`
 }
 
 async function request(path, { method = "GET", body, signal } = {}) {
@@ -324,13 +334,13 @@ export const getRankedCandidates = (id, { signal } = {}) =>
  * Candidate detail is job-scoped on purpose: `job_id` is required so the
  * backend can apply that posting's blind-hiring flag.
  *
- * @param {number} id Candidate user ID.
+ * @param {number|string} id Candidate ID or posting-scoped blind reference.
  * @param {number} job Job posting ID.
  * @returns {Promise<CandidateDetail>}
  */
 export const getCandidateDetail = (id, job, { signal } = {}) =>
   request(
-    `/recruiter/candidates/${candidateId(id)}?job_id=${jobId(job)}`,
+    `/recruiter/candidates/${encodeURIComponent(candidateReference(id))}?job_id=${jobId(job)}`,
     { signal },
   )
 

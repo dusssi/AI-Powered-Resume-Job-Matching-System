@@ -65,7 +65,8 @@ export default function RankedCandidateCard({
     experienceLevelLabel(candidate.experience_level),
     formatExperienceYears(candidate.total_experience_years),
   ].filter(Boolean)
-  const detailHref = `/recruiter/jobs/${jobId}/candidates/${candidate.user_id}`
+  const candidateIdentifier = candidate.candidate_ref ?? candidate.user_id
+  const detailHref = `/recruiter/jobs/${jobId}/candidates/${candidateIdentifier}`
   const status = candidate.shortlist_status
 
   return (

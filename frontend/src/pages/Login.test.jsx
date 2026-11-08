@@ -3,15 +3,13 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { AuthProvider } from "../context/AuthProvider"
 import Login from "./Login"
-import { bootstrapSupabaseUser } from "../services/api"
+import { loginUser } from "../services/api"
 import { getStoredUser } from "../services/authService"
 
-const { signInWithPassword } = vi.hoisted(() => ({ signInWithPassword: vi.fn() }))
-vi.mock("../services/supabase", () => ({
-  supabase: null,
-  requireSupabase: () => ({ auth: { signInWithPassword } }),
+vi.mock("../services/api", () => ({
+  getCurrentUser: vi.fn(),
+  loginUser: vi.fn(),
 }))
-vi.mock("../services/api", () => ({ bootstrapSupabaseUser: vi.fn() }))
 
 function renderLogin(state) {
   return render(
@@ -31,16 +29,15 @@ function renderLogin(state) {
 beforeEach(() => {
   vi.resetAllMocks()
   localStorage.clear()
-  signInWithPassword.mockResolvedValue({
-    data: { session: { access_token: "new-jwt" }, user: { user_metadata: { name: "Candidate" } } },
-    error: null,
-  })
-  bootstrapSupabaseUser.mockResolvedValue({
-    user_id: 7, name: "Candidate", email: "candidate@example.test", role: "candidate",
+  loginUser.mockResolvedValue({
+    access_token: "new-jwt",
+    user: {
+      user_id: 7, name: "Candidate", email: "candidate@example.test", role: "candidate",
+    },
   })
 })
 
-describe("Supabase login flow", () => {
+describe("JWT login flow", () => {
   async function fillLogin(email = "candidate@example.test") {
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: email } })
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "password" } })
@@ -52,7 +49,7 @@ describe("Supabase login flow", () => {
     expect(screen.getByRole("alert").textContent).toMatch(/session expired/i)
     await fillLogin()
     expect(await screen.findByText("Profile destination")).toBeTruthy()
-    expect(signInWithPassword).toHaveBeenCalledWith({ email: "candidate@example.test", password: "password" })
+    expect(loginUser).toHaveBeenCalledWith({ email: "candidate@example.test", password: "password" })
     expect(localStorage.getItem("access_token")).toBe("new-jwt")
   })
 
@@ -63,12 +60,11 @@ describe("Supabase login flow", () => {
   })
 
   it("routes a recruiter to the recruiter workspace", async () => {
-    signInWithPassword.mockResolvedValueOnce({
-      data: { session: { access_token: "recruiter-jwt" }, user: { user_metadata: { name: "Riley Recruiter" } } },
-      error: null,
-    })
-    bootstrapSupabaseUser.mockResolvedValueOnce({
-      user_id: 9, name: "Riley Recruiter", email: "recruiter@example.test", role: "recruiter",
+    loginUser.mockResolvedValueOnce({
+      access_token: "recruiter-jwt",
+      user: {
+        user_id: 9, name: "Riley Recruiter", email: "recruiter@example.test", role: "recruiter",
+      },
     })
     renderLogin({ from: "/profile" })
     await fillLogin("recruiter@example.test")
@@ -77,11 +73,11 @@ describe("Supabase login flow", () => {
     expect(getStoredUser()).toMatchObject({ role: "recruiter" })
   })
 
-  it("shows Supabase errors without storing an authenticated session", async () => {
-    signInWithPassword.mockResolvedValueOnce({ data: { session: null }, error: new Error("Invalid login credentials") })
+  it("shows API errors without storing an authenticated session", async () => {
+    loginUser.mockRejectedValueOnce(new Error("Invalid email or password."))
     renderLogin()
     await fillLogin()
-    expect((await screen.findByRole("alert")).textContent).toMatch("Invalid login credentials")
+    expect((await screen.findByRole("alert")).textContent).toMatch("Invalid email or password.")
     expect(localStorage.getItem("access_token")).toBeNull()
   })
 })

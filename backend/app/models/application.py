@@ -1,6 +1,7 @@
 """Candidate applications with an exact reference to the approved resume."""
 
 from datetime import datetime
+from uuid import uuid4
 
 from sqlalchemy import (
     CheckConstraint,
@@ -12,6 +13,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    Uuid,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -101,9 +103,20 @@ class Application(Base):
         Index("ix_applications_user_follow_up", "user_id", "follow_up_at"),
         Index("ix_applications_job_posting_id", "job_posting_id"),
         Index("ix_applications_resume_version_id", "resume_version_id"),
+        Index(
+            "uq_applications_blind_reference",
+            "blind_reference",
+            unique=True,
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    blind_reference: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        default=lambda: str(uuid4()),
+        server_default=text("gen_random_uuid()"),
+        nullable=False,
+    )
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )

@@ -70,7 +70,7 @@ describe("Recruiter candidate detail", () => {
   it("enforces blind hiring in the profile even if the response is not masked", async () => {
     recruiter.getJobPosting.mockResolvedValue(makeJob({ is_blind: true }))
     recruiter.getCandidateDetail.mockResolvedValue(makeCandidateDetail())
-    renderDetail()
+    renderDetail("/recruiter/jobs/7/candidates/7b0e4546-8a09-4e56-976e-7dc5f2e6480d")
 
     expect(await screen.findByRole("heading", { name: "Hidden candidate" })).toBeTruthy()
     expect(screen.queryByText("Aarav Sharma")).toBeNull()
@@ -86,6 +86,11 @@ describe("Recruiter candidate detail", () => {
     expect(screen.getAllByText(/Blind review/).length).toBeGreaterThan(0)
     // Job-relevant skills remain visible without exposing resume text.
     expect(screen.getAllByText("Python").length).toBeGreaterThan(0)
+    expect(recruiter.getCandidateDetail).toHaveBeenCalledWith(
+      "7b0e4546-8a09-4e56-976e-7dc5f2e6480d",
+      "7",
+      expect.any(Object),
+    )
   })
 
   it("saves an existing review status and note together", async () => {

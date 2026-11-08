@@ -121,10 +121,14 @@ describe("recruiter API client", () => {
 
     await getRankedCandidates(7)
     await getCandidateDetail(3, 7)
+    await getCandidateDetail("7b0e4546-8a09-4e56-976e-7dc5f2e6480d", 7)
 
     expect(fetchMock.mock.calls[0][0]).toBe("/api/recruiter/jobs/7/candidates")
     expect(fetchMock.mock.calls[1][0]).toBe(
       "/api/recruiter/candidates/3?job_id=7",
+    )
+    expect(fetchMock.mock.calls[2][0]).toBe(
+      "/api/recruiter/candidates/7b0e4546-8a09-4e56-976e-7dc5f2e6480d?job_id=7",
     )
   })
 

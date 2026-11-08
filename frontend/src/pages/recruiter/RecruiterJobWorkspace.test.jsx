@@ -102,7 +102,13 @@ describe("Recruiter job workspace", () => {
   it("masks names and locations for a blind posting even if a response regresses", async () => {
     recruiter.getJobPosting.mockResolvedValue(makeJob({ is_blind: true }))
     recruiter.getRankedCandidates.mockResolvedValue(makeRanking(
-      [makeRankedCandidate({ name: "Aarav Sharma", current_location: "Pune, India" })],
+      [makeRankedCandidate({
+        user_id: null,
+        candidate_ref: "7b0e4546-8a09-4e56-976e-7dc5f2e6480d",
+        resume_id: null,
+        name: "Hidden candidate",
+        current_location: null,
+      })],
       { is_blind: true, candidate_count: 1 },
     ))
 
@@ -113,6 +119,8 @@ describe("Recruiter job workspace", () => {
     expect(within(region).queryByText("Aarav Sharma")).toBeNull()
     expect(within(region).queryByText(/Pune/)).toBeNull()
     expect(within(region).getByText(/Location hidden during blind review/)).toBeTruthy()
+    expect(within(region).getByRole("link", { name: "View full profile" }).getAttribute("href"))
+      .toBe("/recruiter/jobs/7/candidates/7b0e4546-8a09-4e56-976e-7dc5f2e6480d")
     expect(screen.getByText(/Blind review is on/)).toBeTruthy()
     expect(screen.getAllByText("Blind review").length).toBeGreaterThan(0)
   })
@@ -197,6 +205,8 @@ describe("Recruiter job workspace", () => {
   it("masks shortlist names for a blind posting even if a row leaks one", async () => {
     recruiter.getJobPosting.mockResolvedValue(makeJob({ is_blind: true }))
     recruiter.listShortlist.mockResolvedValue([makeShortlistEntry({
+      candidate_user_id: null,
+      candidate_ref: "7b0e4546-8a09-4e56-976e-7dc5f2e6480d",
       candidate_name: "Aarav Sharma",
     })])
     renderWorkspace("/recruiter/jobs/7?tab=shortlist")

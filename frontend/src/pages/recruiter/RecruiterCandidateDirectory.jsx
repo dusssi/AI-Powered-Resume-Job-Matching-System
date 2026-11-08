@@ -308,7 +308,7 @@ function RecruiterCandidateDirectory() {
             <div className="mt-4 grid items-stretch gap-5 md:grid-cols-2">
               {candidates.map((candidate) => (
                 <CandidateDirectoryCard
-                  key={candidate.user_id}
+                  key={candidate.candidate_ref ?? candidate.user_id}
                   candidate={candidate}
                   job={selectedJob}
                   masked={masked}

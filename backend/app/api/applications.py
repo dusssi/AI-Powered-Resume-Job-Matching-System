@@ -540,6 +540,8 @@ def list_job_applications(
                 "status", "status_history", "submitted_at", "last_activity_at", "created_at", "updated_at",
             )},
             "user_id": None if posting.is_blind else application.user_id,
+            "resume_version_id": None if posting.is_blind else application.resume_version_id,
+            "candidate_ref": application.blind_reference if posting.is_blind else None,
             "candidate_name": "Anonymous Candidate" if posting.is_blind else applicant.name,
             "candidate_email": None,
             "approved_resume": {
@@ -570,17 +572,18 @@ def update_application_status(
     response.headers["Cache-Control"] = "no-store"
     if payload.model_fields_set != {"status"}:
         raise HTTPException(status_code=422, detail="Recruiters may update application status only.")
-    application = db.scalar(
-        select(Application)
+    application_record = db.execute(
+        select(Application, JobPosting.is_blind)
         .join(JobPosting, Application.job_posting_id == JobPosting.id)
         .where(
             Application.id == application_id,
             JobPosting.recruiter_id == recruiter.id,
         )
         .with_for_update()
-    )
-    if application is None:
+    ).first()
+    if application_record is None:
         raise HTTPException(status_code=404, detail="Application not found for a job you own.")
+    application, blind = application_record
     normalized_application_status = _canonical_status(application.status)
     normalized_payload_status = _canonical_status(payload.status)
     if normalized_payload_status not in _RECRUITER_TRANSITIONS.get(normalized_application_status, set()):
@@ -596,4 +599,6 @@ def update_application_status(
         for field in ApplicationOut.model_fields
     }
     result["user_id"] = None
+    result["resume_version_id"] = None if blind else application.resume_version_id
+    result["candidate_ref"] = application.blind_reference if blind else None
     return result

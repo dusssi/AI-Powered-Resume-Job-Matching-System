@@ -139,7 +139,7 @@ function RecruiterJobWorkspacePage({ jobId }) {
       return {
         ...current,
         candidates: current.candidates.map((candidate) =>
-          candidate.user_id === candidateUserId
+          (candidate.candidate_ref ?? candidate.user_id) === candidateUserId
             ? { ...candidate, shortlist_status: status }
             : candidate,
         ),
@@ -150,15 +150,16 @@ function RecruiterJobWorkspacePage({ jobId }) {
   async function addToShortlist(candidate) {
     if (!job) return
 
-    setShortlistBusyId(candidate.user_id)
+    const candidateIdentifier = candidate.candidate_ref ?? candidate.user_id
+    setShortlistBusyId(candidateIdentifier)
     setNotice(null)
 
     try {
-      const saved = await saveShortlistEntry(job.id, candidate.user_id, {
+      const saved = await saveShortlistEntry(job.id, candidateIdentifier, {
         status: "new",
         note: null,
       })
-      setRankedStatus(candidate.user_id, saved.status)
+      setRankedStatus(candidateIdentifier, saved.status)
       const displayName = job.is_blind ? "Hidden candidate" : candidate.name
       setNotice({
         kind: "success",
@@ -181,14 +182,15 @@ function RecruiterJobWorkspacePage({ jobId }) {
     setNotice(null)
 
     try {
-      const saved = await saveShortlistEntry(job.id, entry.candidate_user_id, {
+      const candidateIdentifier = entry.candidate_ref ?? entry.candidate_user_id
+      const saved = await saveShortlistEntry(job.id, candidateIdentifier, {
         status,
         note,
       })
       setShortlist((current) =>
         (current ?? []).map((row) => (row.id === saved.id ? saved : row)),
       )
-      setRankedStatus(saved.candidate_user_id, saved.status)
+      setRankedStatus(saved.candidate_ref ?? saved.candidate_user_id, saved.status)
       setNotice({ kind: "success", text: "Review saved." })
       return saved
     } finally {
@@ -203,11 +205,12 @@ function RecruiterJobWorkspacePage({ jobId }) {
     setNotice(null)
 
     try {
-      await removeShortlistEntry(job.id, entry.candidate_user_id)
+      const candidateIdentifier = entry.candidate_ref ?? entry.candidate_user_id
+      await removeShortlistEntry(job.id, candidateIdentifier)
       setShortlist((current) =>
         (current ?? []).filter((row) => row.id !== entry.id),
       )
-      setRankedStatus(entry.candidate_user_id, null)
+      setRankedStatus(candidateIdentifier, null)
       setNotice({ kind: "success", text: "Candidate removed from the shortlist." })
     } finally {
       setShortlistBusyId(null)
@@ -366,13 +369,13 @@ function RecruiterJobWorkspacePage({ jobId }) {
             ) : (
               <ol className="space-y-5" aria-label="Candidates in server rank order">
                 {candidates.map((candidate, index) => (
-                  <li key={candidate.user_id}>
+                  <li key={candidate.candidate_ref ?? candidate.user_id}>
                     <RankedCandidateCard
                       candidate={candidate}
                       rank={index + 1}
                       blind={Boolean(ranked.is_blind)}
                       jobId={job.id}
-                      busy={shortlistBusyId === candidate.user_id}
+                      busy={shortlistBusyId === (candidate.candidate_ref ?? candidate.user_id)}
                       onAddToShortlist={addToShortlist}
                     />
                   </li>

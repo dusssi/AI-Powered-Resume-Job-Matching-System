@@ -82,7 +82,8 @@ function RecruiterCandidateDetailPage({ jobId, candidateId }) {
         if (!active) return
         const entry =
           (Array.isArray(entries) ? entries : []).find(
-            (row) => row.candidate_user_id === Number(candidateId),
+            (row) => row.candidate_ref === candidateId
+              || String(row.candidate_user_id) === candidateId,
           ) ?? null
         setShortlistEntry(entry)
         setShortlistError("")

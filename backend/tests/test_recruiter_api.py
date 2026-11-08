@@ -266,6 +266,17 @@ def _auth(user):
     return {"Authorization": f"Bearer {token}"}
 
 
+def _blind_reference(client, recruiter, posting):
+    response = client.get(
+        "/recruiter/candidates",
+        headers=_auth(recruiter),
+        params={"job_id": posting.id},
+    )
+    assert response.status_code == 200, response.text
+    [candidate] = response.json()
+    return candidate["candidate_ref"]
+
+
 @pytest.fixture(autouse=True)
 def _patch_embeddings(monkeypatch):
     monkeypatch.setattr(
@@ -570,15 +581,17 @@ def test_blind_detail_withholds_raw_resume_text(client):
         resume_filename="jane-doe-resume.pdf",
     )
     _seed_application(candidate, posting)
+    candidate_ref = _blind_reference(client, recruiter, posting)
 
     detail = client.get(
-        f"/recruiter/candidates/{candidate.id}?job_id={posting.id}",
+        f"/recruiter/candidates/{candidate_ref}?job_id={posting.id}",
         headers=_auth(recruiter),
     )
 
     assert detail.status_code == 200
     body = detail.json()
     assert body["name"] == "Hidden candidate"
+    assert body["candidate_ref"] == candidate_ref
     assert body["phone"] is None
     assert body["current_city"] is None
     assert body["current_state"] is None
@@ -594,7 +607,8 @@ def test_blind_detail_withholds_raw_resume_text(client):
     # (often "jane-doe-resume.pdf") is withheld along with the raw text.
     resume = body["resumes"][0]
     assert resume["filename"] is None
-    assert resume["resume_id"] > 0
+    assert resume["resume_id"] is None
+    assert body["candidate_ref"] == candidate_ref
 
     for token in ("Jane Doe", "Pune", "jane-doe-resume.pdf"):
         assert token not in detail.text
@@ -627,11 +641,12 @@ def test_blind_candidate_directory_with_owned_posting_masks_identifiers(client):
     assert entry["current_state"] is None
     assert entry["current_country"] is None
     assert "email" not in entry
-    # ...while the internal id and job-relevant facts remain usable.
-    assert entry["user_id"] == candidate.id
+    # ...while a posting-specific opaque reference and job-relevant facts remain usable.
+    assert entry["user_id"] is None
+    assert entry["candidate_ref"]
     assert entry["skills"] == ["python"]
     assert entry["resume_count"] == 1
-    assert entry["latest_resume_id"]
+    assert entry["latest_resume_id"] is None
 
     for token in ("Jane Doe", "Pune", "jane-doe-resume.pdf"):
         assert token not in response.text
@@ -699,15 +714,18 @@ def test_blind_shortlist_masks_candidate_name(client):
     candidate = _seed_candidate("Jane Doe", ["Python"])
     _seed_application(candidate, posting)
     headers = _auth(recruiter)
+    candidate_ref = _blind_reference(client, recruiter, posting)
 
     created = client.post(
-        f"/recruiter/jobs/{posting.id}/shortlist/{candidate.id}",
+        f"/recruiter/jobs/{posting.id}/shortlist/{candidate_ref}",
         headers=headers,
         json={"status": "shortlisted", "note": "Strong fit"},
     )
 
     assert created.status_code == 201, created.text
     assert created.json()["candidate_name"] == "Hidden candidate"
+    assert created.json()["candidate_user_id"] is None
+    assert created.json()["candidate_ref"] == candidate_ref
     assert created.json()["note"] == "Strong fit"
     assert "Jane Doe" not in created.text
 
@@ -716,8 +734,52 @@ def test_blind_shortlist_masks_candidate_name(client):
     )
     assert listed.status_code == 200
     assert listed.json()[0]["candidate_name"] == "Hidden candidate"
-    assert listed.json()[0]["candidate_user_id"] == candidate.id
+    assert listed.json()[0]["candidate_user_id"] is None
+    assert listed.json()[0]["candidate_ref"] == candidate_ref
     assert "Jane Doe" not in listed.text
+
+
+def test_blind_references_do_not_correlate_or_resolve_across_postings(client):
+    recruiter = _seed_user("recruiter", "Riley")
+    first = _seed_posting(recruiter.id, is_blind=True)
+    second = _seed_posting(recruiter.id, is_blind=True, title="Data Engineer")
+    candidate = _seed_candidate("Jane Doe", ["Python"], resume_text="Jane Doe python")
+    _seed_application(candidate, first)
+    _seed_application(candidate, second)
+    headers = _auth(recruiter)
+
+    first_ref = _blind_reference(client, recruiter, first)
+    second_ref = _blind_reference(client, recruiter, second)
+    assert first_ref != second_ref
+
+    first_detail = client.get(
+        f"/recruiter/candidates/{first_ref}",
+        headers=headers,
+        params={"job_id": first.id},
+    )
+    assert first_detail.status_code == 200
+    assert first_detail.json()["candidate_ref"] == first_ref
+
+    cross_posting_detail = client.get(
+        f"/recruiter/candidates/{first_ref}",
+        headers=headers,
+        params={"job_id": second.id},
+    )
+    assert cross_posting_detail.status_code == 404
+
+    ranking = client.get(
+        f"/recruiter/jobs/{first.id}/candidates",
+        headers=headers,
+    ).json()["candidates"][0]
+    assert ranking["user_id"] is None
+    assert ranking["resume_id"] is None
+    assert ranking["candidate_ref"] == first_ref
+
+    assert client.post(
+        f"/recruiter/jobs/{second.id}/shortlist/{first_ref}",
+        headers=headers,
+        json={"status": "shortlisted"},
+    ).status_code == 404
 
 
 def test_non_blind_posting_reveals_identifiers(client):
@@ -751,7 +813,6 @@ def test_toggling_blind_off_reveals_identifiers(client):
         headers=_auth(recruiter),
         json={"is_blind": False},
     )
-
     detail = client.get(
         f"/recruiter/candidates/{candidate.id}?job_id={posting.id}",
         headers=_auth(recruiter),

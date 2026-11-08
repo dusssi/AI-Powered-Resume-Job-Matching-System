@@ -85,6 +85,7 @@ class ApplicationStatusUpdate(BaseModel):
 
 class ApplicationRecruiterOut(ApplicationOut):
     user_id: int | None
+    candidate_ref: str | None = None
     candidate_name: str
     candidate_email: str | None
     approved_resume: dict
@@ -92,3 +93,4 @@ class ApplicationRecruiterOut(ApplicationOut):
 
 class RecruiterApplicationStatusOut(ApplicationOut):
     user_id: int | None
+    candidate_ref: str | None = None

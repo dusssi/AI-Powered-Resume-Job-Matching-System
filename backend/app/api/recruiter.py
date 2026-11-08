@@ -66,6 +66,10 @@ router = APIRouter(
 )
 
 _NO_STORE_FIELDS = (
+    "user_id",
+    "candidate_user_id",
+    "resume_id",
+    "latest_resume_id",
     "name",
     "email",
     "phone",
@@ -108,31 +112,6 @@ def _eligible_application_rows(db: Session, posting_id: int):
     ).all()
 
 
-def _has_eligible_application(
-    db: Session, posting_id: int, candidate_user_id: int
-) -> bool:
-    return (
-        db.scalar(
-            select(Application.id)
-            .join(
-                ResumeVersion,
-                (ResumeVersion.id == Application.resume_version_id)
-                & (ResumeVersion.user_id == Application.user_id)
-                & (ResumeVersion.job_target_key == Application.job_target_key),
-            )
-            .where(
-                Application.job_posting_id == posting_id,
-                Application.user_id == candidate_user_id,
-                Application.status.in_(APPLICATION_RECRUITER_VISIBLE_STATUSES),
-                ResumeVersion.approval_status == "approved",
-                ResumeVersion.approved_at.is_not(None),
-            )
-            .limit(1)
-        )
-        is not None
-    )
-
-
 def _candidate_summaries(db: Session, posting_id: int) -> list[dict]:
     """Build summaries only from versions submitted for this posting."""
 
@@ -169,6 +148,7 @@ def _candidate_summaries(db: Session, posting_id: int) -> list[dict]:
                 "certifications": [],
                 "application": application,
                 "resume_version": version,
+                "candidate_ref": application.blind_reference,
             }
         )
 
@@ -203,7 +183,13 @@ def _apply_blind(data: dict, blind: bool) -> dict:
     resumes = masked.get("resumes")
     if isinstance(resumes, list):
         masked["resumes"] = [
-            {**resume, "filename": None}
+            {
+                **resume,
+                "filename": None,
+                "resume_id": None,
+                "id": None,
+                "user_id": None,
+            }
             if isinstance(resume, dict)
             else resume
             for resume in resumes
@@ -285,9 +271,7 @@ def get_job_posting(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return _posting_out(
-        _get_owned_posting(db, user.id, posting_id)
-    )
+    return _posting_out(_get_owned_posting(db, user.id, posting_id))
 
 
 @router.patch("/jobs/{posting_id}", response_model=JobPostingOut)
@@ -409,6 +393,7 @@ def search_candidates(
 def _candidate_summary_out(item: dict, *, blind: bool) -> dict:
     data = {
         "user_id": item["user_id"],
+        "candidate_ref": item["candidate_ref"] if blind else None,
         "name": item["name"],
         "headline": item["headline"],
         "current_city": item["current_city"],
@@ -512,6 +497,7 @@ def _ranked_candidate_out(
 
     data = {
         "user_id": summary["user_id"],
+        "candidate_ref": summary["candidate_ref"] if blind else None,
         "name": summary["name"],
         "headline": summary["headline"],
         "match_score": entry["hybrid_score"],
@@ -570,9 +556,9 @@ def _shortlist_states(db: Session, posting_id: int) -> dict[int, str]:
 # Candidate detail (job-scoped so blind hiring applies)
 # ---------------------------------------------------------------------
 
-@router.get("/candidates/{candidate_user_id}")
+@router.get("/candidates/{candidate_identifier}")
 def get_candidate_detail(
-    candidate_user_id: int,
+    candidate_identifier: str,
     response: Response,
     job_id: int = Query(..., ge=1),
     user: User = Depends(get_current_user),
@@ -581,14 +567,21 @@ def get_candidate_detail(
     _no_store(response)
     posting = _get_owned_posting(db, user.id, job_id)
 
-    summary = next(
-        (
-            item
-            for item in _candidate_summaries(db, posting.id)
-            if item["user_id"] == candidate_user_id
-        ),
-        None,
-    )
+    summaries = _candidate_summaries(db, posting.id)
+    if posting.is_blind:
+        summary = next(
+            (item for item in summaries if item["candidate_ref"] == candidate_identifier),
+            None,
+        )
+    else:
+        try:
+            candidate_user_id = int(candidate_identifier)
+        except ValueError:
+            candidate_user_id = -1
+        summary = next(
+            (item for item in summaries if item["user_id"] == candidate_user_id),
+            None,
+        )
 
     if summary is None:
         raise HTTPException(
@@ -598,6 +591,7 @@ def get_candidate_detail(
 
     version = summary["resume_version"]
     detail = {
+        "candidate_ref": summary["candidate_ref"] if posting.is_blind else None,
         "name": summary["name"],
         "skills": summary["skills"],
         "headline": None,
@@ -617,7 +611,7 @@ def get_candidate_detail(
         "certifications": [],
         "resumes": [
             {
-                "resume_id": version.id,
+                "resume_id": None if posting.is_blind else version.id,
                 "filename": None,
                 "skills": summary["skills"],
                 "uploaded_at": summary["application"].submitted_at,
@@ -652,8 +646,13 @@ def list_shortlist(
     posting = _get_owned_posting(db, user.id, posting_id)
 
     rows = db.execute(
-        select(Shortlist, User.name)
+        select(Shortlist, User.name, Application.blind_reference)
         .join(User, User.id == Shortlist.candidate_user_id)
+        .join(
+            Application,
+            (Application.user_id == Shortlist.candidate_user_id)
+            & (Application.job_posting_id == Shortlist.job_posting_id),
+        )
         .where(Shortlist.job_posting_id == posting_id)
         .where(
             Shortlist.candidate_user_id.in_(
@@ -679,20 +678,21 @@ def list_shortlist(
         _shortlist_out(
             row,
             candidate_name,
+            candidate_ref=candidate_ref,
             blind=posting.is_blind,
         )
-        for row, candidate_name in rows
+        for row, candidate_name, candidate_ref in rows
     ]
 
 
 @router.post(
-    "/jobs/{posting_id}/shortlist/{candidate_user_id}",
+    "/jobs/{posting_id}/shortlist/{candidate_identifier}",
     response_model=ShortlistOut,
     status_code=status.HTTP_201_CREATED,
 )
 def upsert_shortlist(
     posting_id: int,
-    candidate_user_id: int,
+    candidate_identifier: str,
     body: ShortlistIn,
     response: Response,
     user: User = Depends(get_current_user),
@@ -701,24 +701,28 @@ def upsert_shortlist(
     _no_store(response)
     posting = _get_owned_posting(db, user.id, posting_id)
 
-    candidate = db.scalar(
-        select(User).where(
-            User.id == candidate_user_id,
-            User.role == ROLE_CANDIDATE,
+    summaries = _candidate_summaries(db, posting.id)
+    if posting.is_blind:
+        candidate = next(
+            (item for item in summaries if item["candidate_ref"] == candidate_identifier),
+            None,
         )
-    )
+    else:
+        try:
+            candidate_user_id = int(candidate_identifier)
+        except ValueError:
+            candidate_user_id = -1
+        candidate = next(
+            (item for item in summaries if item["user_id"] == candidate_user_id),
+            None,
+        )
 
     if candidate is None:
         raise HTTPException(
             status_code=404,
-            detail="Candidate not found.",
-        )
-
-    if not _has_eligible_application(db, posting.id, candidate_user_id):
-        raise HTTPException(
-            status_code=404,
             detail="Candidate not found for an eligible application.",
         )
+    candidate_user_id = candidate["user_id"]
 
     row = db.scalar(
         select(Shortlist).where(
@@ -744,23 +748,37 @@ def upsert_shortlist(
 
     return _shortlist_out(
         row,
-        candidate.name,
+        candidate["name"],
+        candidate_ref=candidate["candidate_ref"],
         blind=posting.is_blind,
     )
 
 
 @router.delete(
-    "/jobs/{posting_id}/shortlist/{candidate_user_id}",
+    "/jobs/{posting_id}/shortlist/{candidate_identifier}",
     status_code=status.HTTP_204_NO_CONTENT,
 )
 def remove_shortlist(
     posting_id: int,
-    candidate_user_id: int,
+    candidate_identifier: str,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    _get_owned_posting(db, user.id, posting_id)
-
+    posting = _get_owned_posting(db, user.id, posting_id)
+    if posting.is_blind:
+        candidate_user_id = db.scalar(
+            select(Application.user_id).where(
+                Application.job_posting_id == posting_id,
+                Application.blind_reference == candidate_identifier,
+            )
+        )
+        if candidate_user_id is None:
+            return None
+    else:
+        try:
+            candidate_user_id = int(candidate_identifier)
+        except ValueError:
+            return None
     row = db.scalar(
         select(Shortlist).where(
             Shortlist.job_posting_id == posting_id,
@@ -779,6 +797,7 @@ def _shortlist_out(
     row: Shortlist,
     candidate_name: str,
     *,
+    candidate_ref: str | None = None,
     blind: bool = False,
 ) -> dict:
     # Blind hiring is job-scoped and must cover the review list too:
@@ -787,7 +806,8 @@ def _shortlist_out(
     return {
         "id": row.id,
         "job_posting_id": row.job_posting_id,
-        "candidate_user_id": row.candidate_user_id,
+        "candidate_user_id": None if blind else row.candidate_user_id,
+        "candidate_ref": candidate_ref if blind else None,
         "candidate_name": "Hidden candidate" if blind else candidate_name,
         "status": row.status,
         "note": row.note,

@@ -3,13 +3,14 @@
 import uuid
 
 import pytest
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from backend.app.api.auth import router
 from backend.app.database.connection import SessionLocal
 from backend.app.models.user import User
+from backend.app.services.auth import require_recruiter
 from backend.app.services.security import (
     create_access_token,
     decode_access_token,
@@ -19,7 +20,7 @@ from backend.app.services.security import (
 
 @pytest.fixture
 def client(monkeypatch):
-    # Exercise the legacy compatibility path explicitly; it is disabled by default.
+    # Legacy rollback configuration must not change the public role boundary.
     monkeypatch.setenv("ALLOW_LEGACY_AUTH", "true")
     app = FastAPI()
     app.include_router(router)
@@ -60,8 +61,14 @@ def _seed_user(*, email, role, name="Test User"):
 # Registration
 # ---------------------------------------------------------------------
 
-def test_legacy_password_auth_is_disabled_by_default(monkeypatch):
-    monkeypatch.setenv("ALLOW_LEGACY_AUTH", "false")
+@pytest.mark.parametrize("legacy_enabled", [None, "false", "true"])
+def test_local_password_auth_is_available_independent_of_legacy_toggle(
+    monkeypatch, legacy_enabled
+):
+    if legacy_enabled is None:
+        monkeypatch.delenv("ALLOW_LEGACY_AUTH", raising=False)
+    else:
+        monkeypatch.setenv("ALLOW_LEGACY_AUTH", legacy_enabled)
     app = FastAPI()
     app.include_router(router)
     test_client = TestClient(app)
@@ -72,19 +79,14 @@ def test_legacy_password_auth_is_disabled_by_default(monkeypatch):
         "password": "Test@123",
     }
     register = test_client.post("/auth/register", json=payload)
+    assert register.status_code == 201
+    assert register.json()["user"]["role"] == "candidate"
     login = test_client.post(
         "/auth/login",
         json={"email": payload["email"], "password": payload["password"]},
     )
-
-    assert register.status_code == 410
-    assert login.status_code == 410
-    expected = (
-        "Password authentication has moved to Supabase Auth. "
-        "Please sign in or register through the updated app."
-    )
-    assert register.json()["detail"] == expected
-    assert login.json()["detail"] == expected
+    assert login.status_code == 200
+    assert login.json()["user"]["role"] == "candidate"
 
 
 
@@ -275,3 +277,42 @@ def test_token_without_role_still_decodes():
     payload = decode_access_token(token)
     assert payload["sub"] == "7"
     assert "role" not in payload
+
+
+def test_authorization_uses_database_role_not_jwt_role_claim():
+    email = _unique_email()
+    user_id = _seed_user(email=email, role="candidate")
+    app = FastAPI()
+    app.include_router(router)
+
+    @app.get("/recruiter-only")
+    def recruiter_only(user=Depends(require_recruiter)):
+        return {"role": user.role}
+
+    test_client = TestClient(app)
+    forged_recruiter_token = create_access_token(
+        user_id=user_id, email=email, role="recruiter"
+    )
+    denied = test_client.get(
+        "/recruiter-only",
+        headers={"Authorization": f"Bearer {forged_recruiter_token}"},
+    )
+    assert denied.status_code == 403
+
+    session = SessionLocal()
+    try:
+        user = session.get(User, user_id)
+        user.role = "recruiter"
+        session.commit()
+    finally:
+        session.close()
+
+    stale_candidate_token = create_access_token(
+        user_id=user_id, email=email, role="candidate"
+    )
+    allowed = test_client.get(
+        "/recruiter-only",
+        headers={"Authorization": f"Bearer {stale_candidate_token}"},
+    )
+    assert allowed.status_code == 200
+    assert allowed.json()["role"] == "recruiter"

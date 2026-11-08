@@ -20,8 +20,9 @@ export default function CandidateDirectoryCard({ candidate, job = null, masked =
   const skills = candidate.skills ?? []
   const shown = skills.slice(0, VISIBLE_SKILLS)
   const remaining = skills.length - shown.length
+  const candidateIdentifier = candidate.candidate_ref ?? candidate.user_id
   const profileHref = job
-    ? `/recruiter/jobs/${job.id}/candidates/${candidate.user_id}`
+    ? `/recruiter/jobs/${job.id}/candidates/${candidateIdentifier}`
     : null
 
   return (

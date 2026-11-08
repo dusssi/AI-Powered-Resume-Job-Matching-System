@@ -134,7 +134,13 @@ describe("Recruiter candidate directory", () => {
   it("masks directory identities when the selected posting is blind", async () => {
     recruiter.listJobPostings.mockResolvedValue([makeJob({ is_blind: true })])
     recruiter.searchCandidates.mockResolvedValue([
-      makeCandidateSummary({ name: "Aarav Sharma", current_city: "Pune" }),
+      makeCandidateSummary({
+        user_id: null,
+        candidate_ref: "7b0e4546-8a09-4e56-976e-7dc5f2e6480d",
+        latest_resume_id: null,
+        name: "Hidden candidate",
+        current_city: null,
+      }),
     ])
     renderDirectory()
 
@@ -143,7 +149,8 @@ describe("Recruiter candidate directory", () => {
     expect(screen.queryByText("Pune, Maharashtra, India")).toBeNull()
     expect(screen.getByText(/Only candidates with an approved application/)).toBeTruthy()
     expect(screen.getByText(/Location hidden during blind review/)).toBeTruthy()
-    expect(screen.getByRole("link", { name: "View profile for Hidden candidate" })).toBeTruthy()
+    expect(screen.getByRole("link", { name: "View profile for Hidden candidate" }).getAttribute("href"))
+      .toBe("/recruiter/jobs/7/candidates/7b0e4546-8a09-4e56-976e-7dc5f2e6480d")
   })
 
   it("does not search candidates until an owned posting is loaded", async () => {

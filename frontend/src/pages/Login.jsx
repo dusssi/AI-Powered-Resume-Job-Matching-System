@@ -1,8 +1,7 @@
 import { useState } from "react"
 import { Link, useLocation, useNavigate } from "react-router-dom"
 import { useAuth } from "../context/authContext"
-import { bootstrapSupabaseUser } from "../services/api"
-import { requireSupabase } from "../services/supabase"
+import { loginUser } from "../services/api"
 
 function Login() {
   const navigate = useNavigate(); const location = useLocation(); const { login } = useAuth()
@@ -13,11 +12,9 @@ function Login() {
     if (!form.email.trim() || !form.password) { setError("Enter your email and password."); return }
     try {
       setLoading(true); setError("")
-      const {data,error:authError} = await requireSupabase().auth.signInWithPassword({email:form.email.trim(),password:form.password})
-      if (authError) throw authError
-      if (!data.session) throw new Error("Sign-in did not create a session. Verify your email and try again.")
-      const user = await bootstrapSupabaseUser(data.session.access_token, data.user?.user_metadata?.name || "")
-      login(user,data.session.access_token)
+      const session = await loginUser({email:form.email.trim(),password:form.password})
+      const user = session.user
+      login(user,session.access_token)
       const requested = location.state?.from; const isRecruiter = user?.role === "recruiter"
       const canReturn = typeof requested === "string" && (isRecruiter ? requested.startsWith("/recruiter") : !requested.startsWith("/recruiter"))
       navigate(canReturn ? requested : isRecruiter ? "/recruiter" : "/upload-resume", {replace:true})

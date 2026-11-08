@@ -1,5 +1,4 @@
-"""Legacy authentication endpoints retained for controlled rollback only."""
-import os
+"""Local JWT registration and login endpoints."""
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -14,13 +13,8 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 def _user_out(user: User) -> AuthUserOut:
     return AuthUserOut(user_id=user.id, name=user.name, email=user.email, role=user.role)
 
-def _require_legacy_auth_enabled():
-    if os.getenv("ALLOW_LEGACY_AUTH", "false").lower() not in ("1", "true", "yes"):
-        raise HTTPException(status_code=410, detail="Password authentication has moved to Supabase Auth. Please sign in or register through the updated app.")
-
 @router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED)
 def register_user(data: RegisterRequest, db: Session = Depends(get_db)):
-    _require_legacy_auth_enabled()
     name = data.name.strip(); email = str(data.email).strip().lower()
     if not name: raise HTTPException(status_code=400, detail="Name is required.")
     if len(data.password) < 6: raise HTTPException(status_code=400, detail="Password must contain at least 6 characters.")
@@ -31,7 +25,6 @@ def register_user(data: RegisterRequest, db: Session = Depends(get_db)):
 
 @router.post("/login", response_model=LoginResponse)
 def login_user(data: LoginRequest, db: Session = Depends(get_db)):
-    _require_legacy_auth_enabled()
     email = str(data.email).strip().lower(); user = db.scalar(select(User).where(User.email == email))
     if user is None or not verify_password(data.password,user.password_hash): raise HTTPException(status_code=401,detail="Invalid email or password.")
     token = create_access_token(user_id=user.id,email=user.email,role=user.role)

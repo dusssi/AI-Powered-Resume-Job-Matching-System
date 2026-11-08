@@ -15,8 +15,24 @@ async function request(path, { method = "GET", headers = {}, body, errorMessage,
   return data
 }
 
-export async function bootstrapSupabaseUser(accessToken, name = "") {
-  return request("/auth/supabase/bootstrap", { method:"POST", headers:{"Content-Type":"application/json", Authorization:`Bearer ${accessToken}`}, body:JSON.stringify({name}), errorMessage:"Could not link your account to CareerMatch AI.", authenticated:false })
+export async function registerUser(payload) {
+  return request("/auth/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    errorMessage: "Registration failed.",
+    authenticated: false,
+  })
+}
+
+export async function loginUser(payload) {
+  return request("/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    errorMessage: "Login failed.",
+    authenticated: false,
+  })
 }
 export async function getCurrentUser() {
   const token = localStorage.getItem("access_token")

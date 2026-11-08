@@ -88,7 +88,8 @@ class JobPostingPatch(BaseModel):
 
 
 class CandidateSummaryOut(BaseModel):
-    user_id: int
+    user_id: int | None
+    candidate_ref: str | None = None
     name: str
     headline: str | None
     current_city: str | None
@@ -102,7 +103,8 @@ class CandidateSummaryOut(BaseModel):
 
 
 class RankedCandidateOut(BaseModel):
-    user_id: int
+    user_id: int | None
+    candidate_ref: str | None = None
     name: str
     headline: str | None
     match_score: float
@@ -129,7 +131,8 @@ class ShortlistIn(BaseModel):
 class ShortlistOut(BaseModel):
     id: int
     job_posting_id: int
-    candidate_user_id: int
+    candidate_user_id: int | None
+    candidate_ref: str | None = None
     candidate_name: str
     status: str
     note: str | None
