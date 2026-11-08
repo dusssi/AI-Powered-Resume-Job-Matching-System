@@ -669,3 +669,55 @@ def test_saved_without_resume_cannot_bypass_approved_apply_action(client):
     assert unchanged.json()["status"] == "saved"
     assert unchanged.json()["resume_version_id"] is None
     assert unchanged.json()["notes"] == "Review this role first."
+
+
+
+def test_resume_export_quality_is_owner_scoped_and_requires_candidate_role(client):
+    owner = _make_user()
+    stranger = _make_user()
+    recruiter = _make_user("recruiter")
+    resume_id, external_id, _source, _snapshot_id = _make_candidate_data(owner)
+    headers = _headers(owner)
+    target = {"source_resume_id": resume_id, "external_job_id": external_id}
+
+    preview = client.post("/resume-versions/preview", headers=headers, json=target)
+    assert preview.status_code == 200, preview.text
+    sections = [
+        {
+            "heading": section["heading"],
+            "items": [{"text": item["text"]} for item in section["items"]],
+        }
+        for section in preview.json()["sections"]
+    ]
+    saved = client.post(
+        "/resume-versions",
+        headers=headers,
+        json={
+            **target,
+            "variant_name": "Quality review test",
+            "sections": sections,
+        },
+    )
+    assert saved.status_code == 201, saved.text
+    version_id = saved.json()["id"]
+
+    quality = client.get(
+        f"/resume-versions/{version_id}/quality?export_format=pdf",
+        headers=headers,
+    )
+    assert quality.status_code == 200, quality.text
+    assert quality.headers["cache-control"] == "no-store"
+    report = quality.json()
+    assert report["version_id"] == version_id
+    assert report["validation"]["valid"] is True
+    assert report["layout"]["layout_check"] == "pdf_text_geometry"
+    assert report["human_review_required"] is True
+
+    assert client.get(
+        f"/resume-versions/{version_id}/quality?export_format=pdf",
+        headers=_headers(stranger),
+    ).status_code == 404
+    assert client.get(
+        f"/resume-versions/{version_id}/quality?export_format=pdf",
+        headers=_headers(recruiter),
+    ).status_code == 403
