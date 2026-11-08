@@ -10,6 +10,7 @@ import {
   createJobPosting,
   deleteJobPosting,
   listJobPostings,
+  getRecruiterAnalytics,
   updateJobPosting,
 } from "../../services/recruiterService"
 
@@ -18,6 +19,9 @@ function RecruiterDashboard() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState("")
   const [retryKey, setRetryKey] = useState(0)
+  const [analytics, setAnalytics] = useState(null)
+  const [analyticsError, setAnalyticsError] = useState("")
+  const [analyticsRetryKey, setAnalyticsRetryKey] = useState(0)
 
   // `editor` is null when closed, otherwise { job: JobPosting | null }.
   const [editor, setEditor] = useState(null)
@@ -52,6 +56,29 @@ function RecruiterDashboard() {
       controller.abort()
     }
   }, [retryKey])
+
+  useEffect(() => {
+    let active = true
+    const controller = new AbortController()
+
+    getRecruiterAnalytics({ signal: controller.signal })
+      .then((data) => {
+        if (active) {
+          setAnalytics(data)
+          setAnalyticsError("")
+        }
+      })
+      .catch((error) => {
+        if (!active || error?.name === "AbortError") return
+        setAnalytics(null)
+        setAnalyticsError(error?.message || "Unable to load operational analytics.")
+      })
+
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [analyticsRetryKey])
 
   function retryLoad() {
     setLoading(true)
@@ -180,6 +207,47 @@ function RecruiterDashboard() {
             {notice.text}
           </div>
         )}
+
+        <section aria-labelledby="recruiter-analytics-heading" className="mt-8">
+          <div className="mb-3">
+            <h2 id="recruiter-analytics-heading" className="text-xl font-semibold text-ink-950">
+              Operational snapshot
+            </h2>
+            <p className="mt-1 text-sm text-ink-600">
+              Aggregate counts from your persisted job postings, eligible applications and shortlist records.
+            </p>
+          </div>
+          {analyticsError ? (
+            <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
+              <p role="alert" className="text-sm text-rose-800">{analyticsError}</p>
+              <Button variant="secondary" size="sm" onClick={() => setAnalyticsRetryKey((value) => value + 1)}>
+                Retry analytics
+              </Button>
+            </Card>
+          ) : analytics ? (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <Card className="p-4"><p className="text-xs font-medium text-ink-500">Total postings</p><p className="mt-1 text-2xl font-bold text-ink-950">{analytics.jobs.total}</p></Card>
+                <Card className="p-4"><p className="text-xs font-medium text-ink-500">Active postings</p><p className="mt-1 text-2xl font-bold text-ink-950">{analytics.jobs.active}</p></Card>
+                <Card className="p-4"><p className="text-xs font-medium text-ink-500">Eligible applications</p><p className="mt-1 text-2xl font-bold text-ink-950">{analytics.applications.total}</p></Card>
+                <Card className="p-4"><p className="text-xs font-medium text-ink-500">Shortlist records</p><p className="mt-1 text-2xl font-bold text-ink-950">{analytics.shortlist.total}</p></Card>
+              </div>
+              <details className="mt-3 rounded-xl border border-ink-200 bg-white px-4 py-3 text-sm text-ink-700">
+                <summary className="cursor-pointer font-medium">Metric definitions and application breakdown</summary>
+                <p className="mt-2">{analytics.definitions.applications}</p>
+                <p className="mt-1">{analytics.definitions.shortlist}</p>
+                <p className="mt-1">{analytics.definitions.jobs}</p>
+                <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                  {Object.entries(analytics.applications.by_status).map(([status, count]) => (
+                    <li key={status}>{status.replaceAll("_", " ")}: {count}</li>
+                  ))}
+                </ul>
+              </details>
+            </>
+          ) : (
+            <p role="status" className="text-sm text-ink-500">Loading operational analytics…</p>
+          )}
+        </section>
 
         {editor && (
           <Card className="mt-6 p-5 sm:p-6">
