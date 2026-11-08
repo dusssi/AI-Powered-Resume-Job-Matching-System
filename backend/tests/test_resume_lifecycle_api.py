@@ -156,6 +156,11 @@ def test_candidate_can_preview_save_version_approve_and_export(client):
     assert version["approval_status"] == "draft"
     assert version["analysis"]["original"]["overall_score"] is not None
     assert version["analysis"]["optimized"]["overall_score"] is not None
+    unapproved_export = client.get(
+        f"/resume-versions/{version['id']}/export/pdf",
+        headers=headers,
+    )
+    assert unapproved_export.status_code == 409
 
     approval = client.post(
         f"/resume-versions/{version['id']}/approve",
