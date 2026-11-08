@@ -61,7 +61,10 @@ def _status_transition_map() -> dict[str, set[str]]:
     # become an application through POST /{application_id}/apply, which
     # validates the exact approved version before changing its status.
     return {
-        APPLICATION_SAVED: set(),
+        # A saved record may transition to applied through this endpoint only
+        # when it already carries a valid, approved resume version. Saved-only
+        # records must use POST /{application_id}/apply after selecting one.
+        APPLICATION_SAVED: {APPLICATION_APPLIED},
         APPLICATION_APPLIED: {APPLICATION_ASSESSMENT, APPLICATION_INTERVIEW, APPLICATION_REJECTED, APPLICATION_OFFER, APPLICATION_WITHDRAWN},
         APPLICATION_ASSESSMENT: {APPLICATION_INTERVIEW, APPLICATION_REJECTED, APPLICATION_OFFER, APPLICATION_WITHDRAWN},
         APPLICATION_INTERVIEW: {APPLICATION_REJECTED, APPLICATION_OFFER, APPLICATION_WITHDRAWN},
@@ -379,11 +382,34 @@ def update_application(
         raise HTTPException(status_code=404, detail="Application not found.")
 
     next_status = payload.status
-    if next_status is not None and _canonical_status(application.status) == APPLICATION_SAVED and _canonical_status(next_status) == APPLICATION_APPLIED and application.resume_version_id is None:
-        raise HTTPException(status_code=409, detail="Select an approved resume using the saved opportunity apply action.")
     if next_status is not None:
         current_status = _canonical_status(application.status)
         next_value = _canonical_status(next_status)
+        if current_status == APPLICATION_SAVED and next_value == APPLICATION_APPLIED:
+            if application.resume_version_id is None:
+                raise HTTPException(status_code=409, detail="Select an approved resume using the saved opportunity apply action.")
+            version = db.scalar(
+                select(ResumeVersion)
+                .where(
+                    ResumeVersion.id == application.resume_version_id,
+                    ResumeVersion.user_id == user.id,
+                    ResumeVersion.job_target_key == application.job_target_key,
+                )
+                .with_for_update()
+            )
+            if version is None or version.approval_status != "approved" or version.approved_at is None:
+                raise HTTPException(status_code=409, detail="Select an approved resume using the saved opportunity apply action.")
+            if version.content.get("unsupported_count", 0):
+                raise HTTPException(status_code=409, detail="The approved version contains unsupported statements.")
+            if version.content.get("review_count", 0) and not version.review_confirmed:
+                raise HTTPException(status_code=409, detail="Partially matched statements must be reviewed before applying.")
+            if application.job_posting_id is not None and db.scalar(
+                select(JobPosting.id).where(
+                    JobPosting.id == application.job_posting_id,
+                    JobPosting.is_active.is_(True),
+                )
+            ) is None:
+                raise HTTPException(status_code=409, detail="This recruiter job is no longer open.")
         allowed = _status_transition_map().get(current_status, set())
         if next_value not in allowed and current_status != next_value:
             raise HTTPException(status_code=409, detail="This application status transition is not allowed.")
