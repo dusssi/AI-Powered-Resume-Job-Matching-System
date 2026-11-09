@@ -1,20 +1,17 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { Link, useLocation, useNavigate } from "react-router-dom"
 import { useAuth } from "../context/authContext"
 
 function Navbar() {
   const location = useLocation()
   const navigate = useNavigate()
-  const [menuOpen, setMenuOpen] = useState(false)
+  const [menuOpenForPath, setMenuOpenForPath] = useState(null)
+  const menuOpen = menuOpenForPath === location.pathname
   const { isAuthenticated, user, logout } = useAuth()
-
-  useEffect(() => {
-    setMenuOpen(false)
-  }, [location.pathname])
 
   function handleNavigationKeyDown(event) {
     if (event.key === "Escape" && menuOpen) {
-      setMenuOpen(false)
+      setMenuOpenForPath(null)
     }
   }
   const isCandidate = user?.role === "candidate"
@@ -62,7 +59,7 @@ function Navbar() {
             aria-controls="primary-navigation-links"
             aria-expanded={menuOpen}
             aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
-            onClick={() => setMenuOpen((open) => !open)}
+            onClick={() => setMenuOpenForPath(menuOpen ? null : location.pathname)}
           >
             <span aria-hidden="true">{menuOpen ? "✕" : "☰"}</span>
             <span>{menuOpen ? "Close" : "Menu"}</span>
