@@ -64,6 +64,7 @@ describe("Navbar accessibility", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open navigation menu" }))
     fireEvent.keyDown(screen.getByRole("link", { name: "Applications" }), { key: "Escape" })
     expect(screen.getByRole("button", { name: "Open navigation menu" }).getAttribute("aria-expanded")).toBe("false")
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Open navigation menu" }))
   })
 
   it("closes the menu when Escape is pressed while the toggle has focus", () => {
