@@ -92,7 +92,7 @@ jobs:
           POSTGRES_AUDIT_URL: postgresql://postgres:postgres@localhost:5432/careermatch_test
         run: |
           python backend/scripts/audit_postgres_schema_readonly.py --output /tmp/careermatch-schema-audit.json
-          python -c "import json; r=json.load(open('/tmp/careermatch-schema-audit.json')); assert r['database']['transaction_read_only'] == 'on'; assert r['migration_ledger']['exists']; assert len(r['tables']) > 0; print('Read-only schema audit verified:', len(r['tables']), 'tables,', len(r['foreign_keys']), 'foreign keys')"
+          python -c "import json; r=json.load(open('/tmp/careermatch-schema-audit.json')); assert r['database']['transaction_read_only'] == 'on'; assert r['migration_ledger']['exists']; assert len(r['tables']) > 0; assert len(r['constraints']) >= len(r['foreign_keys']); print('Read-only schema audit verified:', len(r['tables']), 'tables,', len(r['constraints']), 'constraints,', len(r['foreign_keys']), 'foreign keys')"
 
   frontend:
     name: Frontend lint, tests and build
