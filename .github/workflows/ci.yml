@@ -87,6 +87,12 @@ jobs:
           CAREERMATCH_MIGRATIONS_ALLOW_APPLY: "1"
           CAREERMATCH_MIGRATIONS_EXPECTED_DATABASE: careermatch_test
         run: python backend/scripts/verify_saved_opportunities_postgres.py
+      - name: Run read-only PostgreSQL schema audit against CI database
+        env:
+          POSTGRES_AUDIT_URL: postgresql://postgres:postgres@localhost:5432/careermatch_test
+        run: |
+          python backend/scripts/audit_postgres_schema_readonly.py --output /tmp/careermatch-schema-audit.json
+          python -c "import json; r=json.load(open('/tmp/careermatch-schema-audit.json')); assert r['database']['transaction_read_only'] == 'on'; assert r['migration_ledger']['exists']; assert len(r['tables']) > 0; assert len(r['constraints']) >= len(r['foreign_keys']); print('Read-only schema audit verified:', len(r['tables']), 'tables,', len(r['constraints']), 'constraints,', len(r['foreign_keys']), 'foreign keys')"
 
   frontend:
     name: Frontend lint, tests and build
