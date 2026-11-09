@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 from pathlib import Path
 
 import psycopg
@@ -38,37 +39,72 @@ def postgres_connection_url(database_url: str) -> str:
     )
 
 
-def apply_migrations(connection: psycopg.Connection) -> None:
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS schema_migrations (
-            migration_name VARCHAR(255) PRIMARY KEY,
-            checksum CHAR(64) NOT NULL,
-            applied_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+def validate_migration_target(
+    database_name: str | None,
+    allow_apply: str | None,
+    expected_database: str | None,
+) -> None:
+    """Fail closed unless the operator explicitly confirms the exact database."""
+    if allow_apply != "1":
+        raise RuntimeError(
+            "Migration execution is disabled by default. Set "
+            "CAREERMATCH_MIGRATIONS_ALLOW_APPLY=1 only after reviewing the target."
         )
-        """
+    if not expected_database or not expected_database.strip():
+        raise RuntimeError(
+            "Set CAREERMATCH_MIGRATIONS_EXPECTED_DATABASE to the exact target database name."
+        )
+    if not database_name or database_name != expected_database:
+        raise RuntimeError(
+            "Migration target database does not match "
+            "CAREERMATCH_MIGRATIONS_EXPECTED_DATABASE."
+        )
+
+
+def _strip_transaction_wrappers(sql: str) -> str:
+    """Let the runner own one transaction per migration and its ledger row."""
+    return re.sub(r"(?im)^\s*(?:BEGIN|COMMIT)\s*;\s*$", "", sql)
+
+
+def apply_migrations(connection: psycopg.Connection) -> None:
+    validate_migration_target(
+        connection.info.dbname,
+        os.getenv("CAREERMATCH_MIGRATIONS_ALLOW_APPLY"),
+        os.getenv("CAREERMATCH_MIGRATIONS_EXPECTED_DATABASE"),
     )
+
+    with connection.transaction():
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                migration_name VARCHAR(255) PRIMARY KEY,
+                checksum CHAR(64) NOT NULL,
+                applied_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
 
     for filename in MIGRATION_FILES:
         sql = (MIGRATIONS / filename).read_text(encoding="utf-8")
         checksum = hashlib.sha256(sql.encode("utf-8")).hexdigest()
-        applied_checksum = connection.execute(
-            "SELECT checksum FROM schema_migrations WHERE migration_name = %s",
-            (filename,),
-        ).fetchone()
-        if applied_checksum:
-            if applied_checksum[0] != checksum:
-                raise RuntimeError(
-                    f"Applied migration {filename} differs from its recorded checksum."
-                )
-            print(f"SKIP {filename}")
-            continue
+        with connection.transaction():
+            applied_checksum = connection.execute(
+                "SELECT checksum FROM schema_migrations WHERE migration_name = %s",
+                (filename,),
+            ).fetchone()
+            if applied_checksum:
+                if applied_checksum[0] != checksum:
+                    raise RuntimeError(
+                        f"Applied migration {filename} differs from its recorded checksum."
+                    )
+                print(f"SKIP {filename}")
+                continue
 
-        connection.execute(sql, prepare=False)
-        connection.execute(
-            "INSERT INTO schema_migrations (migration_name, checksum) VALUES (%s, %s)",
-            (filename, checksum),
-        )
+            connection.execute(_strip_transaction_wrappers(sql), prepare=False)
+            connection.execute(
+                "INSERT INTO schema_migrations (migration_name, checksum) VALUES (%s, %s)",
+                (filename, checksum),
+            )
         print(f"APPLIED {filename}")
 
 

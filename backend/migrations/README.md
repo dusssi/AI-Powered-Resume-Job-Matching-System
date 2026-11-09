@@ -5,13 +5,22 @@ The application does not create or alter schema during startup. Apply the
 ordered, checksum-tracked migration list with:
 
 ```powershell
+$env:CAREERMATCH_MIGRATIONS_ALLOW_APPLY = "1"
+$env:CAREERMATCH_MIGRATIONS_EXPECTED_DATABASE = "resume_match"
 python backend/scripts/apply_migrations.py
+Remove-Item Env:CAREERMATCH_MIGRATIONS_ALLOW_APPLY
+Remove-Item Env:CAREERMATCH_MIGRATIONS_EXPECTED_DATABASE
 ```
 
 The runner is intended for a **new PostgreSQL database** using the complete
 baseline. It creates `schema_migrations`, applies each file in the exact order
 declared by `backend/scripts/apply_migrations.py`, and records a SHA-256
 checksum. It rejects edits to a migration already recorded as applied.
+The runner fails closed unless the operator sets
+`CAREERMATCH_MIGRATIONS_ALLOW_APPLY=1` and confirms the exact target database
+name through `CAREERMATCH_MIGRATIONS_EXPECTED_DATABASE`. Each migration and
+its checksum-ledger row are committed in one transaction; transaction wrappers
+in SQL files are normalized so the runner owns that boundary.
 
 The ordered chain includes the core schema, recruiter/learning tables,
 Copilot storage, ATS application/resume-version tables, application lifecycle,
@@ -42,8 +51,12 @@ disposable PostgreSQL 16 database:
 ```powershell
 python -m pip install "psycopg[binary]>=3.1,<4.0" "SQLAlchemy>=2.0,<3.0" "python-dotenv>=1.0,<2.0"
 $env:POSTGRES_TEST_URL = "postgresql://postgres:postgres@localhost:5544/careermatch_test"
+$env:CAREERMATCH_MIGRATIONS_ALLOW_APPLY = "1"
+$env:CAREERMATCH_MIGRATIONS_EXPECTED_DATABASE = "careermatch_test"
 python backend/scripts/verify_saved_opportunities_postgres.py
 Remove-Item Env:POSTGRES_TEST_URL
+Remove-Item Env:CAREERMATCH_MIGRATIONS_ALLOW_APPLY
+Remove-Item Env:CAREERMATCH_MIGRATIONS_EXPECTED_DATABASE
 ```
 
 See [the Docker PostgreSQL development guide](../../docs/DOCKER_POSTGRESQL_DEVELOPMENT.md)
