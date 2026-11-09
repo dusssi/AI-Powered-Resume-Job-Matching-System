@@ -619,23 +619,29 @@ def list_job_applications(
     ).all()
     return [
         {
-            **{field: getattr(application, field) for field in (
-                "id", "user_id", "resume_version_id", "job_posting_id", "external_job_id",
-                "job_title", "job_company", "job_url", "notes", "follow_up_at", "archived_at",
-                "status", "status_history", "submitted_at", "last_activity_at", "created_at", "updated_at",
-                "profile_sharing_enabled", "profile_sharing_updated_at",
-            )},
+            # Explicit allow-list: candidate-owned notes, follow-up dates,
+            # archive metadata and status-history actor IDs are private to
+            # the candidate and must never cross this recruiter boundary.
+            "id": application.id,
             "user_id": None if posting.is_blind else application.user_id,
             "resume_version_id": None if posting.is_blind else application.resume_version_id,
-            "candidate_ref": application.blind_reference if posting.is_blind else None,
-            "candidate_name": "Anonymous Candidate" if posting.is_blind else applicant.name,
-            "candidate_email": None,
+            "job_posting_id": application.job_posting_id,
+            "job_title": application.job_title,
+            "job_company": application.job_company,
+            "status": application.status,
+            "submitted_at": application.submitted_at,
+            "last_activity_at": application.last_activity_at,
+            "created_at": application.created_at,
+            "updated_at": application.updated_at,
             "profile_sharing_enabled": (
                 application.profile_sharing_enabled if not posting.is_blind else False
             ),
             "profile_sharing_updated_at": (
                 application.profile_sharing_updated_at if not posting.is_blind else None
             ),
+            "candidate_ref": application.blind_reference if posting.is_blind else None,
+            "candidate_name": "Anonymous Candidate" if posting.is_blind else applicant.name,
+            "candidate_email": None,
             "approved_resume": {
                 "variant_name": version.variant_name,
                 "version_number": version.version_number,
@@ -693,11 +699,19 @@ def update_application_status(
     application.updated_at = datetime.utcnow()
     db.commit()
     db.refresh(application)
-    result = {
-        field: getattr(application, field)
-        for field in ApplicationOut.model_fields
+    return {
+        "id": application.id,
+        "user_id": None,
+        "resume_version_id": None if blind else application.resume_version_id,
+        "job_posting_id": application.job_posting_id,
+        "status": application.status,
+        "last_activity_at": application.last_activity_at,
+        "updated_at": application.updated_at,
+        "profile_sharing_enabled": (
+            application.profile_sharing_enabled if not blind else False
+        ),
+        "profile_sharing_updated_at": (
+            application.profile_sharing_updated_at if not blind else None
+        ),
+        "candidate_ref": application.blind_reference if blind else None,
     }
-    result["user_id"] = None
-    result["resume_version_id"] = None if blind else application.resume_version_id
-    result["candidate_ref"] = application.blind_reference if blind else None
-    return result
