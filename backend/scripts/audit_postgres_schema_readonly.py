@@ -53,6 +53,17 @@ def compare_migration_checksums(
     }
 
 
+def get_audit_database_url(environ: dict[str, str] | None = None) -> str:
+    """Require the dedicated audit URL; never reuse application credentials."""
+    source = os.environ if environ is None else environ
+    database_url = source.get("POSTGRES_AUDIT_URL")
+    if not database_url:
+        raise RuntimeError(
+            "POSTGRES_AUDIT_URL is required. The utility will not fall back to DATABASE_URL."
+        )
+    return database_url
+
+
 def _json_default(value: Any) -> Any:
     if isinstance(value, (datetime, date)):
         return value.isoformat()
@@ -170,6 +181,7 @@ def collect_schema_report(connection: psycopg.Connection) -> dict[str, Any]:
                 "No application table row contents were queried.",
                 "No schema or data changes were performed.",
                 "This report is a metadata snapshot, not approval to apply migrations.",
+                "Catalog visibility depends on the connected role's privileges; missing entries may indicate insufficient permissions.",
             ],
         }
 
@@ -183,11 +195,10 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    database_url = os.getenv("POSTGRES_AUDIT_URL")
-    if not database_url:
-        raise SystemExit(
-            "POSTGRES_AUDIT_URL is required. The utility will not fall back to DATABASE_URL."
-        )
+    try:
+        database_url = get_audit_database_url()
+    except RuntimeError as exc:
+        raise SystemExit(str(exc)) from exc
 
     # The server-side default and transaction-level setting both enforce read-only mode.
     with psycopg.connect(
