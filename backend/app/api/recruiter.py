@@ -693,12 +693,18 @@ def get_candidate_detail(
                 "filename": None,
                 "skills": summary["skills"],
                 "uploaded_at": summary["application"].submitted_at,
-                "variant_name": version.variant_name,
+                # Candidate-controlled labels can contain identifying details.
+                "variant_name": (
+                    "Blind review resume" if posting.is_blind else version.variant_name
+                ),
                 "version_number": version.version_number,
             }
         ],
         "submitted_resume": {
-            "variant_name": version.variant_name,
+            # Never expose candidate-authored resume labels in blind review.
+            "variant_name": (
+                "Blind review resume" if posting.is_blind else version.variant_name
+            ),
             "version_number": version.version_number,
             "content": version.content,
         },
