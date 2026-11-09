@@ -29,7 +29,18 @@ jobs:
       - name: Install backend dependencies
         run: python -m pip install -r backend/requirements.txt pytest
       - name: Install spaCy English model
-        run: python -m spacy download en_core_web_sm
+        run: |
+          for attempt in 1 2 3; do
+            echo "Installing en_core_web_sm (attempt ${attempt}/3)"
+            if python -m spacy download en_core_web_sm; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              sleep $((attempt * 10))
+            fi
+          done
+          echo "spaCy model installation failed after three attempts" >&2
+          exit 1
       - name: Run backend tests
         env:
           PYTHONPATH: backend
