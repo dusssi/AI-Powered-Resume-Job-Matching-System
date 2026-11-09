@@ -268,6 +268,7 @@ def test_ats_analysis_uses_only_owned_resume_and_job_snapshot(client):
 
 def test_candidate_can_preview_save_version_approve_and_export(client):
     owner = _make_user()
+    stranger = _make_user()
     resume_id, external_id, original_text, _snapshot_id = _make_candidate_data(owner)
     headers = _headers(owner)
     target = {"source_resume_id": resume_id, "external_job_id": external_id}
@@ -310,6 +311,18 @@ def test_candidate_can_preview_save_version_approve_and_export(client):
     assert docx.status_code == 200
     assert docx.content.startswith(b"PK")
     assert docx.headers["cache-control"] == "no-store"
+
+    # A different candidate must not download either format by guessing the
+    # owner's version ID; the endpoint returns the same not-found response.
+    stranger_headers = _headers(stranger)
+    assert client.get(
+        f"/resume-versions/{version['id']}/export/pdf",
+        headers=stranger_headers,
+    ).status_code == 404
+    assert client.get(
+        f"/resume-versions/{version['id']}/export/docx",
+        headers=stranger_headers,
+    ).status_code == 404
 
     db = SessionLocal()
     try:
