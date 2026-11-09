@@ -35,7 +35,7 @@ Verified on `test/resume-export-owner-isolation` (PR #47 stack):
 - `Shortlist` links both recruiter posting and candidate user. Its notes are recruiter-authored review content and require a separate retention decision.
 - The migration runner is checksum-tracked and explicitly ordered. Its README says it is intended for a new database; existing deployments require schema/data inventory, reviewed baseline adoption, backup, and rehearsal. There are no automatic rollbacks.
 - The core migration defines `resumes.user_id REFERENCES users(id)` without an explicit delete action.
-- Resume files are stored outside the relational database (the application stores a file path); database deletion alone would leave orphaned files.
+- Resume files are stored outside the relational database (the application stores a file path); database deletion alone would leave orphaned files. The filesystem and compose findings are detailed below.
 
 
 ## Expanded model-level dependency audit (PR #47 branch)
@@ -95,6 +95,18 @@ There is a material source-level inconsistency: the runner's explicit `MIGRATION
 Treat this as a release blocker. Before any use of the runner on a non-disposable database, reconcile the target's migration ledger and actual schema, decide whether the flagged migration is approved for that environment, and rehearse against a restored copy. Do not resolve this by silently editing an already-applied migration or by running the chain against the configured project database.
 
 The `001_recruiter_learning_snapshots.sql` header also contains older instructions referring to `Base.metadata.create_all()` for fresh databases, which conflict with the current migration README's statement that startup does not create/alter schema. Documentation needs a single authoritative migration workflow.
+
+### Filesystem and export/storage audit
+
+The resume upload route and storage-related repository references were inspected:
+
+- `backend/app/api/resume.py` defines `UPLOAD_DIR` as `backend/uploads/resumes` relative to the source file, creates that directory at import time, and writes each accepted PDF under a generated UUID filename.
+- `resumes.file_path` stores the absolute local path; `filename` stores the client filename for display. Upload validation and failed-upload cleanup are present, but the inspected resume API exposes upload/list/detail routes only; no candidate resume-delete endpoint or centralized storage/deletion service was found in that module.
+- The root `.gitignore` excludes `backend/uploads/`, so the uploaded PDFs are not expected to be committed to Git.
+- The inspected root `docker-compose.yml` defines only the PostgreSQL service and a named PostgreSQL data volume; it does not define a backend upload volume. This compose file therefore does not establish durable backup/restore behavior for uploaded PDFs.
+- The inspected resume-version API imports an export service, but this audit has not yet established every export/temp-file behavior or whether any deployment stores exports outside the repository's resume upload directory.
+
+Consequences: account finalization must not assume relational deletion removes PDF bytes. Before implementation, enumerate every configured upload/export/temp directory and any external object-storage bucket, verify whether production uses local disk or object storage, document backup coverage and deletion propagation, and test cleanup on the actual deployment filesystem. Keep cleanup path-confined to an explicitly configured root; do not trust arbitrary absolute paths stored in rows. No physical files were deleted during this audit.
 
 ### Remaining inventory limitations
 
