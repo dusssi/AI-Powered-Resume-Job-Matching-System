@@ -6,6 +6,7 @@ import * as api from "../services/api"
 
 vi.mock("../services/api", () => ({
   getMyResumes: vi.fn(),
+  getResumeEvidence: vi.fn(),
   listResumeVersions: vi.fn(),
   previewResumeDraft: vi.fn(),
   saveResumeVersion: vi.fn(),
@@ -58,6 +59,7 @@ function renderLab(initialEntry = "/resume-lab?resume_id=1&job_posting_id=42") {
 beforeEach(() => {
   vi.clearAllMocks()
   api.getMyResumes.mockResolvedValue([{ id: 1, original_filename: "resume.pdf" }])
+  api.getResumeEvidence.mockResolvedValue({ resume_id: 1, review_status: { unreviewed_facts: 0, unresolved_conflicts: 0 } })
   api.listResumeVersions.mockResolvedValue([])
   api.previewResumeDraft.mockResolvedValue(draft)
   api.saveResumeVersion.mockResolvedValue(savedVersion)

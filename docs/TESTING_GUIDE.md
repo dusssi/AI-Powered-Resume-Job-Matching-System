@@ -25,4 +25,6 @@ On Windows PowerShell, `npm.cmd` may be needed if execution policy blocks the `n
 
 Automated component, service, route and API tests cover authentication, ownership, saved opportunities, resume lifecycle/export, recruiter access and AI services. The repository does not currently contain full browser E2E tests for the complete candidate and recruiter journeys. Live Adzuna/Copilot checks require valid provider configuration. Existing-database adoption, backup/restore and production deployment require isolated operational environments.
 
+Resume Evidence & Trust coverage includes deterministic extraction/category/page-excerpt checks, null confidence, prompt-injection text treated as data, idempotent persistence, owner isolation, optimistic review revisions, conflict prompts and frontend confirm/correct/resolve/error flows. PostgreSQL migration verification checks the real additive SQL and composite owner foreign keys. These tests do not establish extraction completeness or document-layout compatibility; manual review across varied PDFs remains required.
+
 Do not remove tests or relax assertions to obtain green checks. Record full failure output, identify root cause, add focused regression coverage, then rerun the affected and complete suites.

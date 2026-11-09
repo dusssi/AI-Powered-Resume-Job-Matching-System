@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from ..database.connection import get_db
 from ..models.resume_version import ResumeVersion
+from ..models.resume_evidence import ResumeConflict, ResumeFact
 from ..models.user import User
 from ..schemas.resume_version import (
     ResumeDraftRequest,
@@ -31,6 +32,7 @@ from ..services.resume_workflow import (
     get_job_target,
     get_owned_resume,
 )
+from ..services.resume_evidence import persist_resume_evidence
 
 
 router = APIRouter(
@@ -53,6 +55,13 @@ def _load_inputs(
     resume = get_owned_resume(db, user_id, source_resume_id)
     if resume is None:
         raise HTTPException(status_code=404, detail="Source resume not found.")
+    # Backfill older source resumes idempotently. New uploads persist facts
+    # with their actual page references in the upload transaction.
+    if db.scalar(select(func.count(ResumeFact.id)).where(
+            ResumeFact.source_resume_id == resume.id,
+            ResumeFact.user_id == user_id)) == 0:
+        persist_resume_evidence(db, resume, [(None, resume.extracted_text or "")])
+        db.commit()
     job = get_job_target(
         db,
         user_id=user_id,
@@ -71,6 +80,47 @@ def _load_inputs(
         raise HTTPException(status_code=413, detail="Resume text is too large to tailor.")
     profile = get_candidate_profile_data(db, user_id)
     return resume, job, profile
+
+
+def _attach_review_provenance(db: Session, draft: dict, source_resume_id: int, user_id: int) -> dict:
+    facts = list(db.scalars(select(ResumeFact).where(
+        ResumeFact.source_resume_id == source_resume_id,
+        ResumeFact.user_id == user_id,
+    )))
+    conflicts = list(db.scalars(select(ResumeConflict).where(
+        ResumeConflict.source_resume_id == source_resume_id,
+        ResumeConflict.user_id == user_id,
+        ResumeConflict.resolution_status == "unresolved",
+    )))
+    fact_rows = []
+    for section in draft.get("sections", []):
+        for item in section.get("items", []):
+            for evidence in item.get("evidence", []):
+                if evidence.get("source_type") != "source_resume":
+                    evidence["source_review_status"] = "candidate_profile"
+                    evidence["candidate_confirmed"] = False
+                    continue
+                excerpt = " ".join(str(evidence.get("excerpt", "")).split()).casefold()
+                matched = [fact for fact in facts if fact.evidence_excerpt and
+                           " ".join(fact.evidence_excerpt.split()).casefold() in excerpt]
+                evidence["fact_ids"] = [fact.id for fact in matched]
+                evidence["fact_review_statuses"] = [fact.review_status for fact in matched]
+                evidence["source_review_status"] = (
+                    "candidate_confirmed" if matched and all(f.review_status == "confirmed" for f in matched)
+                    else "candidate_reviewed" if matched and all(f.review_status != "unreviewed" for f in matched)
+                    else "unreviewed"
+                )
+                evidence["candidate_confirmed"] = bool(matched and all(f.review_status == "confirmed" for f in matched))
+                fact_rows.extend(matched)
+    unique_facts = {fact.id: fact for fact in fact_rows}
+    draft["evidence_review"] = {
+        "source_facts_total": len(facts),
+        "source_facts_unreviewed": sum(f.review_status == "unreviewed" for f in facts),
+        "unresolved_conflicts": len(conflicts),
+        "confidence_is_unknown": True,
+        "message": "Resume text is source evidence, not factual verification. Profile values are labeled separately; unreviewed facts are not candidate-confirmed.",
+    }
+    return draft
 
 
 @router.post("/preview")
@@ -93,8 +143,9 @@ def preview_job_specific_resume(
         payload.target_role,
         payload.job_description,
     )
+    draft = _attach_review_provenance(db, build_draft(resume, profile, job), resume.id, user.id)
     return {
-        **build_draft(resume, profile, job),
+        **draft,
         "analysis": build_analysis(resume, profile, job),
     }
 
@@ -208,7 +259,7 @@ def create_resume_version(
             ResumeVersion.job_target_key == job["job_target_key"],
         )
     )
-    generated_draft = build_draft(resume, profile, job)
+    generated_draft = _attach_review_provenance(db, build_draft(resume, profile, job), resume.id, user.id)
     content, validation = _validated_content(payload.sections, generated_draft)
     edited_text = _content_text(content)
     analysis = {
@@ -303,7 +354,33 @@ def approve_resume_version(
         raise HTTPException(status_code=422, detail="Remove or correct unsupported statements before approval.")
     if review and not payload.confirm_reviewed_statements:
         raise HTTPException(status_code=422, detail="Confirm that partially matched statements were manually reviewed.")
-    version.review_confirmed = bool(review and payload.confirm_reviewed_statements)
+    resume = get_owned_resume(db, user.id, version.source_resume_id)
+    if resume is None:
+        raise HTTPException(status_code=404, detail="Source resume not found.")
+    source_fact_count = db.scalar(select(func.count(ResumeFact.id)).where(
+        ResumeFact.source_resume_id == resume.id,
+        ResumeFact.user_id == user.id,
+    )) or 0
+    unreviewed_facts = db.scalar(select(func.count(ResumeFact.id)).where(
+        ResumeFact.source_resume_id == resume.id,
+        ResumeFact.user_id == user.id,
+        ResumeFact.review_status == "unreviewed",
+    )) or 0
+    if unreviewed_facts:
+        raise HTTPException(status_code=409, detail="Review every extracted resume fact before approving this version.")
+    unresolved_conflicts = db.scalar(select(func.count(ResumeConflict.id)).where(
+        ResumeConflict.source_resume_id == resume.id,
+        ResumeConflict.user_id == user.id,
+        ResumeConflict.resolution_status == "unresolved",
+    )) or 0
+    if unresolved_conflicts and not payload.confirm_reviewed_statements:
+        raise HTTPException(status_code=409, detail="Review the detected conflicts or explicitly acknowledge that they remain unresolved.")
+    if not source_fact_count and not payload.confirm_reviewed_statements:
+        raise HTTPException(status_code=409, detail="No resume facts could be extracted. Review the original document and explicitly acknowledge this sparse extraction before approval.")
+    version.review_confirmed = bool(
+        (review or unresolved_conflicts or not source_fact_count)
+        and payload.confirm_reviewed_statements
+    )
     version.approval_status = "approved"
     version.approved_at = datetime.utcnow()
     db.commit()

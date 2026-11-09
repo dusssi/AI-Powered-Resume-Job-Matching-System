@@ -20,6 +20,8 @@ The current runner does not adopt or reconcile a pre-existing schema. For an exi
 
 The CI workflow runs `backend/scripts/verify_saved_opportunities_postgres.py` against a fresh PostgreSQL 16 service database. It checks the ordered migration chain and database-level ownership, uniqueness, status and target constraints. The normal unit/API suite has an isolated SQLite fixture for database-agnostic behavior; it does not replace the PostgreSQL checks.
 
+Migration `20261112_resume_evidence_review.sql` adds `resume_facts` and `resume_conflicts`, composite owner/resume foreign keys, uniqueness, review/confidence/page checks and indexes. It adds only the `(id, user_id)` unique key on existing resumes required by the composite references. The migration is additive; it does not update existing resume text, profile data or versions. The new chain was run against a fresh, isolated PostgreSQL 16 container with a tmpfs data directory; all ordered migrations and evidence ownership/uniqueness assertions passed. The existing project database container and named volume were not accessed for writes.
+
 Local commands and a separate disposable-container procedure are in [Docker PostgreSQL development](DOCKER_POSTGRESQL_DEVELOPMENT.md). Never point the verifier at a persistent developer, staging or production database.
 
 ## Backup and recovery

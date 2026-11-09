@@ -14,6 +14,7 @@ from .recruiter import JobPosting, Shortlist
 from .learning import LearningItem
 from .copilot import CopilotConversation, CopilotMessage
 from .resume_version import ResumeVersion
+from .resume_evidence import ResumeConflict, ResumeFact
 from .application import Application
 
 __all__ = [
@@ -33,5 +34,7 @@ __all__ = [
     "CopilotConversation",
     "CopilotMessage",
     "ResumeVersion",
+    "ResumeFact",
+    "ResumeConflict",
     "Application",
 ]

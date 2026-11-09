@@ -16,13 +16,15 @@
 4. Job discovery uses configured external data. Matching combines semantic similarity and skill compatibility using the fixed formula `0.70 × semantic + 0.30 × skills`.
 5. Saved opportunities and applications are persisted in the same candidate-owned application lifecycle. Applying to a saved record requires an approved resume version for that exact job target. It never submits to the employer.
 6. Resume Lab drafts use source resume/profile evidence. Versions are immutable snapshots; approval is an explicit candidate action. Export endpoints require approval and return generated PDF/DOCX data.
-7. Recruiter APIs scope postings to the authenticated recruiter. Candidate visibility is based on eligible applications for that posting; blind postings mask identity fields. Analytics aggregate persisted recruiter-owned records.
-8. Copilot uses a bounded, allowlisted tool registry with server-derived actor context. It does not provide arbitrary shell, SQL or filesystem access.
+7. New uploads are parsed into candidate-owned resume facts with excerpt/page provenance and unknown confidence. Candidates review facts and conflicts in the Resume Evidence screen before a draft can be approved. Profile and resume sources remain labeled separately; corrections and conflict choices are recorded as review state and never rewrite the uploaded source.
+8. Recruiter APIs scope postings to the authenticated recruiter. Candidate visibility is based on eligible applications for that posting; blind postings mask identity fields. Analytics aggregate persisted recruiter-owned records.
+9. Copilot uses a bounded, allowlisted tool registry with server-derived actor context. It does not provide arbitrary shell, SQL or filesystem access.
 
 ## Trust boundaries
 
 - Browser-supplied user IDs, roles and ownership claims are untrusted. The backend derives identity from JWT and database state.
 - Uploaded resumes, external job descriptions and model/provider output are untrusted input. API schemas, ownership checks and bounded tool execution constrain their use.
+- Resume extraction is deterministic and does not assign a probability score. Evidence excerpts are traceability aids, not independent proof that a claim is true; candidates must review them before approval.
 - Provider credentials belong in backend environment configuration. `VITE_*` values are public to the browser.
 - PostgreSQL schema changes are made through reviewed migrations. Application startup does not call `Base.metadata.create_all()`.
 

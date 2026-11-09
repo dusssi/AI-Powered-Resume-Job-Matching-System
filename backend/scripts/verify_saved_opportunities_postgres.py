@@ -365,6 +365,67 @@ def main() -> None:
         assert role_version_id > 0
         print("PASS role-only targets cannot enter the job application tracker")
 
+        fact_id = connection.execute(
+            """
+            INSERT INTO resume_facts (
+                user_id, source_resume_id, fact_key, category, field_name,
+                extracted_value, extraction_method, confidence, review_status
+            ) VALUES (%s, %s, 'fact-key-1', 'skill', 'skill_or_technology',
+                'Python', 'test', NULL, 'unreviewed') RETURNING id
+            """,
+            (user_id, resume_id),
+        ).fetchone()[0]
+        assert fact_id > 0
+        expect_error(
+            connection,
+            UniqueViolation,
+            """
+            INSERT INTO resume_facts (
+                user_id, source_resume_id, fact_key, category, field_name,
+                extracted_value, extraction_method
+            ) VALUES (%s, %s, 'fact-key-1', 'skill', 'skill_or_technology', 'Python', 'test')
+            """,
+            (user_id, resume_id),
+        )
+        expect_error(
+            connection,
+            ForeignKeyViolation,
+            """
+            INSERT INTO resume_facts (
+                user_id, source_resume_id, fact_key, category, field_name,
+                extracted_value, extraction_method
+            ) VALUES (%s, %s, 'foreign-owner-fact', 'skill', 'skill_or_technology', 'Python', 'test')
+            """,
+            (other_user_id, resume_id),
+        )
+        print("PASS resume fact uniqueness and composite owner/resume constraint")
+
+        conflict_id = connection.execute(
+            """
+            INSERT INTO resume_conflicts (
+                user_id, source_resume_id, conflict_key, conflict_type, title,
+                competing_values
+            ) VALUES (%s, %s, 'conflict-key-1', 'profile_resume_difference',
+                'Profile and resume differ', '[{"source":"resume","value":"Engineer"}]'::jsonb)
+            RETURNING id
+            """,
+            (user_id, resume_id),
+        ).fetchone()[0]
+        assert conflict_id > 0
+        expect_error(
+            connection,
+            ForeignKeyViolation,
+            """
+            INSERT INTO resume_conflicts (
+                user_id, source_resume_id, conflict_key, conflict_type, title,
+                competing_values
+            ) VALUES (%s, %s, 'foreign-owner-conflict', 'profile_resume_difference',
+                'Profile and resume differ', '[]'::jsonb)
+            """,
+            (other_user_id, resume_id),
+        )
+        print("PASS resume conflict ownership constraints")
+
         print("PostgreSQL migration integration: ALL CHECKS PASSED")
 
 

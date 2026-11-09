@@ -16,6 +16,7 @@ from ..database.connection import get_db
 from ..models.resume import Resume
 from ..models.user import User
 from ..services.auth import get_current_user_id
+from ..services.resume_evidence import persist_resume_evidence
 
 
 logger = logging.getLogger(__name__)
@@ -38,7 +39,7 @@ MAX_UPLOAD_SIZE_BYTES = MAX_RESUME_UPLOAD_BYTES
 PDF_MAGIC = b"%PDF-"
 
 
-def _extract_resume_text(data: bytes, filename: str) -> str:
+def _extract_resume_pages(data: bytes, filename: str) -> list[tuple[int, str]]:
     """Extract bounded text from a PDF, keeping parser errors non-sensitive."""
 
     try:
@@ -50,9 +51,9 @@ def _extract_resume_text(data: bytes, filename: str) -> str:
                     detail=f"Resume PDF exceeds the {MAX_RESUME_PAGES}-page limit.",
                 )
 
-            extracted_text: list[str] = []
+            extracted_text: list[tuple[int, str]] = []
             extracted_characters = 0
-            for page in document:
+            for index, page in enumerate(document, start=1):
                 text = page.get_text()
                 if not text:
                     continue
@@ -62,7 +63,7 @@ def _extract_resume_text(data: bytes, filename: str) -> str:
                         status_code=413,
                         detail="Resume PDF contains too much extractable text.",
                     )
-                extracted_text.append(text)
+                extracted_text.append((index, text))
         finally:
             document.close()
     except HTTPException:
@@ -74,13 +75,18 @@ def _extract_resume_text(data: bytes, filename: str) -> str:
             detail="The uploaded PDF is invalid or corrupt.",
         ) from exc
 
-    resume_text = "\n".join(extracted_text).strip()
+    resume_text = "\n".join(text for _page, text in extracted_text).strip()
     if not resume_text:
         raise HTTPException(
             status_code=400,
             detail="Could not extract text from the uploaded resume.",
         )
-    return resume_text
+    return extracted_text
+
+
+def _extract_resume_text(data: bytes, filename: str) -> str:
+    """Compatibility helper returning bounded text from the PDF."""
+    return "\n".join(text for _page, text in _extract_resume_pages(data, filename)).strip()
 
 
 @router.post("/upload")
@@ -140,7 +146,8 @@ async def upload_resume(
 
     try:
         # Parse from in-memory bytes and enforce page/text limits before NLP.
-        resume_text = _extract_resume_text(data, file_path.name)
+        resume_pages = _extract_resume_pages(data, file_path.name)
+        resume_text = "\n".join(text for _page, text in resume_pages).strip()
 
         # Load the NLP stack only when an upload reaches skill extraction.
         from ..ai.skill_extractor import extract_skills
@@ -157,6 +164,8 @@ async def upload_resume(
         )
 
         db.add(resume)
+        db.flush()
+        persist_resume_evidence(db, resume, resume_pages)
         db.commit()
         db.refresh(resume)
 
@@ -205,6 +214,7 @@ async def upload_resume(
         "extracted_characters": len(resume_text),
         "skills_found": len(skills),
         "skills": skills,
+        "review_url": f"/resumes/{resume.id}/facts",
     }
 
 

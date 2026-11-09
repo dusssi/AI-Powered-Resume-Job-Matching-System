@@ -8,7 +8,7 @@ Protected endpoints require `Authorization: Bearer <access_token>`. Candidate an
 |---|---|---|
 | `/` | `GET /` | API health message |
 | `/auth` | `POST /register`, `POST /login`, `GET /me` | Registration creates candidates; `GET /me` requires authentication |
-| `/resumes` | `POST /upload`, `GET /my`, `GET /{resume_id}` | Authenticated candidate upload and own-resume access |
+| `/resumes` | `POST /upload`, `GET /my`, `GET /{resume_id}`, `GET /{resume_id}/facts`, `POST /{resume_id}/facts/extract`, `PATCH /facts/{fact_id}`, `POST /{resume_id}/conflicts/{conflict_id}/resolve` | Candidate-owned resume upload, evidence review and conflict review |
 | `/jobs` | `GET /match/{resume_id}`, `GET /skill-gap/{resume_id}` | Matching and skill-gap analysis; resume ownership is checked |
 | `/applications` | `GET /jobs`, `GET /jobs/{job_posting_id}`, `POST /save`, `GET /`, `POST /{id}/apply`, `POST /{id}/unsave`, status/notes/archive routes | Candidate-owned saved opportunity and application lifecycle |
 | `/recruiter/applications` | `GET /`, `PATCH /{application_id}/status` | Recruiter review/update of eligible submitted applications |
@@ -30,3 +30,7 @@ Protected endpoints require `Authorization: Bearer <access_token>`. Candidate an
 6. Candidate and authorized recruiter APIs track status and history.
 
 For exact field definitions, constraints and status codes, use each route's FastAPI-generated OpenAPI schema. Endpoint presence alone is not an acceptance test; see [testing guide](TESTING_GUIDE.md).
+
+## Resume evidence review
+
+Upload returns the new resume ID and the frontend directs the candidate to `/resume-evidence/{resumeId}`. `GET /resumes/{resume_id}/facts` returns extracted values, literal excerpts, page references where retained, review revisions and detected conflict prompts. The deterministic extractor reports confidence as unknown. Older resumes without retained PDF page boundaries expose a null page reference. Candidates can confirm, correct, reject or mark a fact uncertain. Conflict actions record a selected value, a correction or an explicit unresolved state; none silently modifies the original resume or candidate profile. Resume-version approval is blocked while facts remain unreviewed and asks for an explicit acknowledgement when conflicts remain unresolved.
