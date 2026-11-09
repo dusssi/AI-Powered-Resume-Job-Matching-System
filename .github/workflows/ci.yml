@@ -84,6 +84,8 @@ jobs:
       - name: Apply Sprint 3 migration chain and verify PostgreSQL constraints
         env:
           POSTGRES_TEST_URL: postgresql://postgres:postgres@localhost:5432/careermatch_test
+          CAREERMATCH_MIGRATIONS_ALLOW_APPLY: "1"
+          CAREERMATCH_MIGRATIONS_EXPECTED_DATABASE: careermatch_test
         run: python backend/scripts/verify_saved_opportunities_postgres.py
 
   frontend:
