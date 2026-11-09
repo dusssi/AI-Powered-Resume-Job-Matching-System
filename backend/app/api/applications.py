@@ -643,7 +643,9 @@ def list_job_applications(
             "candidate_name": "Anonymous Candidate" if posting.is_blind else applicant.name,
             "candidate_email": None,
             "approved_resume": {
-                "variant_name": version.variant_name,
+                "variant_name": (
+                    "Blind review resume" if posting.is_blind else version.variant_name
+                ),
                 "version_number": version.version_number,
                 "content": (
                     {"redacted": True, "message": "Resume content is withheld during blind review."}
