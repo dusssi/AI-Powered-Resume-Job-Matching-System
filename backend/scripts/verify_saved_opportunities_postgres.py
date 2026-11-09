@@ -10,10 +10,12 @@ from pathlib import Path
 
 import psycopg
 from psycopg.errors import CheckViolation, ForeignKeyViolation, UniqueViolation
-from apply_migrations import apply_migrations
+from apply_migrations import apply_migrations, validate_migration_target
+from sqlalchemy.engine import make_url
 
 ROOT = Path(__file__).resolve().parents[1]
 DATABASE_URL = os.environ["POSTGRES_TEST_URL"]
+TEST_DATABASE_NAME = "careermatch_test"
 
 
 def expect_error(connection, error_type, statement, params=None):
@@ -26,6 +28,16 @@ def expect_error(connection, error_type, statement, params=None):
 
 
 def main() -> None:
+    target = make_url(DATABASE_URL)
+    if target.database != TEST_DATABASE_NAME:
+        raise RuntimeError(
+            f"PostgreSQL verification only permits the dedicated {TEST_DATABASE_NAME!r} database."
+        )
+    validate_migration_target(
+        target.database,
+        os.getenv("CAREERMATCH_MIGRATIONS_ALLOW_APPLY"),
+        os.getenv("CAREERMATCH_MIGRATIONS_EXPECTED_DATABASE"),
+    )
     with psycopg.connect(DATABASE_URL, autocommit=True) as connection:
         existing = connection.execute(
             "SELECT to_regclass('public.schema_migrations') "
