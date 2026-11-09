@@ -818,6 +818,62 @@ def test_blind_posting_masks_candidate_identifiers(client):
     assert entry["explanation"]
 
 
+def test_blind_review_redacts_candidate_authored_resume_labels(client):
+    recruiter = _seed_user("recruiter", "Riley")
+    posting = _seed_posting(recruiter.id, is_blind=True)
+    candidate = _seed_candidate(
+        "Jane Doe",
+        ["Python"],
+        resume_text="Jane Doe python developer",
+        resume_filename="jane-doe-resume.pdf",
+    )
+    application_id = _seed_application(candidate, posting)
+
+    identifying_label = "Jane Doe - Senior Engineer CV"
+    db = SessionLocal()
+    try:
+        application = db.get(Application, application_id)
+        version = db.get(ResumeVersion, application.resume_version_id)
+        version.variant_name = identifying_label
+        db.commit()
+        version_id = version.id
+    finally:
+        db.close()
+
+    headers = _auth(recruiter)
+    candidate_ref = _blind_reference(client, recruiter, posting)
+
+    detail = client.get(
+        f"/recruiter/candidates/{candidate_ref}?job_id={posting.id}",
+        headers=headers,
+    )
+    assert detail.status_code == 200, detail.text
+    detail_body = detail.json()
+    assert detail_body["submitted_resume"]["variant_name"] == "Blind review resume"
+    assert detail_body["resumes"][0]["variant_name"] == "Blind review resume"
+    assert identifying_label not in detail.text
+    assert "Jane Doe" not in detail.text
+
+    applications = client.get(
+        "/recruiter/applications",
+        headers=headers,
+        params={"job_posting_id": posting.id},
+    )
+    assert applications.status_code == 200, applications.text
+    [entry] = applications.json()
+    assert entry["approved_resume"]["variant_name"] == "Blind review resume"
+    assert entry["resume_version_id"] is None
+    assert identifying_label not in applications.text
+    assert "Jane Doe" not in applications.text
+
+    db = SessionLocal()
+    try:
+        persisted = db.get(ResumeVersion, version_id)
+        assert persisted.variant_name == identifying_label
+    finally:
+        db.close()
+
+
 def test_blind_detail_withholds_raw_resume_text(client):
     recruiter = _seed_user("recruiter", "Riley")
     posting = _seed_posting(recruiter.id, is_blind=True)
