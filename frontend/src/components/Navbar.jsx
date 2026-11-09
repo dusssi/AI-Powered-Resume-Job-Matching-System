@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { Link, useLocation, useNavigate } from "react-router-dom"
 import { useAuth } from "../context/authContext"
 
@@ -6,12 +6,14 @@ function Navbar() {
   const location = useLocation()
   const navigate = useNavigate()
   const [menuOpenForPath, setMenuOpenForPath] = useState(null)
+  const menuToggleRef = useRef(null)
   const menuOpen = menuOpenForPath === location.pathname
   const { isAuthenticated, user, logout } = useAuth()
 
   function handleNavigationKeyDown(event) {
     if (event.key === "Escape" && menuOpen) {
       setMenuOpenForPath(null)
+      menuToggleRef.current?.focus()
     }
   }
   const isCandidate = user?.role === "candidate"
@@ -54,6 +56,7 @@ function Navbar() {
           </Link>
 
           <button
+            ref={menuToggleRef}
             type="button"
             className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-ink-200 bg-white px-4 py-2 text-sm font-semibold text-ink-800 shadow-sm transition hover:bg-ink-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 sm:hidden"
             aria-controls="primary-navigation-links"
