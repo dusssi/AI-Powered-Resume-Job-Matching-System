@@ -1124,6 +1124,56 @@ def test_shortlist_persists_and_updates_status(client):
     ).json() == []
 
 
+def test_blind_shortlist_removal_requires_current_eligible_application(client):
+    recruiter = _seed_user("recruiter", "Riley")
+    posting = _seed_posting(recruiter.id, is_blind=True)
+    candidate = _seed_candidate("Jane Doe", ["Python"])
+    _seed_application(candidate, posting)
+    headers = _auth(recruiter)
+    candidate_ref = _blind_reference(client, recruiter, posting)
+
+    created = client.post(
+        f"/recruiter/jobs/{posting.id}/shortlist/{candidate_ref}",
+        headers=headers,
+        json={"status": "shortlisted", "note": "Reviewed"},
+    )
+    assert created.status_code == 201, created.text
+
+    # The candidate withdraws after being shortlisted. The stale blind
+    # reference must no longer authorize a shortlist mutation.
+    db = SessionLocal()
+    try:
+        application = db.scalar(
+            select(Application).where(
+                Application.user_id == candidate.id,
+                Application.job_posting_id == posting.id,
+            )
+        )
+        application.status = "withdrawn"
+        db.commit()
+    finally:
+        db.close()
+
+    deleted = client.delete(
+        f"/recruiter/jobs/{posting.id}/shortlist/{candidate_ref}",
+        headers=headers,
+    )
+    assert deleted.status_code == 204
+
+    db = SessionLocal()
+    try:
+        shortlist = db.scalar(
+            select(Shortlist).where(
+                Shortlist.job_posting_id == posting.id,
+                Shortlist.candidate_user_id == candidate.id,
+            )
+        )
+        assert shortlist is not None
+        assert shortlist.status == "shortlisted"
+    finally:
+        db.close()
+
+
 def test_shortlist_rejects_invalid_status(client):
     recruiter = _seed_user("recruiter", "Riley")
     posting = _seed_posting(recruiter.id)
