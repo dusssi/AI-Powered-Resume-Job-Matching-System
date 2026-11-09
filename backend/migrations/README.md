@@ -63,3 +63,11 @@ See [the Docker PostgreSQL development guide](../../docs/DOCKER_POSTGRESQL_DEVEL
 for a safe disposable-container workflow, PowerShell startup commands, role
 provisioning, and staging/production precautions. Never use the verifier
 against a developer database with persistent data, staging, or production.
+
+
+## Read-only schema audit
+
+Before reviewing an existing database, use the [read-only PostgreSQL schema
+audit](../../docs/READ_ONLY_POSTGRES_SCHEMA_AUDIT.md) against a separately
+restored copy. It reports catalog metadata and migration checksum differences;
+it does not apply or approve migrations.
