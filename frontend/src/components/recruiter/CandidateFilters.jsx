@@ -17,10 +17,11 @@ const EMPTY_FILTERS = {
   domain: "",
 }
 
-function cleanFilters(filters) {
+function cleanFilters(filters, blind) {
   const cleaned = {}
 
-  for (const key of ["q", "skill", "location", "domain"]) {
+  const allowedKeys = blind ? ["skill"] : ["q", "skill", "location", "domain"]
+  for (const key of allowedKeys) {
     const value = filters[key].trim()
     if (value) cleaned[key] = value
   }
@@ -41,7 +42,7 @@ function RecruiterCandidateFilters({ busy = false, blind = false, onApply }) {
 
   function handleSubmit(event) {
     event.preventDefault()
-    onApply(cleanFilters(filters))
+    onApply(cleanFilters(filters, blind))
   }
 
   function handleReset() {
