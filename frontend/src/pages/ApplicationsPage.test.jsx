@@ -126,6 +126,29 @@ describe("ApplicationsPage", () => {
     await waitFor(() => expect(api.getCandidateApplications).toHaveBeenLastCalledWith({ q: "retry", status: undefined, includeArchived: false }))
   })
 
+  it("traps keyboard focus in the details dialog and restores focus after Escape", async () => {
+    renderPage()
+    await screen.findByText("Northstar Labs")
+
+    const detailsButton = screen.getByRole("button", { name: "Details" })
+    detailsButton.focus()
+    fireEvent.click(detailsButton)
+
+    const dialog = screen.getByRole("dialog", { name: "Platform Engineer" })
+    const closeButton = within(dialog).getByRole("button", { name: "Close application details" })
+    const saveButton = within(dialog).getByRole("button", { name: "Save details" })
+
+    await waitFor(() => expect(document.activeElement).toBe(closeButton))
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true })
+    expect(document.activeElement).toBe(saveButton)
+    fireEvent.keyDown(document, { key: "Tab" })
+    expect(document.activeElement).toBe(closeButton)
+
+    fireEvent.keyDown(document, { key: "Escape" })
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(document.activeElement).toBe(detailsButton)
+  })
+
   it("lets candidates grant and revoke profile sharing per application", async () => {
     renderPage()
     await screen.findByText("Northstar Labs")
