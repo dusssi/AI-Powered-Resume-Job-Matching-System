@@ -869,24 +869,34 @@ def remove_shortlist(
     db: Session = Depends(get_db),
 ):
     posting = _get_owned_posting(db, user.id, posting_id)
+
+    # A shortlist can only be changed while the candidate still has an
+    # eligible, approved application for this exact posting. Resolve both
+    # blind and non-blind identifiers through the same server-side source
+    # used by directory, ranking, detail, and shortlist creation.
+    summaries = _candidate_summaries(db, posting.id)
     if posting.is_blind:
-        candidate_user_id = db.scalar(
-            select(Application.user_id).where(
-                Application.job_posting_id == posting_id,
-                Application.blind_reference == candidate_identifier,
-            )
+        candidate = next(
+            (item for item in summaries if item["candidate_ref"] == candidate_identifier),
+            None,
         )
-        if candidate_user_id is None:
-            return None
     else:
         try:
             candidate_user_id = int(candidate_identifier)
         except ValueError:
-            return None
+            candidate_user_id = -1
+        candidate = next(
+            (item for item in summaries if item["user_id"] == candidate_user_id),
+            None,
+        )
+
+    if candidate is None:
+        return None
+
     row = db.scalar(
         select(Shortlist).where(
             Shortlist.job_posting_id == posting_id,
-            Shortlist.candidate_user_id == candidate_user_id,
+            Shortlist.candidate_user_id == candidate["user_id"],
         )
     )
 
