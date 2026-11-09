@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 
 import RecruiterCandidateDirectory from "./RecruiterCandidateDirectory"
+import CandidateFilters from "../../components/recruiter/CandidateFilters"
 import * as recruiter from "../../services/recruiterService"
 import {
   makeCandidateSummary,
@@ -38,6 +39,30 @@ beforeEach(() => {
 })
 
 describe("Recruiter candidate directory", () => {
+  it("does not submit retained identity search text after blind review is enabled", () => {
+    const onApply = vi.fn()
+    const { rerender } = render(
+      <CandidateFilters blind={false} onApply={onApply} />,
+    )
+
+    fireEvent.change(screen.getByLabelText("Search"), {
+      target: { value: "Aarav Sharma" },
+    })
+    fireEvent.change(screen.getByLabelText("Skill"), {
+      target: { value: "Python" },
+    })
+
+    rerender(<CandidateFilters blind onApply={onApply} />)
+    expect(screen.getByLabelText("Search").disabled).toBe(true)
+
+    fireEvent.click(screen.getByRole("button", { name: "Apply filters" }))
+
+    expect(onApply).toHaveBeenCalledWith({ skill: "Python" })
+    expect(onApply).not.toHaveBeenCalledWith(
+      expect.objectContaining({ q: expect.any(String) }),
+    )
+  })
+
   it("loads the directory and selects an active posting for profile context", async () => {
     renderDirectory()
 
