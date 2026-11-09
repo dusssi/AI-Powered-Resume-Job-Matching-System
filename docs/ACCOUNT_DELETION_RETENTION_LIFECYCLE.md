@@ -40,7 +40,7 @@ Verified on `test/resume-export-owner-isolation` (PR #47 stack):
 
 ## Expanded model-level dependency audit (PR #47 branch)
 
-The following model files were inspected directly. This is a verified model-code inventory, not yet a substitute for querying the actual deployed PostgreSQL catalog (the database may have drifted from ORM definitions).
+The following model files were inspected directly on `feat/account-deletion-retention-lifecycle`: `models/__init__.py`, `user.py`, `resume.py`, `profile.py`, `learning.py`, `recruiter.py`, `matched_job.py`, `copilot.py`, `resume_version.py`, `resume_evidence.py`, `skill_gap_analysis.py`, `application.py`, and `job.py`. This is a verified inventory of the registered ORM model code, not a substitute for querying the actual deployed PostgreSQL catalog (the database may have drifted from ORM definitions or contain legacy/migration-only tables).
 
 | Model/table | Ownership / dependency | Deletion implication |
 |---|---|---|
@@ -51,7 +51,10 @@ The following model files were inspected directly. This is a verified model-code
 | `learning_items` | `user_id -> users.id ON DELETE CASCADE` | Saved learning progress is candidate workspace data. |
 | `matched_jobs` | User and resume ownership both cascade | Job snapshots and descriptions are removed with candidate/resume. |
 | `copilot_conversations` | `user_id -> users.id ON DELETE CASCADE` | Conversation rows cascade; `copilot_messages` cascade from conversation. Messages may contain personal data and must be included in the data inventory. |
-| `resume_versions` | User and source resume cascade; recruiter job posting uses RESTRICT | Resume snapshots are personal data; applications can RESTRICT their deletion through composite owner/target FK. |
+| `resume_versions` | User and source resume cascade; recruiter job posting uses RESTRICT | Resume snapshots contain JSON content/analysis and job snapshots; applications can RESTRICT their deletion through composite owner/target FK. |
+| `resume_facts`, `resume_conflicts` | Direct user cascade plus composite `(source_resume_id, user_id) -> resumes(id, user_id)` cascade | Extracted values, evidence excerpts, corrections, review notes, competing values and resolutions are candidate data; delete with the source resume and verify both FK paths in the real DB. |
+| `skill_gap_analyses` | Direct user cascade plus composite `(resume_id, user_id) -> resumes(id, user_id)` cascade | Stores skill assessments, labels, job metadata and methodology; candidate-owned analysis history must be included in erasure. |
+| `jobs` | No user FK in the inspected ORM model | Appears to be a shared catalogue table, not user-owned; do not delete it as part of candidate erasure. Confirm whether it contains imported/provider data subject to separate retention. |
 | `applications` | Candidate user cascade; exact approved resume-version composite FK uses RESTRICT; job posting uses RESTRICT | Current cascade is not an anonymization workflow and can conflict with version references. Application contains candidate notes, follow-up/archive fields, status history and resume link. |
 | `application_profile_consent_events` | Application, candidate user and job posting cascade | Consent history is identity-linked; retention/anonymization policy must explicitly handle it. |
 | `job_postings` | `recruiter_id -> users.id ON DELETE CASCADE` | Recruiter deletion can delete postings; other candidates' applications and resume versions can RESTRICT that deletion. |
@@ -68,7 +71,9 @@ Resume upload code writes PDFs below `backend/uploads/resumes` using generated U
 ### Remaining inventory limitations
 
 The following still require a complete pass and/or database-catalog inspection before a destructive implementation:
-- All remaining model modules and indirect foreign keys (including resume evidence/facts/conflicts, skill-gap analysis, saved opportunities, and any audit tables).
+- All SQL migration definitions and effective constraints still need a full pass; ORM inspection is not proof of deployed schema.
+- The inspected model registry (`backend/app/models/__init__.py`) includes `ResumeFact`, `ResumeConflict`, and `SkillGapAnalysis`; their ownership paths are now documented above. No standalone `SavedOpportunity` model is registered in that file; saved-only opportunities are represented by `Application` rows with status `saved` in the inspected model. Verify this against all API/service code and the target database before treating it as exhaustive.
+- No audit-event model was exported by the inspected model registry, but migration-only or legacy tables may still exist and must be discovered from PostgreSQL catalogs.
 - Every migration's effective constraints versus ORM definitions on the target database.
 - All file/object storage locations and any backups/exports containing resume data.
 - Actual production/staging schema drift and row-level dependency counts.
