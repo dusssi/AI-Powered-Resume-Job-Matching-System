@@ -63,7 +63,7 @@ def collect_schema_report(connection: psycopg.Connection) -> dict[str, Any]:
     """Collect catalog metadata inside an explicitly read-only transaction."""
     with connection.transaction():
         connection.execute("SET TRANSACTION READ ONLY")
-        read_only = connection.execute("SHOW transaction_read_only").fetchone()[0]
+        read_only = connection.execute("SHOW transaction_read_only").fetchone()["transaction_read_only"]
         if str(read_only).lower() not in {"on", "true", "1"}:
             raise RuntimeError("PostgreSQL did not confirm a read-only transaction.")
 
@@ -138,7 +138,7 @@ def collect_schema_report(connection: psycopg.Connection) -> dict[str, Any]:
 
         ledger_exists = connection.execute(
             "SELECT to_regclass('public.schema_migrations') IS NOT NULL"
-        ).fetchone()[0]
+        ).fetchone()["ledger_exists"]
         ledger_rows: list[dict[str, Any]] = []
         if ledger_exists:
             ledger_rows = connection.execute(
