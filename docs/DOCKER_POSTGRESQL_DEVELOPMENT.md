@@ -26,7 +26,11 @@ In the backend terminal:
 ```powershell
 .\backend\.venv\Scripts\Activate.ps1
 python -m pip install -r backend/requirements.txt
+$env:CAREERMATCH_MIGRATIONS_ALLOW_APPLY = "1"
+$env:CAREERMATCH_MIGRATIONS_EXPECTED_DATABASE = "resume_match"
 python backend/scripts/apply_migrations.py
+Remove-Item Env:CAREERMATCH_MIGRATIONS_ALLOW_APPLY
+Remove-Item Env:CAREERMATCH_MIGRATIONS_EXPECTED_DATABASE
 python -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
@@ -46,6 +50,8 @@ The app does not create database tables during import or startup. Run the
 migration command before starting the API. It applies the versioned migration
 list in `backend/scripts/apply_migrations.py`, recording SHA-256 checksums in
 `schema_migrations`. An applied migration whose contents change is rejected.
+The runner requires explicit opt-in and an exact database-name confirmation.
+Each migration and its checksum-ledger row are committed in one transaction.
 The optional Greenhouse draft migration and the historical Supabase-auth
 migration are not part of this runner.
 
@@ -87,8 +93,12 @@ reports accepting connections. In another terminal, from the repository root:
 .\backend\.venv\Scripts\Activate.ps1
 python -m pip install "psycopg[binary]>=3.1,<4.0" "SQLAlchemy>=2.0,<3.0" "python-dotenv>=1.0,<2.0"
 $env:POSTGRES_TEST_URL = "postgresql://postgres:postgres@localhost:5544/careermatch_test"
+$env:CAREERMATCH_MIGRATIONS_ALLOW_APPLY = "1"
+$env:CAREERMATCH_MIGRATIONS_EXPECTED_DATABASE = "careermatch_test"
 python backend/scripts/verify_saved_opportunities_postgres.py
 Remove-Item Env:POSTGRES_TEST_URL
+Remove-Item Env:CAREERMATCH_MIGRATIONS_ALLOW_APPLY
+Remove-Item Env:CAREERMATCH_MIGRATIONS_EXPECTED_DATABASE
 ```
 
 The verifier requires a fresh disposable database, applies the authoritative
