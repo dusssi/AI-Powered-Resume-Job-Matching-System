@@ -59,6 +59,21 @@ describe("Navbar accessibility", () => {
     expect(screen.getByRole("button", { name: "Open navigation menu" }).getAttribute("aria-expanded")).toBe("false")
   })
 
+  it("closes the menu when Escape is pressed from a navigation link", () => {
+    renderNavbar("/dashboard")
+    fireEvent.click(screen.getByRole("button", { name: "Open navigation menu" }))
+    fireEvent.keyDown(screen.getByRole("link", { name: "Applications" }), { key: "Escape" })
+    expect(screen.getByRole("button", { name: "Open navigation menu" }).getAttribute("aria-expanded")).toBe("false")
+  })
+
+  it("closes the menu when Escape is pressed while the toggle has focus", () => {
+    renderNavbar("/dashboard")
+    const toggle = screen.getByRole("button", { name: "Open navigation menu" })
+    fireEvent.click(toggle)
+    fireEvent.keyDown(screen.getByRole("button", { name: "Close navigation menu" }), { key: "Escape" })
+    expect(screen.getByRole("button", { name: "Open navigation menu" }).getAttribute("aria-expanded")).toBe("false")
+  })
+
   it("shows recruiter navigation rather than candidate-only destinations", () => {
     renderNavbar("/recruiter", "recruiter")
     expect(screen.getByRole("link", { name: "Workspace" })).toBeTruthy()
