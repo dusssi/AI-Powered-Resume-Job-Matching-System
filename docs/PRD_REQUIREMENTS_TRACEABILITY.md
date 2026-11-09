@@ -228,7 +228,7 @@ This additive milestone preserves the v3/v4 acceptance criteria. Deterministic e
 
 ## PR #40 comparison and verification summary
 
-PR #40 remains open, draft, unmerged and undeployed. Milestone 1 (persistent skill-gap history and resume extraction quality) is committed and pushed at `7490268d3a6d0c63911484e3e352cf02c01e5643`. Run #51 initially failed before backend tests when the pinned spaCy release returned HTTP 504 three times; after the exact asset returned HTTP 200, only the failed job was retried. All four jobs in the latest attempt succeeded: backend 571 passed, PostgreSQL integration passed, frontend 223 passed, and Python/npm dependency audits passed. Run #51 tested the prior commit and does not verify the current M2 changes.
+PR #40 remains open, draft, unmerged and undeployed. Milestone 1 (persistent skill-gap history and resume extraction quality) is committed and pushed at `7490268d3a6d0c63911484e3e352cf02c01e5643`; recruiter privacy/workflow milestone 2 is committed at `582022a2fd379e8ff3c7978f607aee8303b5b4ec`. Run #51 initially failed before backend tests when the pinned spaCy release returned HTTP 504 three times; after the exact asset returned HTTP 200, only the failed job was retried. All four jobs in the latest attempt succeeded, but that run tested the M1 commit. The new pinned, cached and SHA-256-verified model installation was verified in run #52 on the M2 commit.
 
 ## Remaining requirement work
 
@@ -242,14 +242,15 @@ The matrix maps requirements to checked-in source, API, UI and tests. Statuses r
 ## Latest local verification
 
 - Full backend before the final active-status consent guard: `python -m pytest backend/tests -q -p no:cacheprovider` - **574 passed, 636 warnings** in 452.96s.
-- Post-guard recruiter API/service regression rerun: `python -m pytest backend/tests/test_recruiter_api.py backend/tests/test_recruiter_service.py -q -p no:cacheprovider` - **57 passed, 254 warnings** in 1140.83s. This covers the final consent grant status restriction; the full backend suite was not rerun after that narrow guard.
+- Post-guard recruiter API/service regression rerun: `python -m pytest backend/tests/test_recruiter_api.py backend/tests/test_recruiter_service.py -q -p no:cacheprovider` - **57 passed, 254 warnings** in 1140.83s. This covers the final consent grant status restriction. The full local backend suite was not rerun after that narrow guard; CI run #52 below ran the complete suite on the committed version.
 - Earlier recruiter/consent/resume lifecycle focus: **73 passed, 380 warnings** in 64.79s, before the final status guard.
 - Full frontend after the UI changes: `npm.cmd test -- --run --maxWorkers=1` - **227 passed across 33 files** in 77.01s.
 - Frontend lint: `npm.cmd run lint` - passed, exit 0.
 - Frontend production build: `npm.cmd run build` - passed; Vite transformed 83 modules.
 - Python dependency audit: `python -m pip_audit -r backend/requirements.txt` - **No known vulnerabilities found**.
 - PostgreSQL 16: a fresh isolated tmpfs container applied all 13 migrations and passed all verifier assertions, including separate preferred skills and default-off consent audit state. The existing project database/container/volume was untouched; the disposable container was stopped and removed.
-- GitHub Actions [run #51](https://github.com/dusssi/AI-Powered-Resume-Job-Matching-System/actions/runs/42571825523): latest attempt on commit `7490268` succeeded across all four jobs. Its backend passed 571 tests, PostgreSQL integration passed, frontend passed 223 tests with lint/build, and Python/npm audits passed. The run verifies the committed M1 baseline, not the current M2 working changes. The revised workflow has not yet run on a commit.
+- GitHub Actions [run #51](https://github.com/dusssi/AI-Powered-Resume-Job-Matching-System/actions/runs/42571825523): latest attempt on commit `7490268` succeeded across all four jobs; backend 571 passed, PostgreSQL integration passed, frontend 223 passed with lint/build, and Python/npm audits passed.
+- GitHub Actions [run #52](https://github.com/dusssi/AI-Powered-Resume-Job-Matching-System/actions/runs/42579604070): **SUCCESS** on merge commit for head `582022a`. All four jobs passed: backend **574 passed, 635 warnings** in 91.52s; frontend lint/tests/build; PostgreSQL migration integration; and Python/npm dependency audits. The backend job restored the pinned model wheel, verified its SHA-256, installed it, loaded `en_core_web_sm`, and saved the wheel cache. The full backend CI run includes the final active-status consent guard.
 - `git diff --check` passed before the final documentation cleanup; it must be rerun before commit.
 
 Warnings are primarily existing `datetime.utcnow()` deprecations, Starlette/httpx TestClient deprecation, and PyMuPDF's `fitz` compatibility warning. Full browser E2E, accessibility/viewport acceptance, live provider checks, existing-database adoption, and production deployment remain NOT TESTED or BLOCKED as shown above.
