@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "react-router-dom"
 import Card from "../components/ui/Card"
 import Button from "../components/ui/Button"
@@ -53,6 +53,54 @@ function ApplicationsPage() {
   const [loadingVersions, setLoadingVersions] = useState(false)
   const [applying, setApplying] = useState(false)
   const [consentBusy, setConsentBusy] = useState(false)
+  const dialogRef = useRef(null)
+  const dialogTriggerRef = useRef(null)
+  const dialogOpen = Boolean(applyTarget || editing)
+
+  useEffect(() => {
+    if (!dialogOpen) return undefined
+
+    const dialog = dialogRef.current
+    const getFocusableElements = () => Array.from(
+      dialog?.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])') || []
+    ).filter((element) => element.getAttribute("aria-hidden") !== "true")
+
+    getFocusableElements()[0]?.focus()
+
+    const handleDialogKeyDown = (event) => {
+      if (event.key === "Escape") {
+        if (applying) return
+        event.preventDefault()
+        setApplyTarget(null)
+        setEditing(null)
+        return
+      }
+
+      if (event.key !== "Tab") return
+      const focusable = getFocusableElements()
+      if (!focusable.length) {
+        event.preventDefault()
+        return
+      }
+
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+
+    document.addEventListener("keydown", handleDialogKeyDown)
+    return () => {
+      document.removeEventListener("keydown", handleDialogKeyDown)
+      dialogTriggerRef.current?.focus()
+      dialogTriggerRef.current = null
+    }
+  }, [dialogOpen, applying])
 
   useEffect(() => {
     let active = true
@@ -110,6 +158,7 @@ function ApplicationsPage() {
   }
 
   const openDetails = (item) => {
+    dialogTriggerRef.current = document.activeElement
     setEditing(item)
     setDraftNotes(item.notes || "")
     setDraftFollowUp(item.follow_up_at ? new Date(item.follow_up_at).toISOString().slice(0, 10) : "")
@@ -175,6 +224,7 @@ function ApplicationsPage() {
   }
 
   const openApply = async (item) => {
+    dialogTriggerRef.current = document.activeElement
     setApplyTarget(item)
     setApprovedVersions([])
     setSelectedVersionId("")
@@ -327,7 +377,7 @@ function ApplicationsPage() {
     )}
 
     {applyTarget && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !applying) setApplyTarget(null) }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="apply-saved-title" className="w-full max-w-lg rounded-xl bg-white p-5 shadow-xl">
+      <section ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="apply-saved-title" className="w-full max-w-lg rounded-xl bg-white p-5 shadow-xl">
         <div className="flex items-start justify-between gap-3">
           <div><h2 id="apply-saved-title" className="text-xl font-semibold text-ink-950">Apply to {applyTarget.job_title}</h2><p className="mt-1 text-sm text-ink-600">{applyTarget.job_company || "Company"}</p></div>
           <button type="button" aria-label="Close apply dialog" disabled={applying} onClick={() => setApplyTarget(null)} className="rounded-md px-2 py-1 text-ink-600 hover:bg-ink-100">×</button>
@@ -345,7 +395,7 @@ function ApplicationsPage() {
     </div>}
 
     {editing && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditing(null) }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="application-details-title" className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl bg-white p-5 shadow-xl">
+      <section ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="application-details-title" className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl bg-white p-5 shadow-xl">
         <div className="flex items-start justify-between gap-3"><div><h2 id="application-details-title" className="text-xl font-semibold text-ink-950">{editing.job_title}</h2><p className="mt-1 text-sm text-ink-600">{editing.job_company || "Company"} · {formatStatus(editing.status)}</p></div><button type="button" aria-label="Close application details" onClick={() => setEditing(null)} className="rounded-md px-2 py-1 text-ink-600 hover:bg-ink-100">×</button></div>
         <label className="mt-5 block text-sm font-medium text-ink-800">Notes<textarea value={draftNotes} onChange={(event) => setDraftNotes(event.target.value)} maxLength={2000} rows={4} className="mt-1 w-full rounded-lg border border-ink-200 p-3 text-sm" /></label>
         <label className="mt-4 block text-sm font-medium text-ink-800">Next follow-up<input type="date" value={draftFollowUp} onChange={(event) => setDraftFollowUp(event.target.value)} className="mt-1 block rounded-lg border border-ink-200 px-3 py-2 text-sm" /></label>
