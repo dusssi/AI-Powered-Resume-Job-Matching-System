@@ -44,6 +44,11 @@ def _clean(value: str) -> str:
     return " ".join(value.split()).strip(" \t-•·|,:;")
 
 
+def _heading(value: str) -> str:
+    value = re.sub(r"^\s*(?:[-*]|\d{1,2}[.)])\s*", "", value)
+    return _clean(value).casefold().rstrip(": .")
+
+
 def _key(*parts: str) -> str:
     raw = "\x1f".join(_clean(str(p)).casefold() for p in parts)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
@@ -70,7 +75,7 @@ def extract_resume_facts(pages: list[tuple[int, str]], skills: list[str] | None 
             if not line:
                 continue
             all_lines.append((page_number, line))
-            heading = _clean(line).casefold().rstrip(":")
+            heading = _heading(raw)
             if heading in _HEADING_MAP:
                 current = _HEADING_MAP[heading]
                 continue
@@ -96,12 +101,12 @@ def extract_resume_facts(pages: list[tuple[int, str]], skills: list[str] | None 
             "review_status": "unreviewed",
         })
 
-    summary_lines = section_lines["summary"]
-    if summary_lines:
-        summary_pages = {p for p, _line in summary_lines}
-        page = next(iter(summary_pages)) if len(summary_pages) == 1 else None
-        value = " ".join(line for _p, line in summary_lines)[:4000]
-        add("summary", "professional_summary", value, page, value[:500])
+    summary_by_page: dict[int, list[str]] = defaultdict(list)
+    for page_number, line in section_lines["summary"]:
+        summary_by_page[page_number].append(line)
+    for page_number, lines in summary_by_page.items():
+        value = " ".join(lines)[:4000]
+        add("summary", "professional_summary", value, page_number, value[:500])
 
     for skill in sorted(set(skills or []), key=str.casefold):
         found = next(((page, line) for page, line in all_lines
@@ -109,43 +114,51 @@ def extract_resume_facts(pages: list[tuple[int, str]], skills: list[str] | None 
         add("skill", "skill_or_technology", skill,
             found[0] if found else None, found[1] if found else None)
 
-    # Preserve role/company/date fields only where a single source line makes
-    # the association visible. All heuristic values remain unreviewed.
+    # Associate standalone dates with the closest preceding role header that lacks one.
     experience = section_lines["experience"]
     groups: list[list[tuple[int, str]]] = []
     for page, line in experience:
-        starts_position = bool(re.search(r"(?:\s\bat\s|\s*[|,]\s*[A-Z])", line))
-        previous_has_date = bool(groups and any(_DATE.search(prior_line) for _prior_page, prior_line in groups[-1]))
-        if _DATE.search(line) or not groups or (starts_position and previous_has_date and not line.startswith(("-", "•", "*"))):
+        has_date = bool(_DATE.search(line))
+        is_bullet = line.startswith(("-", "*", "•", "·"))
+        looks_like_header = bool(re.search(r"\bat\b|\||,\s*[A-Z]|\s+[–—-]\s+", line, re.I))
+        previous_has_date = bool(groups and any(_DATE.search(item) for _p, item in groups[-1]))
+        if not groups:
+            groups.append([])
+        elif has_date and previous_has_date:
+            groups.append([])
+        elif previous_has_date and looks_like_header and not is_bullet:
             groups.append([])
         groups[-1].append((page, line))
+
     for index, group_lines in enumerate(groups, start=1):
         group_key = f"experience:{index}"
-        page = group_lines[0][0]
-        block = " ".join(line for _p, line in group_lines)[:4000]
-        add("experience", "experience_entry", block, page, block[:600], group_key)
+        page_blocks: dict[int, list[str]] = defaultdict(list)
+        for source_page, source_line in group_lines:
+            page_blocks[source_page].append(source_line)
+        for source_page, source_lines in page_blocks.items():
+            block = " ".join(source_lines)[:4000]
+            add("experience", "experience_entry", block, source_page, block[:600], group_key)
         date_match = next((_DATE.search(line) for _p, line in group_lines if _DATE.search(line)), None)
         date_line = next(((p, line) for p, line in group_lines if _DATE.search(line)), None)
-        before_date = ""
         if date_match and date_line:
             date_value = date_match.group(0)
             add("employment_dates", "employment_dates", date_value, date_line[0], date_line[1], group_key,
                 "uncertain" if not _year(date_match.group("start")) or not _year(date_match.group("end")) and date_match.group("end").casefold() not in {"present", "current", "ongoing"} else "detected")
-            before_date = _clean(date_line[1][:date_match.start()])
         else:
-            # An explicit review gap, not a claimed date.
             add("employment_dates", "employment_dates", "Not identified in source; review required", None, None,
                 group_key, "evidence_missing")
-        if before_date:
-            pieces = [_clean(piece) for piece in re.split(r"\s*[|•·]|\s+[—–]\s*|\s+at\s+", before_date, maxsplit=2, flags=re.I) if _clean(piece)]
-            if len(pieces) >= 2:
-                title, employer = pieces[0], pieces[1]
-                add("job_title", "job_title", title, date_line[0], date_line[1], group_key)
-                add("employer", "employer_name", employer, date_line[0], date_line[1], group_key)
-            elif "," in before_date:
-                title, employer = (_clean(part) for part in before_date.split(",", 1))
-                add("job_title", "job_title", title, date_line[0], date_line[1], group_key)
-                add("employer", "employer_name", employer, date_line[0], date_line[1], group_key)
+        header = next(((p, line) for p, line in group_lines if _DATE.search(line) and _clean(_DATE.sub("", line))), None)
+        if header is None:
+            header = next(((p, line) for p, line in group_lines if not _DATE.search(line)), None)
+        header_value = _clean(_DATE.sub("", header[1])) if header and _DATE.search(header[1]) else (header[1] if header else "")
+        if header and header_value:
+            separator = re.search(r"\s+at\s+|\s*\|\s*|\s*,\s*|\s+[–—-]\s+", header_value, re.I)
+            if separator:
+                title = _clean(header_value[:separator.start()])
+                employer = _clean(header_value[separator.end():])
+                if title and employer:
+                    add("job_title", "job_title", title, header[0], header[1], group_key)
+                    add("employer", "employer_name", employer, header[0], header[1], group_key)
         for p, line in group_lines:
             if re.search(r"(?:\d+(?:\.\d+)?\s*%|\$\s?\d|\b\d+\+?\s+(?:users|customers|teams|projects|employees))", line, re.I):
                 add("achievement", "measurable_outcome", line, p, line, group_key)

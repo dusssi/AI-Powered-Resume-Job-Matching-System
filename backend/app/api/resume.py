@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..config import (
     MAX_RESUME_EXTRACTED_CHARS,
+    MAX_RESUME_OCR_PAGES,
     MAX_RESUME_PAGES,
     MAX_RESUME_UPLOAD_BYTES,
 )
@@ -45,6 +46,11 @@ def _extract_resume_pages(data: bytes, filename: str) -> list[tuple[int, str]]:
     try:
         document = pymupdf.open(stream=data, filetype="pdf")
         try:
+            if getattr(document, "needs_pass", False):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Password-protected resume PDFs are not supported.",
+                )
             if document.page_count > MAX_RESUME_PAGES:
                 raise HTTPException(
                     status_code=413,
@@ -53,8 +59,28 @@ def _extract_resume_pages(data: bytes, filename: str) -> list[tuple[int, str]]:
 
             extracted_text: list[tuple[int, str]] = []
             extracted_characters = 0
+            ocr_pages = 0
             for index, page in enumerate(document, start=1):
-                text = page.get_text()
+                text = page.get_text("text")
+                if len((text or "").strip()) < 20 and page.get_images(full=True):
+                    ocr_pages += 1
+                    if ocr_pages > MAX_RESUME_OCR_PAGES:
+                        raise HTTPException(
+                            status_code=413,
+                            detail=f"Resume PDF exceeds the {MAX_RESUME_OCR_PAGES}-page OCR limit.",
+                        )
+                    try:
+                        text_page = page.get_textpage_ocr(language="eng", dpi=180, full=True)
+                        text = page.get_text("text", textpage=text_page)
+                    except Exception as exc:
+                        logger.info("OCR unavailable or failed for resume page %s", index)
+                        raise HTTPException(
+                            status_code=422,
+                            detail=(
+                                "This PDF contains scanned pages that could not be read. "
+                                "OCR may be unavailable on this server; upload a text-based PDF or contact support."
+                            ),
+                        ) from exc
                 if not text:
                     continue
                 extracted_characters += len(text)
@@ -142,9 +168,8 @@ async def upload_resume(
     )
     file_path = UPLOAD_DIR / f"{uuid.uuid4().hex}.pdf"
 
-    file_path.write_bytes(data)
-
     try:
+        file_path.write_bytes(data)
         # Parse from in-memory bytes and enforce page/text limits before NLP.
         resume_pages = _extract_resume_pages(data, file_path.name)
         resume_text = "\n".join(text for _page, text in resume_pages).strip()

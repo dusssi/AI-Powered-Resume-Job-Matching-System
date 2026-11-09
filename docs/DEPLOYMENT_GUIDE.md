@@ -18,6 +18,7 @@
 4. Start PostgreSQL using `docker compose up -d postgres`.
 5. Wait until `docker compose ps` reports the PostgreSQL health check as healthy.
 6. Install backend dependencies from `backend/requirements.txt` and `backend/requirements-dev.txt`.
+   Scanned-page resume OCR uses PyMuPDF's optional Tesseract integration. Install the Tesseract executable and English language data on the backend host to enable it; without them, image-only pages fail with a safe client error instead of being treated as empty or successful extraction.
 7. Install frontend dependencies using `npm --prefix frontend ci`.
 8. For a new disposable development database only, review the migration list and apply `python backend/scripts/apply_migrations.py`.
 9. Start FastAPI and Vite using the commands in the root README / Docker PostgreSQL development guide.
@@ -50,6 +51,7 @@ Production deployment is **not configured or verified** in the audited branch. D
 - Do not place secrets in `VITE_*` variables; they are browser-visible.
 - Supabase variables are not part of the active local JWT/PostgreSQL architecture.
 - `COPILOT_API_KEY` and model/provider settings belong only in backend environment configuration.
+- `RESUME_MAX_OCR_PAGES` bounds OCR work per upload (default 10, hard maximum 50); upload size, total pages and extracted characters have separate bounded settings in `backend/app/config.py`.
 
 ## Local PostgreSQL operations
 
