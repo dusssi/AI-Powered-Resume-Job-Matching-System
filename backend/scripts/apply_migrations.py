@@ -63,7 +63,7 @@ def validate_migration_target(
 
 def _strip_transaction_wrappers(sql: str) -> str:
     """Let the runner own one transaction per migration and its ledger row."""
-    return re.sub(r"(?im)^\\s*(?:BEGIN|COMMIT)\\s*;\\s*$", "", sql)
+    return re.sub(r"(?im)^\s*(?:BEGIN|COMMIT)\s*;\s*$", "", sql)
 
 
 def apply_migrations(connection: psycopg.Connection) -> None:
