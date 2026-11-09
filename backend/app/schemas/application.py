@@ -97,14 +97,38 @@ class ApplicationStatusUpdate(BaseModel):
         return self
 
 
-class ApplicationRecruiterOut(ApplicationOut):
+class ApplicationRecruiterOut(BaseModel):
+    """Allow-listed application fields that are safe for the owning recruiter."""
+
+    id: int
     user_id: int | None
+    resume_version_id: int | None
+    job_posting_id: int
+    job_title: str
+    job_company: str | None
+    status: ApplicationStatus
+    submitted_at: datetime
+    last_activity_at: datetime
+    created_at: datetime
+    updated_at: datetime
+    profile_sharing_enabled: bool = False
+    profile_sharing_updated_at: datetime | None = None
     candidate_ref: str | None = None
     candidate_name: str
     candidate_email: str | None
     approved_resume: dict
 
 
-class RecruiterApplicationStatusOut(ApplicationOut):
+class RecruiterApplicationStatusOut(BaseModel):
+    """Minimal status mutation result; never serialize candidate-private fields."""
+
+    id: int
     user_id: int | None
+    resume_version_id: int | None
+    job_posting_id: int
+    status: ApplicationStatus
+    last_activity_at: datetime
+    updated_at: datetime
+    profile_sharing_enabled: bool = False
+    profile_sharing_updated_at: datetime | None = None
     candidate_ref: str | None = None
