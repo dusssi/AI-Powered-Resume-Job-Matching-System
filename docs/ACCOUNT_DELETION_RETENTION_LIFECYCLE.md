@@ -37,6 +37,45 @@ Verified on `test/resume-export-owner-isolation` (PR #47 stack):
 - The core migration defines `resumes.user_id REFERENCES users(id)` without an explicit delete action.
 - Resume files are stored outside the relational database (the application stores a file path); database deletion alone would leave orphaned files.
 
+
+## Expanded model-level dependency audit (PR #47 branch)
+
+The following model files were inspected directly. This is a verified model-code inventory, not yet a substitute for querying the actual deployed PostgreSQL catalog (the database may have drifted from ORM definitions).
+
+| Model/table | Ownership / dependency | Deletion implication |
+|---|---|---|
+| `users` | Root account | No lifecycle state currently; auth loads by user ID and does not check active/deletion state. |
+| `resumes` | `user_id -> users.id` with no explicit delete action | Restricts or blocks user deletion; stores a local PDF path, extracted text, and skills. |
+| `candidate_profiles` | `user_id -> users.id ON DELETE CASCADE` | Candidate profile and personal fields are deleted with the account. |
+| `profile_education`, `profile_experience`, `profile_skills`, `profile_projects`, `profile_certifications` | Children of candidate profile with cascade | Candidate personal history is removed with profile. `profile_skills.source_resume_id` uses SET NULL. |
+| `learning_items` | `user_id -> users.id ON DELETE CASCADE` | Saved learning progress is candidate workspace data. |
+| `matched_jobs` | User and resume ownership both cascade | Job snapshots and descriptions are removed with candidate/resume. |
+| `copilot_conversations` | `user_id -> users.id ON DELETE CASCADE` | Conversation rows cascade; `copilot_messages` cascade from conversation. Messages may contain personal data and must be included in the data inventory. |
+| `resume_versions` | User and source resume cascade; recruiter job posting uses RESTRICT | Resume snapshots are personal data; applications can RESTRICT their deletion through composite owner/target FK. |
+| `applications` | Candidate user cascade; exact approved resume-version composite FK uses RESTRICT; job posting uses RESTRICT | Current cascade is not an anonymization workflow and can conflict with version references. Application contains candidate notes, follow-up/archive fields, status history and resume link. |
+| `application_profile_consent_events` | Application, candidate user and job posting cascade | Consent history is identity-linked; retention/anonymization policy must explicitly handle it. |
+| `job_postings` | `recruiter_id -> users.id ON DELETE CASCADE` | Recruiter deletion can delete postings; other candidates' applications and resume versions can RESTRICT that deletion. |
+| `shortlists` | Posting and candidate user both cascade | Contains recruiter-authored notes and candidate-linked review state; needs explicit retention policy. |
+
+### Authentication finding
+
+`get_current_user` decodes the JWT and fetches the user by ID. It currently rejects missing users but does not check a lifecycle/status field. A future deletion-request state must be enforced centrally here (or in an equivalent shared dependency) so previously issued bearer tokens stop working immediately after the request.
+
+### File-storage finding
+
+Resume upload code writes PDFs below `backend/uploads/resumes` using generated UUID filenames and stores the absolute file path on the resume row. A DB-only delete will leave files behind. Cleanup must validate paths against this exact configured root and use a retryable outbox; never trust a DB path without containment checks.
+
+### Remaining inventory limitations
+
+The following still require a complete pass and/or database-catalog inspection before a destructive implementation:
+- All remaining model modules and indirect foreign keys (including resume evidence/facts/conflicts, skill-gap analysis, saved opportunities, and any audit tables).
+- Every migration's effective constraints versus ORM definitions on the target database.
+- All file/object storage locations and any backups/exports containing resume data.
+- Actual production/staging schema drift and row-level dependency counts.
+- Retention requirements applicable to the deployment jurisdiction and customer contracts.
+
+No destructive implementation should begin until this inventory is reconciled against a verified database backup and the retention policy is approved.
+
 ## Required implementation work
 
 ### 1. Inventory and ownership map
