@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Link, useLocation, useNavigate } from "react-router-dom"
 import { useAuth } from "../context/authContext"
 
@@ -7,6 +7,16 @@ function Navbar() {
   const navigate = useNavigate()
   const [menuOpen, setMenuOpen] = useState(false)
   const { isAuthenticated, user, logout } = useAuth()
+
+  useEffect(() => {
+    setMenuOpen(false)
+  }, [location.pathname])
+
+  function handleNavigationKeyDown(event) {
+    if (event.key === "Escape" && menuOpen) {
+      setMenuOpen(false)
+    }
+  }
   const isCandidate = user?.role === "candidate"
   const isActive = (path) => path === "/"
     ? location.pathname === path
@@ -37,7 +47,7 @@ function Navbar() {
         </a>
       )}
       <header className="sticky top-0 z-40 border-b border-ink-200/80 bg-canvas/90 backdrop-blur-xl">
-        <nav aria-label="Primary navigation" className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
+        <nav aria-label="Primary navigation" onKeyDown={handleNavigationKeyDown} className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
           <Link to="/" onClick={closeMenu} className="group flex shrink-0 items-center gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-600">
             <span aria-hidden="true" className="flex h-10 w-10 items-center justify-center rounded-2xl bg-brand-700 text-sm font-bold tracking-tight text-white shadow-sm transition-transform duration-200 group-hover:-rotate-3 group-hover:scale-105">C</span>
             <span className="flex flex-col leading-tight">
@@ -61,9 +71,6 @@ function Navbar() {
           <div
             id="primary-navigation-links"
             className={`${menuOpen ? "flex" : "hidden"} w-full flex-col items-stretch gap-1 border-t border-ink-200 pt-3 sm:flex sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:justify-end sm:border-0 sm:pt-0`}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") setMenuOpen(false)
-            }}
           >
             <Link to="/" onClick={closeMenu} className={linkClass("/")} aria-current={isActive("/") ? "page" : undefined}>Home</Link>
             {isAuthenticated ? (
