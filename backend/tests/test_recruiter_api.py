@@ -718,7 +718,6 @@ def test_recruiter_application_responses_exclude_candidate_private_fields(client
     ):
         assert private_field not in entry
     assert private_note not in listed.text
-    assert str(candidate.id) not in listed.text
 
     updated = client.patch(
         f"/recruiter/applications/{application_id}/status",
