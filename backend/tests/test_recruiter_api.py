@@ -680,6 +680,67 @@ def test_candidate_profile_consent_is_job_scoped_audited_and_revocable(client):
     ).status_code == 404
 
 
+def test_recruiter_application_responses_exclude_candidate_private_fields(client):
+    recruiter = _seed_user("recruiter", "Riley")
+    posting = _seed_posting(recruiter.id, is_blind=True)
+    candidate = _seed_candidate("Private Notes Candidate", ["Python"])
+    application_id = _seed_application(candidate, posting)
+
+    private_note = "PRIVATE: looking for a confidential career change"
+    db = SessionLocal()
+    try:
+        application = db.get(Application, application_id)
+        application.notes = private_note
+        application.follow_up_at = datetime(2026, 12, 1)
+        application.status_history = [
+            {"status": "applied", "changed_at": "2026-11-09T10:00:00", "changed_by": candidate.id}
+        ]
+        db.commit()
+    finally:
+        db.close()
+
+    headers = _auth(recruiter)
+    listed = client.get(
+        "/recruiter/applications",
+        headers=headers,
+        params={"job_posting_id": posting.id},
+    )
+    assert listed.status_code == 200, listed.text
+    [entry] = listed.json()
+    assert entry["candidate_name"] == "Anonymous Candidate"
+    assert entry["user_id"] is None
+    assert entry["resume_version_id"] is None
+    assert entry["approved_resume"]["content"]["redacted"] is True
+
+    for private_field in (
+        "notes", "follow_up_at", "archived_at", "status_history",
+        "saved_at", "job_url", "external_job_id",
+    ):
+        assert private_field not in entry
+    assert private_note not in listed.text
+    assert str(candidate.id) not in listed.text
+
+    updated = client.patch(
+        f"/recruiter/applications/{application_id}/status",
+        headers=headers,
+        json={"status": "assessment"},
+    )
+    assert updated.status_code == 200, updated.text
+    body = updated.json()
+    assert body["status"] == "assessment"
+    for private_field in ("notes", "follow_up_at", "archived_at", "status_history", "saved_at"):
+        assert private_field not in body
+    assert private_note not in updated.text
+
+    db = SessionLocal()
+    try:
+        persisted = db.get(Application, application_id)
+        assert persisted.notes == private_note
+        assert persisted.follow_up_at == datetime(2026, 12, 1)
+    finally:
+        db.close()
+
+
 def test_saved_and_external_applications_cannot_grant_profile_consent(client):
     recruiter = _seed_user("recruiter", "Riley")
     candidate = _seed_candidate("Saved Candidate", ["Python"])
