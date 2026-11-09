@@ -426,6 +426,51 @@ def main() -> None:
         )
         print("PASS resume conflict ownership constraints")
 
+        analysis_id = connection.execute(
+            """
+            INSERT INTO skill_gap_analyses (
+                user_id, resume_id, requested_external_id, status, job,
+                requirement_source, methodology, priority_methodology,
+                matched_skills, missing_skills, underrepresented_skills,
+                candidate_skills, skill_assessments, candidate_skill_count,
+                job_skill_count, summary
+            ) VALUES (
+                %s, %s, 'IN-TEST-1', 'ok', '{\"external_id\":\"IN-TEST-1\"}'::jsonb,
+                'job_description_skills', 'test', 'test', '[]'::jsonb, '[]'::jsonb,
+                '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 0, 0, 'test snapshot'
+            ) RETURNING id
+            """,
+            (user_id, resume_id),
+        ).fetchone()[0]
+        assert analysis_id > 0
+        expect_error(
+            connection,
+            UniqueViolation,
+            """
+            INSERT INTO skill_gap_analyses (
+                user_id, resume_id, requested_external_id, status,
+                matched_skills, missing_skills, underrepresented_skills,
+                candidate_skills, skill_assessments, summary
+            ) VALUES (%s, %s, 'IN-TEST-1', 'ok', '[]'::jsonb, '[]'::jsonb,
+                '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 'duplicate')
+            """,
+            (user_id, resume_id),
+        )
+        expect_error(
+            connection,
+            ForeignKeyViolation,
+            """
+            INSERT INTO skill_gap_analyses (
+                user_id, resume_id, requested_external_id, status,
+                matched_skills, missing_skills, underrepresented_skills,
+                candidate_skills, skill_assessments, summary
+            ) VALUES (%s, %s, 'IN-FOREIGN-1', 'ok', '[]'::jsonb, '[]'::jsonb,
+                '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 'foreign owner')
+            """,
+            (other_user_id, resume_id),
+        )
+        print("PASS skill-gap snapshots are unique per owner/resume/job and reject cross-owner links")
+
         print("PostgreSQL migration integration: ALL CHECKS PASSED")
 
 

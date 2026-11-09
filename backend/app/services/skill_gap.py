@@ -23,6 +23,8 @@ Honesty rules
   ``requirement_source`` so the frontend can present it transparently.
 """
 
+import re
+
 from ..utils.text import normalize_skill_name
 
 STATUS_OK = "ok"
@@ -38,6 +40,12 @@ METHODOLOGY_NOTE = (
     "application's controlled skill vocabulary. They reflect skills "
     "mentioned in the posting and are not the employer's official "
     "requirements list."
+)
+
+PRIORITY_METHODOLOGY_NOTE = (
+    "Priority reflects wording found near a skill in the job description: "
+    "explicit required/preferred language first, then repeated mentions. "
+    "It is a text signal, not an employer's formal ranking."
 )
 
 _NO_PROFILE_SKILLS_NOTE = (
@@ -109,6 +117,62 @@ def split_skills(candidate_skills, job_skills) -> tuple[list[str], list[str]]:
     return sorted(have & job_set), sorted(job_set - have)
 
 
+_REQUIRED_WORDING = re.compile(
+    r"\b(?:required|must(?:[- ]have)?|essential|mandatory|minimum requirement)\b",
+    re.IGNORECASE,
+)
+_PREFERRED_WORDING = re.compile(
+    r"\b(?:preferred|nice to have|desirable|bonus|a plus)\b",
+    re.IGNORECASE,
+)
+
+
+def _skill_contexts(description: str, skill: str) -> list[str]:
+    """Return bounded sentence fragments containing an exact skill term."""
+    if not description or not skill:
+        return []
+    term = re.compile(r"(?<!\w)" + re.escape(skill) + r"(?!\w)", re.IGNORECASE)
+    contexts: list[str] = []
+    # Semicolons commonly separate requirement clauses without ending a
+    # grammatical sentence (for example, "Python required; Docker preferred").
+    for sentence in re.split(r"(?<=[.!?])\s+|[;\r\n]+", description):
+        match = term.search(sentence)
+        if match:
+            contexts.append(" ".join(sentence.split())[:240])
+    return contexts
+
+
+def _wording_near_skill(context: str, skill: str, wording: re.Pattern) -> bool:
+    """Avoid transferring a requirement label across unrelated skills."""
+    skill_pattern = re.compile(r"(?<!\w)" + re.escape(skill) + r"(?!\w)", re.IGNORECASE)
+    skill_match = skill_pattern.search(context)
+    if skill_match is None:
+        return False
+    return any(
+        max(0, max(skill_match.start(), cue.start()) - min(skill_match.end(), cue.end())) <= 80
+        for cue in wording.finditer(context)
+    )
+
+
+def _priority_for_skill(description: str, skill: str) -> tuple[str, str, str | None]:
+    contexts = _skill_contexts(description, skill)
+    required = [
+        context for context in contexts
+        if _wording_near_skill(context, skill, _REQUIRED_WORDING)
+    ]
+    preferred = [
+        context for context in contexts
+        if _wording_near_skill(context, skill, _PREFERRED_WORDING)
+    ]
+    if required:
+        return "high", "Explicit required wording appears near this skill in the job description.", required[0]
+    if preferred:
+        return "low", "Preferred or bonus wording appears near this skill in the job description.", preferred[0]
+    if len(contexts) > 1:
+        return "medium", "This skill is mentioned more than once in the job description.", contexts[0]
+    return "standard", "No explicit priority wording was detected in the job description.", contexts[0] if contexts else None
+
+
 def _summarize(
     status: str,
     candidate_count: int,
@@ -153,6 +217,7 @@ def build_skill_gap(
     job: dict | None,
     job_skills,
     candidate_skills,
+    job_description: str | None = None,
 ) -> dict:
     """Build the stable skill-gap response payload.
 
@@ -165,6 +230,7 @@ def build_skill_gap(
 
     candidate = clean_candidate_skills(candidate_skills)
     candidate_display = [display for display, _normalized in candidate]
+    candidate_names = {normalized for _display, normalized in candidate}
     beginner_skills = {
         normalized
         for entry in candidate_skills or ()
@@ -179,6 +245,7 @@ def build_skill_gap(
         missing: list[str] = []
         job_ref = None
         job_skill_count = 0
+        skill_assessments = []
     else:
         job_ref = {
             "external_id": job.get("external_id"),
@@ -189,6 +256,7 @@ def build_skill_gap(
         }
         job_skills_clean = clean_job_skills(job_skills)
         job_skill_count = len(job_skills_clean)
+        description = job_description if isinstance(job_description, str) else job.get("description", "")
 
         if job_skill_count == 0:
             status = STATUS_NO_REQUIREMENTS
@@ -197,6 +265,30 @@ def build_skill_gap(
         else:
             status = STATUS_OK
             matched, missing = split_skills(candidate, job_skills_clean)
+
+        skill_assessments = []
+        for skill in job_skills_clean:
+            if skill in beginner_skills:
+                skill_status = "underrepresented"
+            elif skill in candidate_names:
+                skill_status = "matched"
+            else:
+                skill_status = "missing"
+            priority, reason, evidence = _priority_for_skill(description or "", skill)
+            skill_assessments.append({
+                "skill": skill,
+                "status": skill_status,
+                "priority": priority,
+                "priority_reason": reason,
+                "job_evidence": evidence,
+            })
+        skill_assessments.sort(
+            key=lambda item: (
+                {"high": 0, "medium": 1, "standard": 2, "low": 3}[item["priority"]],
+                item["status"] == "matched",
+                item["skill"],
+            )
+        )
 
     return {
         "status": status,
@@ -215,6 +307,8 @@ def build_skill_gap(
         "underrepresented_skills": sorted(
             normalized for normalized in beginner_skills if normalized in matched
         ),
+        "skill_assessments": skill_assessments,
+        "priority_methodology": PRIORITY_METHODOLOGY_NOTE if job is not None else None,
         "candidate_skills": candidate_display,
         "candidate_skill_count": len(candidate),
         "job_skill_count": job_skill_count,
@@ -225,4 +319,6 @@ def build_skill_gap(
             len(matched),
             len(missing),
         ),
+        "analysis_id": None,
+        "analyzed_at": None,
     }

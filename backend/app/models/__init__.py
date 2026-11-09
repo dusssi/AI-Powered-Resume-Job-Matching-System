@@ -15,6 +15,7 @@ from .learning import LearningItem
 from .copilot import CopilotConversation, CopilotMessage
 from .resume_version import ResumeVersion
 from .resume_evidence import ResumeConflict, ResumeFact
+from .skill_gap_analysis import SkillGapAnalysis
 from .application import Application
 
 __all__ = [
@@ -36,5 +37,6 @@ __all__ = [
     "ResumeVersion",
     "ResumeFact",
     "ResumeConflict",
+    "SkillGapAnalysis",
     "Application",
 ]

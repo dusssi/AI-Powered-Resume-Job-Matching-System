@@ -13,6 +13,7 @@ Reviewed active Sprint 3 source at `6df1798` and the implementation branch chang
 - Recruiter provisioning uses a separate operator CLI; do not expose it publicly.
 - Resume and resume-version APIs scope queries to the authenticated candidate.
 - Resume evidence facts and conflict review are candidate-owned; composite owner/resume foreign keys and API filters enforce ownership. The deterministic extractor records excerpts/page references and leaves confidence unknown. Review operations use expected revisions; approval requires all facts to leave `unreviewed` and explicit acknowledgement for any unresolved conflicts.
+- Persisted skill-gap snapshots are owner/resume/job scoped by API filters and composite foreign key. They store skill labels and bounded job evidence, not the full resume or job-description text. The priority label is a transparent heuristic, not a competency claim.
 - Application conversion requires an approved version for the exact job target.
 - Recruiter candidate discovery is tied to applications for the exact posting and approved submitted versions.
 - Blind-review paths mask candidate identifiers and withhold resume text.

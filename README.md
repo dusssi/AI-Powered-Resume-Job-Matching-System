@@ -86,6 +86,7 @@ The prototype is currently suitable for academic demonstration and viva presenta
 * Hybrid job ranking
 * Top-K job recommendations
 * Matched skill display
+* Candidate-owned skill-gap analysis with explicit missing/underrepresented states, job-text priority signals and saved analysis history
 
 ## Candidate Dashboard
 
@@ -129,13 +130,12 @@ before applying the ordered migration chain. It is intended for a fresh
 PostgreSQL 16 database; existing databases require a separately reviewed,
 backup-based adoption plan.
 
-Local verification on `implementation/careermatch-end-to-end-2026-11-08`:
-backend tests passed (542), frontend tests passed (208 across 30 files),
-ESLint and the production build passed, and the migration/constraint verifier
-passed against a fresh disposable PostgreSQL 16 database. The security audit
-job and GitHub Actions run for the current changes are pending. No browser E2E,
-provider-backed, production deployment or existing-database adoption result
-is claimed. See [implementation status](docs/IMPLEMENTATION_STATUS.md),
+Verification evidence is recorded in [PRD requirements traceability](docs/PRD_REQUIREMENTS_TRACEABILITY.md).
+The latest local milestone includes full backend and frontend suites, lint,
+production build, dependency audits and a fresh disposable PostgreSQL 16
+migration/constraint run. The backend suite reported deprecation warnings.
+Browser E2E, responsive/accessibility acceptance, production deployment and
+existing-database adoption are not claimed. See [implementation status](docs/IMPLEMENTATION_STATUS.md),
 [testing guide](docs/TESTING_GUIDE.md) and [known issues](docs/KNOWN_ISSUES.md).
 
 ---

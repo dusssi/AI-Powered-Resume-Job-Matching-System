@@ -7,6 +7,7 @@
 - Docker PostgreSQL 16.
 - Local backend connects to host port 5433; Compose PostgreSQL listens on container port 5432.
 - SQL migrations are applied with the explicit checksum-tracked runner.
+- The ordered migration chain currently includes `20261113_skill_gap_analysis.sql` for owner-scoped skill-gap snapshots; run the PostgreSQL integration verifier only against a fresh disposable database.
 - Supabase is not used by the active Sprint 3 branch.
 
 ## Local setup

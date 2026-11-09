@@ -9,7 +9,7 @@ Protected endpoints require `Authorization: Bearer <access_token>`. Candidate an
 | `/` | `GET /` | API health message |
 | `/auth` | `POST /register`, `POST /login`, `GET /me` | Registration creates candidates; `GET /me` requires authentication |
 | `/resumes` | `POST /upload`, `GET /my`, `GET /{resume_id}`, `GET /{resume_id}/facts`, `POST /{resume_id}/facts/extract`, `PATCH /facts/{fact_id}`, `POST /{resume_id}/conflicts/{conflict_id}/resolve` | Candidate-owned resume upload, evidence review and conflict review |
-| `/jobs` | `GET /match/{resume_id}`, `GET /skill-gap/{resume_id}` | Matching and skill-gap analysis; resume ownership is checked |
+| `/jobs` | `GET /match/{resume_id}`, `GET /skill-gap/{resume_id}`, `POST /skill-gap/{resume_id}`, `GET /skill-gap/{resume_id}/history` | Matching; read-only compatibility analysis; persisted owner-scoped analysis; resume-scoped analysis history |
 | `/applications` | `GET /jobs`, `GET /jobs/{job_posting_id}`, `POST /save`, `GET /`, `POST /{id}/apply`, `POST /{id}/unsave`, status/notes/archive routes | Candidate-owned saved opportunity and application lifecycle |
 | `/recruiter/applications` | `GET /`, `PATCH /{application_id}/status` | Recruiter review/update of eligible submitted applications |
 | `/recruiter` | `/analytics`, `/jobs`, `/jobs/{id}`, `/candidates`, `/jobs/{id}/candidates`, `/candidates/{identifier}`, `/jobs/{id}/shortlist` | Authenticated recruiter; job ownership and candidate eligibility apply |
@@ -34,3 +34,7 @@ For exact field definitions, constraints and status codes, use each route's Fast
 ## Resume evidence review
 
 Upload returns the new resume ID and the frontend directs the candidate to `/resume-evidence/{resumeId}`. `GET /resumes/{resume_id}/facts` returns extracted values, literal excerpts, page references where retained, review revisions and detected conflict prompts. The deterministic extractor reports confidence as unknown. Older resumes without retained PDF page boundaries expose a null page reference. Candidates can confirm, correct, reject or mark a fact uncertain. Conflict actions record a selected value, a correction or an explicit unresolved state; none silently modifies the original resume or candidate profile. Resume-version approval is blocked while facts remain unreviewed and asks for an explicit acknowledgement when conflicts remain unresolved.
+
+## Skill-gap analysis and history
+
+`POST /jobs/skill-gap/{resume_id}` accepts `{ "job_external_id": "..." }`, computes against an owned resume and matched job, and stores the latest successful snapshot for that owner/resume/job pair. A provider miss returns `job_unavailable` without overwriting a prior successful snapshot. `GET /jobs/skill-gap/{resume_id}/history?limit=20` returns only that candidate's saved snapshots (limit 1–100). The original `GET /jobs/skill-gap/{resume_id}?job_external_id=...` remains read-only for compatibility. Saved rows retain compact job metadata, skill labels, statuses, priority signals and bounded evidence snippets; they do not store resume text or the full job description. Priority is a transparent text heuristic and does not represent an employer's formal ranking or prove skill competency.

@@ -19,6 +19,7 @@
 7. New uploads are parsed into candidate-owned resume facts with excerpt/page provenance and unknown confidence. Candidates review facts and conflicts in the Resume Evidence screen before a draft can be approved. Profile and resume sources remain labeled separately; corrections and conflict choices are recorded as review state and never rewrite the uploaded source.
 8. Recruiter APIs scope postings to the authenticated recruiter. Candidate visibility is based on eligible applications for that posting; blind postings mask identity fields. Analytics aggregate persisted recruiter-owned records.
 9. Copilot uses a bounded, allowlisted tool registry with server-derived actor context. It does not provide arbitrary shell, SQL or filesystem access.
+10. Skill-gap analysis compares detected job requirements with the candidate's confirmed profile skills (or owned-resume fallback), explains matched/missing/underrepresented states, and labels priority as an explicit job-text signal. The persisted latest snapshot is owner/resume/job scoped; the compatibility GET remains read-only and the history API returns only the caller's rows. Resume text and full job descriptions are not copied into this snapshot.
 
 ## Trust boundaries
 

@@ -27,4 +27,6 @@ Automated component, service, route and API tests cover authentication, ownershi
 
 Resume Evidence & Trust coverage includes deterministic extraction/category/page-excerpt checks, null confidence, prompt-injection text treated as data, idempotent persistence, owner isolation, optimistic review revisions, conflict prompts and frontend confirm/correct/resolve/error flows. PostgreSQL migration verification checks the real additive SQL and composite owner foreign keys. These tests do not establish extraction completeness or document-layout compatibility; manual review across varied PDFs remains required.
 
+Skill-gap coverage includes deterministic priority-label/evidence rules, clause-scoped required/preferred wording, persisted upsert/history behavior, owner isolation, provider-miss preservation and frontend history/priority rendering. PostgreSQL migration verification exercises the new skill-gap table's uniqueness and composite owner constraint. Priority remains a text heuristic and needs manual evaluation against varied job-description writing.
+
 Do not remove tests or relax assertions to obtain green checks. Record full failure output, identify root cause, add focused regression coverage, then rerun the affected and complete suites.

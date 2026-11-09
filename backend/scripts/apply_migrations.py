@@ -23,6 +23,7 @@ MIGRATION_FILES = (
     "20261110_user_role_audit.sql",
     "20261111_resume_custom_targets.sql",
     "20261112_resume_evidence_review.sql",
+    "20261113_skill_gap_analysis.sql",
 )
 
 
