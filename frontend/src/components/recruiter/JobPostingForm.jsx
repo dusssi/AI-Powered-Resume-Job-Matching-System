@@ -17,6 +17,7 @@ const EMPTY_FORM = {
   title: "",
   description: "",
   skills: "",
+  preferredSkills: "",
   company: "",
   location: "",
   workMode: "",
@@ -32,6 +33,7 @@ function formFromJob(job) {
     title: job.title ?? "",
     description: job.description ?? "",
     skills: (job.required_skills ?? []).join(", "),
+    preferredSkills: (job.preferred_skills ?? []).join(", "),
     company: job.company ?? "",
     location: job.location ?? "",
     workMode: job.work_mode ?? "",
@@ -77,6 +79,7 @@ export default function JobPostingForm({
     const company = form.company.trim()
     const location = form.location.trim()
     const skills = parseSkillsInput(form.skills)
+    const preferredSkills = parseSkillsInput(form.preferredSkills)
 
     if (!title) {
       setError("Enter a job title.")
@@ -94,6 +97,10 @@ export default function JobPostingForm({
       setError(`List at most ${MAX_JOB_SKILLS} required skills.`)
       return
     }
+    if (preferredSkills.length > MAX_JOB_SKILLS) {
+      setError(`List at most ${MAX_JOB_SKILLS} preferred skills.`)
+      return
+    }
     if (company.length > 200 || location.length > 200) {
       setError("Company and location cannot be longer than 200 characters.")
       return
@@ -104,6 +111,7 @@ export default function JobPostingForm({
       title,
       description,
       required_skills: skills,
+      preferred_skills: preferredSkills,
       company: optionalText(form.company),
       location: optionalText(form.location),
       work_mode: form.workMode || null,
@@ -149,7 +157,7 @@ export default function JobPostingForm({
 
       <Field
         label="Required skills"
-        hint="Separate skills with commas or new lines. These drive the 30% skill-compatibility component."
+        hint="Separate skills with commas or new lines. Only these drive the 30% skill-compatibility component."
       >
         <Textarea
           rows={3}
@@ -157,6 +165,19 @@ export default function JobPostingForm({
           onChange={(event) => update("skills", event.target.value)}
           disabled={busy}
           placeholder="Python, FastAPI, PostgreSQL, Docker"
+        />
+      </Field>
+
+      <Field
+        label="Preferred skills"
+        hint="Optional qualifications are shown separately and never treated as required or included in the 70/30 match score."
+      >
+        <Textarea
+          rows={3}
+          value={form.preferredSkills}
+          onChange={(event) => update("preferredSkills", event.target.value)}
+          disabled={busy}
+          placeholder="Kubernetes, Terraform"
         />
       </Field>
 

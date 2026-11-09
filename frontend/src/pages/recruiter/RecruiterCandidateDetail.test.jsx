@@ -60,7 +60,7 @@ describe("Recruiter candidate detail", () => {
     expect(screen.getByText("I build reliable Python services.")).toBeTruthy()
     expect(screen.getByText("Built FastAPI services.")).toBeTruthy()
     expect(screen.getByText("Backend Engineer · Version 2")).toBeTruthy()
-    expect(screen.getByText(/Account contact details and other saved profile data are not shared/)).toBeTruthy()
+    expect(screen.getByText(/available only when the candidate grants consent for this job/)).toBeTruthy()
     expect(screen.queryByText("+91 90000 00000")).toBeNull()
     expect(screen.queryByRole("link", { name: "Open LinkedIn profile" })).toBeNull()
     expect(screen.queryByText("North University")).toBeNull()
@@ -227,8 +227,25 @@ describe("Recruiter candidate detail", () => {
     renderDetail()
 
     await screen.findByRole("heading", { name: "Aarav Sharma" })
-    expect(screen.getByText(/Account contact details and other saved profile data are not shared/)).toBeTruthy()
+    expect(screen.getByText(/available only when the candidate grants consent for this job/)).toBeTruthy()
     expect(screen.queryByText("Not provided")).toBeNull()
     expect(screen.queryByRole("link", { name: "Open LinkedIn profile" })).toBeNull()
+  })
+
+  it("renders only the profile fields covered by explicit job-scoped consent", async () => {
+    recruiter.getCandidateDetail.mockResolvedValue(makeCandidateDetail({
+      profile_sharing_enabled: true,
+      phone: "+91 90000 00000",
+      linkedin_url: "https://linkedin.example.test/aarav",
+      professional_summary: "Profile details shared for this application.",
+      current_city: "Pune",
+    }))
+    renderDetail()
+
+    expect(await screen.findByText("Shared by the candidate for this job.")).toBeTruthy()
+    expect(screen.getByText("Phone: +91 90000 00000")).toBeTruthy()
+    expect(screen.getByRole("link", { name: "https://linkedin.example.test/aarav" })).toBeTruthy()
+    expect(screen.getByText("Profile details shared for this application.")).toBeTruthy()
+    expect(screen.getByText("Location: Pune")).toBeTruthy()
   })
 })

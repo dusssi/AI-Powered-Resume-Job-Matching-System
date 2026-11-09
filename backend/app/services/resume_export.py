@@ -294,3 +294,142 @@ def export_resume(version, export_format: str) -> tuple[bytes, str, str, dict]:
     validation = validate_export(payload, text, export_format)
     filename = f"{_safe_filename(version.variant_name)}-v{version.version_number}.{extension}"
     return payload, media_type, filename, validation
+
+
+def inspect_export_layout(payload: bytes, export_format: str) -> dict:
+    """Report measurable PDF geometry or DOCX structure; not a visual verdict."""
+    if export_format == "pdf":
+        import fitz
+
+        try:
+            document = fitz.open(stream=payload, filetype="pdf")
+        except Exception as exc:
+            raise ValueError("Could not inspect the generated PDF layout.") from exc
+        with document:
+            if not document.page_count:
+                raise ValueError("The generated PDF contains no pages.")
+            pages = []
+            for page_number, page in enumerate(document, start=1):
+                rect = page.rect
+                blocks = [
+                    block for block in page.get_text("blocks")
+                    if len(block) >= 5 and str(block[4]).strip()
+                ]
+                out_of_bounds = []
+                for block in blocks:
+                    x0, y0, x1, y1 = block[:4]
+                    if x0 < -0.5 or y0 < -0.5 or x1 > rect.width + 0.5 or y1 > rect.height + 0.5:
+                        out_of_bounds.append([
+                            round(x0, 2), round(y0, 2), round(x1, 2), round(y1, 2)
+                        ])
+                pages.append({
+                    "page": page_number,
+                    "width_points": round(rect.width, 2),
+                    "height_points": round(rect.height, 2),
+                    "text_block_count": len(blocks),
+                    "blank": not bool(blocks),
+                    "out_of_bounds_blocks": out_of_bounds,
+                })
+            return {
+                "layout_check": "pdf_text_geometry",
+                "page_count": len(pages),
+                "blank_pages": [item["page"] for item in pages if item["blank"]],
+                "overflow_pages": [item["page"] for item in pages if item["out_of_bounds_blocks"]],
+                "pages": pages,
+                "visual_review_required": True,
+            }
+
+    if export_format == "docx":
+        try:
+            with zipfile.ZipFile(BytesIO(payload)) as archive:
+                document_xml = ET.fromstring(archive.read("word/document.xml"))
+            namespace = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+            paragraphs = document_xml.findall(".//w:p", namespace)
+            nonempty = [
+                "".join(node.text or "" for node in paragraph.findall(".//w:t", namespace))
+                for paragraph in paragraphs
+            ]
+            section = document_xml.find(".//w:sectPr", namespace)
+            page_size = section.find("w:pgSz", namespace) if section is not None else None
+            margins = section.find("w:pgMar", namespace) if section is not None else None
+
+            def inches(value):
+                try:
+                    return round(int(value) / 1440, 2)
+                except (TypeError, ValueError):
+                    return None
+
+            return {
+                "layout_check": "docx_structure_only",
+                "paragraph_count": len(paragraphs),
+                "nonempty_paragraph_count": sum(bool(value.strip()) for value in nonempty),
+                "page_width_inches": inches(page_size.get(f"{{{namespace['w']}}}w")) if page_size is not None else None,
+                "page_height_inches": inches(page_size.get(f"{{{namespace['w']}}}h")) if page_size is not None else None,
+                "margins_inches": {
+                    key: inches(margins.get(f"{{{namespace['w']}}}{key}"))
+                    for key in ("top", "right", "bottom", "left")
+                } if margins is not None else None,
+                "visual_render_available": False,
+                "visual_review_required": True,
+            }
+        except Exception as exc:
+            raise ValueError("Could not inspect the generated DOCX structure.") from exc
+
+    raise ValueError("Unsupported export format. Choose pdf or docx.")
+
+
+def render_export_diagnostics(payload: bytes, export_format: str, dpi: int = 72) -> dict:
+    """Raster-inspect PDF pages in memory; never persist preview images or documents."""
+    if not isinstance(dpi, int) or dpi < 48 or dpi > 120:
+        raise ValueError("DPI must be an integer between 48 and 120.")
+    if export_format == "docx":
+        return {
+            "rendered": False,
+            "renderer": None,
+            "reason": "DOCX pagination depends on the user's office renderer; this service reports structure only.",
+            "visual_review_required": True,
+        }
+    if export_format != "pdf":
+        raise ValueError("Unsupported export format. Choose pdf or docx.")
+
+    import fitz
+    import numpy as np
+
+    try:
+        document = fitz.open(stream=payload, filetype="pdf")
+    except Exception as exc:
+        raise ValueError("Could not render the generated PDF for diagnostics.") from exc
+
+    with document:
+        if not document.page_count:
+            raise ValueError("The generated PDF contains no pages.")
+        pages = []
+        max_rendered_pages = 10
+        for index, page in enumerate(document):
+            if index >= max_rendered_pages:
+                break
+            pixmap = page.get_pixmap(dpi=dpi, alpha=False)
+            rows = np.frombuffer(pixmap.samples, dtype=np.uint8).reshape(
+                pixmap.height, pixmap.stride
+            )
+            pixels = rows[:, : pixmap.width * pixmap.n].reshape(
+                pixmap.height, pixmap.width, pixmap.n
+            )
+            rgb = pixels[:, :, :3]
+            nonwhite_ratio = float(np.any(rgb < 245, axis=2).mean())
+            pages.append({
+                "page": index + 1,
+                "render_width_px": pixmap.width,
+                "render_height_px": pixmap.height,
+                "nonwhite_pixel_ratio": round(nonwhite_ratio, 4),
+            })
+        return {
+            "rendered": True,
+            "renderer": "pymupdf",
+            "dpi": dpi,
+            "page_count": document.page_count,
+            "rendered_page_count": len(pages),
+            "truncated": document.page_count > len(pages),
+            "pages": pages,
+            "visual_review_required": True,
+        }

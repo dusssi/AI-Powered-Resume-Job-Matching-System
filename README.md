@@ -86,6 +86,7 @@ The prototype is currently suitable for academic demonstration and viva presenta
 * Hybrid job ranking
 * Top-K job recommendations
 * Matched skill display
+* Candidate-owned skill-gap analysis with explicit missing/underrepresented states, job-text priority signals and saved analysis history
 
 ## Candidate Dashboard
 
@@ -125,13 +126,17 @@ The workflow uses `GET /applications/jobs`, `POST /applications/save`,
 ownership and job target, application uniqueness, and the requirement for a
 resume version on every non-saved status are enforced by the API and database
 constraints. See [backend/migrations/README.md](backend/migrations/README.md)
-before considering the saved-opportunities migration; it has not been applied
-to Supabase and requires separate review and approval.
+before applying the ordered migration chain. It is intended for a fresh
+PostgreSQL 16 database; existing databases require a separately reviewed,
+backup-based adoption plan.
 
-Local Sprint 3 verification: dashboard tests 13/13; full Vitest 203 tests
-across 29 files; ESLint and production build passed; focused application
-lifecycle tests 11/11; full pytest 526 passed with 390 warnings. No Supabase
-migration was executed.
+Verification evidence is recorded in [PRD requirements traceability](docs/PRD_REQUIREMENTS_TRACEABILITY.md).
+The latest local milestone includes full backend and frontend suites, lint,
+production build, dependency audits and a fresh disposable PostgreSQL 16
+migration/constraint run. The backend suite reported deprecation warnings.
+Browser E2E, responsive/accessibility acceptance, production deployment and
+existing-database adoption are not claimed. See [implementation status](docs/IMPLEMENTATION_STATUS.md),
+[testing guide](docs/TESTING_GUIDE.md) and [known issues](docs/KNOWN_ISSUES.md).
 
 ---
 

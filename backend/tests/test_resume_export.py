@@ -5,6 +5,8 @@ import pytest
 from app.services.resume_export import (
     export_resume,
     extract_export_text,
+    inspect_export_layout,
+    render_export_diagnostics,
     validate_export,
 )
 
@@ -71,3 +73,46 @@ def test_export_rejects_empty_content_and_unsupported_format():
 def test_export_rejects_pdf_text_that_cannot_round_trip():
     with pytest.raises(ValueError, match="cannot preserve all characters"):
         export_resume(_version("Résumé 東京 developer."), "pdf")
+
+
+
+def test_pdf_layout_and_visual_diagnostics_are_measurable():
+    source = "\n".join(
+        f"Experience {index}: delivered Python software systems."
+        for index in range(90)
+    )
+    payload, _media_type, _filename, _validation = export_resume(
+        _version(source), "pdf"
+    )
+    layout = inspect_export_layout(payload, "pdf")
+    visual = render_export_diagnostics(payload, "pdf", dpi=72)
+
+    assert layout["layout_check"] == "pdf_text_geometry"
+    assert layout["page_count"] > 1
+    assert layout["blank_pages"] == []
+    assert layout["overflow_pages"] == []
+    assert visual["rendered"] is True
+    assert visual["renderer"] == "pymupdf"
+    assert visual["rendered_page_count"] > 0
+    assert visual["pages"][0]["render_width_px"] > 0
+    assert 0 < visual["pages"][0]["nonwhite_pixel_ratio"] < 1
+
+
+def test_docx_layout_is_structural_and_visual_limit_is_explicit():
+    payload, _media_type, _filename, _validation = export_resume(
+        _version("Python developer.\nBuilt reliable APIs."), "docx"
+    )
+    layout = inspect_export_layout(payload, "docx")
+    visual = render_export_diagnostics(payload, "docx")
+
+    assert layout["layout_check"] == "docx_structure_only"
+    assert layout["paragraph_count"] >= 2
+    assert layout["page_width_inches"] == 8.5
+    assert layout["page_height_inches"] == 11.0
+    assert visual["rendered"] is False
+    assert "office renderer" in visual["reason"]
+
+
+def test_export_visual_diagnostics_reject_invalid_dpi():
+    with pytest.raises(ValueError, match="DPI"):
+        render_export_diagnostics(b"unused", "pdf", dpi=0)

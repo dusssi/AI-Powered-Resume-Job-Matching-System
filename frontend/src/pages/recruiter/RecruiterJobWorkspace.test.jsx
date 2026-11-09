@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 
 import RecruiterJobWorkspace from "./RecruiterJobWorkspace"
 import * as recruiter from "../../services/recruiterService"
+import * as api from "../../services/api"
 import {
   makeJob,
   makeRankedCandidate,
@@ -18,6 +19,11 @@ vi.mock("../../services/recruiterService", async (importOriginal) => ({
   listShortlist: vi.fn(),
   saveShortlistEntry: vi.fn(),
   removeShortlistEntry: vi.fn(),
+}))
+vi.mock("../../services/api", async (importOriginal) => ({
+  ...await importOriginal(),
+  listRecruiterApplications: vi.fn(),
+  updateRecruiterApplication: vi.fn(),
 }))
 
 function renderWorkspace(path = "/recruiter/jobs/7") {
@@ -41,6 +47,7 @@ beforeEach(() => {
   recruiter.getJobPosting.mockResolvedValue(makeJob())
   recruiter.getRankedCandidates.mockResolvedValue(makeRanking())
   recruiter.listShortlist.mockResolvedValue([makeShortlistEntry()])
+  api.listRecruiterApplications.mockResolvedValue([])
   vi.spyOn(window, "confirm").mockReturnValue(true)
 })
 
@@ -287,5 +294,46 @@ describe("Recruiter job workspace", () => {
     expect(await screen.findByText("No candidates to rank yet")).toBeTruthy()
     expect(screen.getByText(/does not invent or seed candidates/)).toBeTruthy()
     expect(screen.getByRole("link", { name: "Open the candidate directory" })).toBeTruthy()
+  })
+
+  it("shows consent state and links applications to their job-scoped candidate detail", async () => {
+    api.listRecruiterApplications.mockResolvedValue([{
+      id: 20,
+      user_id: 11,
+      candidate_ref: null,
+      candidate_name: "Aarav Sharma",
+      candidate_email: null,
+      status: "applied",
+      submitted_at: "2026-11-08T10:00:00Z",
+      profile_sharing_enabled: true,
+      approved_resume: { version_number: 2, content: { sections: [] } },
+    }])
+    renderWorkspace("/recruiter/jobs/7?tab=applications")
+
+    expect(await screen.findByText("Candidate shared profile details for this job")).toBeTruthy()
+    const link = screen.getByRole("link", { name: "Candidate details" })
+    expect(link.getAttribute("href")).toBe("/recruiter/jobs/7/candidates/11")
+    fireEvent.click(link)
+    expect(await screen.findByText("Detail destination")).toBeTruthy()
+  })
+
+  it("uses only the blind reference for application detail links", async () => {
+    api.listRecruiterApplications.mockResolvedValue([{
+      id: 21,
+      user_id: null,
+      candidate_ref: "blind-application-reference",
+      candidate_name: "Anonymous Candidate",
+      candidate_email: null,
+      status: "applied",
+      submitted_at: "2026-11-08T10:00:00Z",
+      profile_sharing_enabled: false,
+      approved_resume: { version_number: 1, content: { redacted: true, message: "Withheld" } },
+    }])
+    recruiter.getJobPosting.mockResolvedValue(makeJob({ is_blind: true }))
+    renderWorkspace("/recruiter/jobs/7?tab=applications")
+
+    const link = await screen.findByRole("link", { name: "Candidate details" })
+    expect(link.getAttribute("href")).toBe("/recruiter/jobs/7/candidates/blind-application-reference")
+    expect(screen.queryByText("Candidate shared profile details for this job")).toBeNull()
   })
 })

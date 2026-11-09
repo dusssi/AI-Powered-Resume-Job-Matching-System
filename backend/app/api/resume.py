@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..config import (
     MAX_RESUME_EXTRACTED_CHARS,
+    MAX_RESUME_OCR_PAGES,
     MAX_RESUME_PAGES,
     MAX_RESUME_UPLOAD_BYTES,
 )
@@ -16,6 +17,7 @@ from ..database.connection import get_db
 from ..models.resume import Resume
 from ..models.user import User
 from ..services.auth import get_current_user_id
+from ..services.resume_evidence import persist_resume_evidence
 
 
 logger = logging.getLogger(__name__)
@@ -38,22 +40,47 @@ MAX_UPLOAD_SIZE_BYTES = MAX_RESUME_UPLOAD_BYTES
 PDF_MAGIC = b"%PDF-"
 
 
-def _extract_resume_text(data: bytes, filename: str) -> str:
+def _extract_resume_pages(data: bytes, filename: str) -> list[tuple[int, str]]:
     """Extract bounded text from a PDF, keeping parser errors non-sensitive."""
 
     try:
         document = pymupdf.open(stream=data, filetype="pdf")
         try:
+            if getattr(document, "needs_pass", False):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Password-protected resume PDFs are not supported.",
+                )
             if document.page_count > MAX_RESUME_PAGES:
                 raise HTTPException(
                     status_code=413,
                     detail=f"Resume PDF exceeds the {MAX_RESUME_PAGES}-page limit.",
                 )
 
-            extracted_text: list[str] = []
+            extracted_text: list[tuple[int, str]] = []
             extracted_characters = 0
-            for page in document:
-                text = page.get_text()
+            ocr_pages = 0
+            for index, page in enumerate(document, start=1):
+                text = page.get_text("text")
+                if len((text or "").strip()) < 20 and page.get_images(full=True):
+                    ocr_pages += 1
+                    if ocr_pages > MAX_RESUME_OCR_PAGES:
+                        raise HTTPException(
+                            status_code=413,
+                            detail=f"Resume PDF exceeds the {MAX_RESUME_OCR_PAGES}-page OCR limit.",
+                        )
+                    try:
+                        text_page = page.get_textpage_ocr(language="eng", dpi=180, full=True)
+                        text = page.get_text("text", textpage=text_page)
+                    except Exception as exc:
+                        logger.info("OCR unavailable or failed for resume page %s", index)
+                        raise HTTPException(
+                            status_code=422,
+                            detail=(
+                                "This PDF contains scanned pages that could not be read. "
+                                "OCR may be unavailable on this server; upload a text-based PDF or contact support."
+                            ),
+                        ) from exc
                 if not text:
                     continue
                 extracted_characters += len(text)
@@ -62,7 +89,7 @@ def _extract_resume_text(data: bytes, filename: str) -> str:
                         status_code=413,
                         detail="Resume PDF contains too much extractable text.",
                     )
-                extracted_text.append(text)
+                extracted_text.append((index, text))
         finally:
             document.close()
     except HTTPException:
@@ -74,13 +101,18 @@ def _extract_resume_text(data: bytes, filename: str) -> str:
             detail="The uploaded PDF is invalid or corrupt.",
         ) from exc
 
-    resume_text = "\n".join(extracted_text).strip()
+    resume_text = "\n".join(text for _page, text in extracted_text).strip()
     if not resume_text:
         raise HTTPException(
             status_code=400,
             detail="Could not extract text from the uploaded resume.",
         )
-    return resume_text
+    return extracted_text
+
+
+def _extract_resume_text(data: bytes, filename: str) -> str:
+    """Compatibility helper returning bounded text from the PDF."""
+    return "\n".join(text for _page, text in _extract_resume_pages(data, filename)).strip()
 
 
 @router.post("/upload")
@@ -136,11 +168,11 @@ async def upload_resume(
     )
     file_path = UPLOAD_DIR / f"{uuid.uuid4().hex}.pdf"
 
-    file_path.write_bytes(data)
-
     try:
+        file_path.write_bytes(data)
         # Parse from in-memory bytes and enforce page/text limits before NLP.
-        resume_text = _extract_resume_text(data, file_path.name)
+        resume_pages = _extract_resume_pages(data, file_path.name)
+        resume_text = "\n".join(text for _page, text in resume_pages).strip()
 
         # Load the NLP stack only when an upload reaches skill extraction.
         from ..ai.skill_extractor import extract_skills
@@ -157,6 +189,8 @@ async def upload_resume(
         )
 
         db.add(resume)
+        db.flush()
+        persist_resume_evidence(db, resume, resume_pages)
         db.commit()
         db.refresh(resume)
 
@@ -205,6 +239,7 @@ async def upload_resume(
         "extracted_characters": len(resume_text),
         "skills_found": len(skills),
         "skills": skills,
+        "review_url": f"/resumes/{resume.id}/facts",
     }
 
 

@@ -60,6 +60,10 @@ export async function getMyResumes() {
   if (!token) throw new Error("You must be logged in to view your resumes.")
   return request("/resumes/my", {headers:{Authorization:`Bearer ${token}`},errorMessage:"Failed to fetch resumes"})
 }
+export function getResumeEvidence(resumeId) { return candidateApi(`/resumes/${encodeURIComponent(resumeId)}/facts`) }
+export function retryResumeEvidenceExtraction(resumeId) { return candidateApi(`/resumes/${encodeURIComponent(resumeId)}/facts/extract`, { method: "POST" }) }
+export function reviewResumeFact(factId, payload) { return candidateApi(`/resumes/facts/${encodeURIComponent(factId)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }) }
+export function resolveResumeConflict(resumeId, conflictId, payload) { return candidateApi(`/resumes/${encodeURIComponent(resumeId)}/conflicts/${encodeURIComponent(conflictId)}/resolve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }) }
 
 async function candidateApi(path, options = {}) {
   const token = localStorage.getItem("access_token")
@@ -105,6 +109,13 @@ export function updateCandidateApplication(applicationId, updates) {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(updates),
+  })
+}
+export function updateCandidateProfileConsent(applicationId, enabled) {
+  return candidateApi(`/applications/${encodeURIComponent(applicationId)}/profile-consent`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled }),
   })
 }
 export function archiveCandidateApplication(applicationId) {
@@ -157,4 +168,14 @@ export async function sendCopilotMessage(message, conversationId = null) {
     body: JSON.stringify({ message, ...(conversationId ? { conversation_id: conversationId } : {}) }),
     errorMessage: "Career Copilot couldn't respond. Please try again.",
   })
+}
+
+
+export function getResumeExportQuality(versionId, format = "pdf") {
+  if (!["pdf", "docx"].includes(format)) {
+    throw new Error("Choose PDF or DOCX quality review.")
+  }
+  return candidateApi(
+    `/resume-versions/${encodeURIComponent(versionId)}/quality?export_format=${format}`,
+  )
 }

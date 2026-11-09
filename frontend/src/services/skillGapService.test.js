@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   getLearningRecommendations,
   getSkillGap,
+  getSkillGapHistory,
   SkillGapApiError,
 } from "./skillGapService"
 
@@ -14,23 +15,31 @@ beforeEach(() => {
 })
 
 describe("skill gap service", () => {
-  it("calls the skill-gap endpoint with resume id and encoded job id", async () => {
+  it("posts the selected job id to the skill-gap analysis endpoint", async () => {
     localStorage.setItem("access_token", "test-jwt")
     await getSkillGap(9, "IN-PY-1")
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, options] = fetchMock.mock.calls[0]
-    expect(url).toBe("/api/jobs/skill-gap/9?job_external_id=IN-PY-1")
-    expect(options.method).toBe("GET")
+    expect(url).toBe("/api/jobs/skill-gap/9")
+    expect(options.method).toBe("POST")
+    expect(JSON.parse(options.body)).toEqual({ job_external_id: "IN-PY-1" })
     expect(options.headers.Authorization).toBe("Bearer test-jwt")
   })
 
-  it("encodes special characters in the job external id", async () => {
+  it("keeps special characters in the job id inside the JSON body", async () => {
     localStorage.setItem("access_token", "test-jwt")
     await getSkillGap(9, "IN/odd id")
-    expect(fetchMock.mock.calls[0][0]).toBe(
-      "/api/jobs/skill-gap/9?job_external_id=IN%2Fodd%20id",
-    )
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/jobs/skill-gap/9")
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ job_external_id: "IN/odd id" })
+  })
+
+  it("loads persisted skill-gap history for the selected resume", async () => {
+    localStorage.setItem("access_token", "test-jwt")
+    await getSkillGapHistory(9)
+    const [url, options] = fetchMock.mock.calls[0]
+    expect(url).toBe("/api/jobs/skill-gap/9/history?limit=20")
+    expect(options.method).toBe("GET")
   })
 
   it("posts the missing skills to the recommendations endpoint", async () => {

@@ -77,3 +77,4 @@ def _bounded_int(name: str, default: int, maximum: int) -> int:
 MAX_RESUME_UPLOAD_BYTES = _bounded_int("RESUME_MAX_UPLOAD_BYTES", 5 * 1024 * 1024, 20 * 1024 * 1024)
 MAX_RESUME_PAGES = _bounded_int("RESUME_MAX_PDF_PAGES", 100, 1000)
 MAX_RESUME_EXTRACTED_CHARS = _bounded_int("RESUME_MAX_EXTRACTED_CHARS", 100_000, 1_000_000)
+MAX_RESUME_OCR_PAGES = _bounded_int("RESUME_MAX_OCR_PAGES", 10, 50)

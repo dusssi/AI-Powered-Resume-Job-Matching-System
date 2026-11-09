@@ -11,7 +11,7 @@ function renderUpload() {
     <MemoryRouter initialEntries={["/upload-resume"]}>
       <Routes>
         <Route path="/upload-resume" element={<UploadResume />} />
-        <Route path="/dashboard" element={<h1>Dashboard destination</h1>} />
+        <Route path="/resume-evidence/:resumeId" element={<h1>Resume evidence review</h1>} />
       </Routes>
     </MemoryRouter>,
   )
@@ -51,7 +51,7 @@ describe("resume upload screen", () => {
     })
     fireEvent.click(screen.getByRole("button", { name: "Upload & Find Jobs" }))
 
-    expect(await screen.findByRole("heading", { name: "Dashboard destination" })).toBeTruthy()
+    expect(await screen.findByRole("heading", { name: "Resume evidence review" })).toBeTruthy()
     expect(uploadResume).toHaveBeenCalledWith(file)
   })
 })

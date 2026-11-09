@@ -1,7 +1,11 @@
 """Tests for registration, login and server-controlled role handling."""
 
+import base64
+import json
 import uuid
+from datetime import datetime, timedelta, timezone
 
+import jwt
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
@@ -12,6 +16,9 @@ from backend.app.database.connection import SessionLocal
 from backend.app.models.user import User
 from backend.app.services.auth import require_recruiter
 from backend.app.services.security import (
+    ACCESS_TOKEN_EXPIRE_MINUTES,
+    ALGORITHM,
+    SECRET_KEY,
     create_access_token,
     decode_access_token,
     hash_password,
@@ -196,6 +203,7 @@ def test_login_returns_role_and_token(client):
     assert body["user"]["role"] == "recruiter"
     assert body["access_token"]
     assert body["token_type"] == "bearer"
+    assert "refresh_token" not in body
     assert "password_hash" not in body["user"]
 
 
@@ -277,6 +285,47 @@ def test_token_without_role_still_decodes():
     payload = decode_access_token(token)
     assert payload["sub"] == "7"
     assert "role" not in payload
+
+
+def test_access_token_keeps_standard_hs256_jwt_wire_format_and_expiry():
+    token = create_access_token(user_id=7, email="a@example.com", role="candidate")
+    header_segment, payload_segment, signature_segment = token.split(".")
+    header = json.loads(base64.urlsafe_b64decode(header_segment + "=="))
+    payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+
+    assert header == {"alg": "HS256", "typ": "JWT"}
+    assert signature_segment
+    assert payload["sub"] == "7"
+    assert payload["email"] == "a@example.com"
+    assert payload["role"] == "candidate"
+    assert datetime.now(timezone.utc).timestamp() < payload["exp"]
+    assert payload["exp"] <= (
+        datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES + 1)
+    ).timestamp()
+    # The payload remains ordinary base64url JSON, as expected by existing
+    # clients and tokens already issued by python-jose.
+    decoded_payload = json.loads(base64.urlsafe_b64decode(payload_segment + "=="))
+    assert decoded_payload["sub"] == "7"
+
+
+def test_expired_and_wrong_algorithm_jwts_are_rejected():
+    expired = jwt.encode(
+        {"sub": "7", "exp": datetime.now(timezone.utc) - timedelta(seconds=1)},
+        SECRET_KEY,
+        algorithm="HS256",
+    )
+    wrong_algorithm = jwt.encode(
+        {"sub": "7", "exp": datetime.now(timezone.utc) + timedelta(minutes=1)},
+        SECRET_KEY + "0123456789abcdef",
+        algorithm="HS384",
+    )
+
+    with pytest.raises(ValueError, match="Invalid or expired token"):
+        decode_access_token(expired)
+    with pytest.raises(ValueError, match="Invalid or expired token"):
+        decode_access_token(wrong_algorithm)
+    with pytest.raises(ValueError, match="Invalid or expired token"):
+        decode_access_token("not.a.jwt")
 
 
 def test_authorization_uses_database_role_not_jwt_role_claim():

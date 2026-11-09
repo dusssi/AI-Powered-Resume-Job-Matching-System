@@ -67,6 +67,15 @@ export default function JobPostingCard({ job, busy = false, onEdit, onDelete }) 
         <p className="mt-4 text-xs text-ink-500">No required skills listed.</p>
       )}
 
+      {(job.preferred_skills ?? []).length > 0 && (
+        <div className="mt-3">
+          <p className="text-xs font-semibold text-ink-600">Preferred (optional)</p>
+          <ul aria-label={`Preferred skills for ${job.title}`} className="mt-1 flex flex-wrap gap-1.5">
+            {job.preferred_skills.map((skill) => <li key={skill}><Badge tone="neutral">{skill}</Badge></li>)}
+          </ul>
+        </div>
+      )}
+
       <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-ink-100 pt-4">
         <Link
           to={`/recruiter/jobs/${job.id}`}

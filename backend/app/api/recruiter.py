@@ -17,9 +17,10 @@ content. Name and location searches are rejected for blind postings.
 """
 
 import logging
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..ai.embedding_service import generate_embedding
@@ -29,6 +30,7 @@ from ..models.application import (
     APPLICATION_RECRUITER_VISIBLE_STATUSES,
     Application,
 )
+from ..models.profile import CandidateProfile
 from ..models.recruiter import (
     JobPosting,
     Shortlist,
@@ -82,6 +84,9 @@ _NO_STORE_FIELDS = (
     # Ranked results flatten the location into one field, so it needs
     # the same treatment as the structured city/state/country values.
     "current_location",
+    "professional_summary",
+    "experience_level",
+    "total_experience_years",
 )
 
 
@@ -226,6 +231,73 @@ def _get_owned_posting(db: Session, recruiter_id: int, posting_id: int):
 
 
 # ---------------------------------------------------------------------
+# Recruiter operational analytics (owned persisted records only)
+# ---------------------------------------------------------------------
+
+@router.get("/analytics")
+def recruiter_analytics(
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return aggregate counts for this recruiter's own persisted records.
+
+    This is an operational snapshot, not a predictive hiring score. Saved-only
+    opportunities are excluded from recruiter-visible application totals.
+    No candidate identifiers or resume content are returned.
+    """
+    _no_store(response)
+    total_jobs = db.scalar(
+        select(func.count(JobPosting.id)).where(JobPosting.recruiter_id == user.id)
+    ) or 0
+    active_jobs = db.scalar(
+        select(func.count(JobPosting.id)).where(
+            JobPosting.recruiter_id == user.id,
+            JobPosting.is_active.is_(True),
+        )
+    ) or 0
+
+    application_rows = db.execute(
+        select(Application.status, func.count(Application.id))
+        .join(JobPosting, Application.job_posting_id == JobPosting.id)
+        .where(
+            JobPosting.recruiter_id == user.id,
+            Application.status.in_(APPLICATION_RECRUITER_VISIBLE_STATUSES),
+        )
+        .group_by(Application.status)
+    ).all()
+    applications_by_status = {status: count for status, count in application_rows}
+    applications_total = sum(applications_by_status.values())
+
+    shortlist_rows = db.execute(
+        select(Shortlist.status, func.count(Shortlist.id))
+        .join(JobPosting, Shortlist.job_posting_id == JobPosting.id)
+        .where(JobPosting.recruiter_id == user.id)
+        .group_by(Shortlist.status)
+    ).all()
+    shortlist_by_status = {status: count for status, count in shortlist_rows}
+    shortlist_total = sum(shortlist_by_status.values())
+
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "jobs": {"total": int(total_jobs), "active": int(active_jobs)},
+        "applications": {
+            "total": int(applications_total),
+            "by_status": applications_by_status,
+        },
+        "shortlist": {
+            "total": int(shortlist_total),
+            "by_status": shortlist_by_status,
+        },
+        "definitions": {
+            "applications": "Persisted applications on this recruiter's postings in recruiter-visible statuses; saved-only and withdrawn records are excluded.",
+            "shortlist": "Persisted shortlist review records on this recruiter's postings.",
+            "jobs": "Job postings owned by the authenticated recruiter.",
+        },
+    }
+
+
+# ---------------------------------------------------------------------
 # Job postings (recruiter-owned)
 # ---------------------------------------------------------------------
 
@@ -327,6 +399,7 @@ def _posting_out(posting: JobPosting) -> dict:
         "title": posting.title,
         "description": posting.description,
         "required_skills": posting.required_skills or [],
+        "preferred_skills": posting.preferred_skills or [],
         "company": posting.company,
         "location": posting.location,
         "work_mode": posting.work_mode,
@@ -439,6 +512,7 @@ def rank_candidates_for_job(
             "title": posting.title,
             "description": posting.description,
             "required_skills": posting.required_skills or [],
+            "preferred_skills": posting.preferred_skills or [],
         },
         candidates=summaries,
         embed=generate_embedding,
@@ -493,6 +567,8 @@ def _ranked_candidate_out(
         matched_skills=entry["matched_skills"],
         missing_skills=entry["missing_skills"],
         job_skill_count=job_skill_count,
+        matched_preferred_skills=entry["matched_preferred_skills"],
+        missing_preferred_skills=entry["missing_preferred_skills"],
     )
 
     data = {
@@ -505,6 +581,8 @@ def _ranked_candidate_out(
         "skill_match": entry["skill_match"],
         "matched_skills": entry["matched_skills"],
         "missing_skills": entry["missing_skills"],
+        "matched_preferred_skills": entry["matched_preferred_skills"],
+        "missing_preferred_skills": entry["missing_preferred_skills"],
         "explanation": explanation,
         "skills": summary["skills"],
         "experience_level": summary["experience_level"],
@@ -624,7 +702,33 @@ def get_candidate_detail(
             "version_number": version.version_number,
             "content": version.content,
         },
+        "profile_sharing_enabled": (
+            summary["application"].profile_sharing_enabled
+            if not posting.is_blind
+            else False
+        ),
     }
+
+    if detail["profile_sharing_enabled"]:
+        profile = db.scalar(
+            select(CandidateProfile).where(
+                CandidateProfile.user_id == summary["user_id"]
+            )
+        )
+        if profile is not None:
+            detail.update(
+                {
+                    "headline": profile.headline,
+                    "professional_summary": profile.professional_summary,
+                    "current_city": profile.current_city,
+                    "current_state": profile.current_state,
+                    "current_country": profile.current_country,
+                    "phone": profile.phone,
+                    "linkedin_url": profile.linkedin_url,
+                    "portfolio_url": profile.portfolio_url,
+                    "github_url": profile.github_url,
+                }
+            )
 
     detail = _apply_blind(detail, posting.is_blind)
 

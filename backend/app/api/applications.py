@@ -14,6 +14,7 @@ from ..models.application import (
     APPLICATION_INTERVIEW,
     APPLICATION_IN_REVIEW,
     APPLICATION_OFFER,
+    APPLICATION_PROFILE_SHARING_STATUSES,
     APPLICATION_RECRUITER_VISIBLE_STATUSES,
     APPLICATION_REJECTED,
     APPLICATION_SAVED,
@@ -33,7 +34,10 @@ from ..schemas.application import (
     ApplicationStatusUpdate,
     SaveOpportunity,
     ApplySavedOpportunity,
+    ProfileConsentUpdate,
+    ProfileConsentOut,
 )
+from ..services.application_consent import set_profile_sharing_consent
 from ..services.auth import require_candidate, require_recruiter
 
 
@@ -417,6 +421,13 @@ def update_application(
             raise HTTPException(status_code=409, detail="This application status transition is not allowed.")
         if next_status != application.status:
             application.status = next_status
+            if next_value == APPLICATION_WITHDRAWN:
+                set_profile_sharing_consent(
+                    db,
+                    application,
+                    candidate_user_id=user.id,
+                    enabled=False,
+                )
             _record_status_change(application, next_value, user.id)
 
     if payload.notes is not None:
@@ -450,6 +461,77 @@ def get_my_application(
     return application
 
 
+@candidate_router.put(
+    "/{application_id}/profile-consent", response_model=ProfileConsentOut
+)
+def update_profile_sharing_consent(
+    application_id: int,
+    payload: ProfileConsentUpdate,
+    response: Response,
+    user: User = Depends(require_candidate),
+    db: Session = Depends(get_db),
+):
+    """Grant or revoke profile/contact sharing for this exact job application."""
+    response.headers["Cache-Control"] = "no-store"
+    application = db.scalar(
+        select(Application)
+        .where(Application.id == application_id, Application.user_id == user.id)
+        .with_for_update()
+    )
+    if application is None:
+        raise HTTPException(status_code=404, detail="Application not found.")
+    if application.job_posting_id is None:
+        raise HTTPException(
+            status_code=409,
+            detail="Profile sharing is available only for an in-platform recruiter job.",
+        )
+
+    if payload.enabled:
+        if application.status not in APPLICATION_PROFILE_SHARING_STATUSES:
+            raise HTTPException(
+                status_code=409,
+                detail="Profile sharing can be enabled only for an active application.",
+            )
+        version = db.scalar(
+            select(ResumeVersion).where(
+                ResumeVersion.id == application.resume_version_id,
+                ResumeVersion.user_id == user.id,
+                ResumeVersion.job_target_key == application.job_target_key,
+                ResumeVersion.approval_status == "approved",
+                ResumeVersion.approved_at.is_not(None),
+            )
+        )
+        if version is None:
+            raise HTTPException(
+                status_code=409,
+                detail="An approved resume version for this exact job is required.",
+            )
+        posting = db.scalar(
+            select(JobPosting.id).where(
+                JobPosting.id == application.job_posting_id,
+                JobPosting.is_active.is_(True),
+            )
+        )
+        if posting is None:
+            raise HTTPException(
+                status_code=409, detail="This recruiter job is no longer open."
+            )
+
+    if application.profile_sharing_enabled != payload.enabled:
+        set_profile_sharing_consent(
+            db, application, candidate_user_id=user.id, enabled=payload.enabled
+        )
+        db.commit()
+        db.refresh(application)
+
+    return {
+        "application_id": application.id,
+        "job_posting_id": application.job_posting_id,
+        "enabled": application.profile_sharing_enabled,
+        "updated_at": application.profile_sharing_updated_at,
+    }
+
+
 @candidate_router.post("/{application_id}/withdraw", response_model=ApplicationOut)
 def withdraw_application(
     application_id: int,
@@ -468,6 +550,9 @@ def withdraw_application(
     if application.status in (APPLICATION_REJECTED, APPLICATION_WITHDRAWN):
         raise HTTPException(status_code=409, detail="This application can no longer be withdrawn.")
     application.status = APPLICATION_WITHDRAWN
+    set_profile_sharing_consent(
+        db, application, candidate_user_id=user.id, enabled=False
+    )
     _record_status_change(application, APPLICATION_WITHDRAWN, user.id)
     application.last_activity_at = datetime.utcnow()
     application.updated_at = datetime.utcnow()
@@ -538,12 +623,19 @@ def list_job_applications(
                 "id", "user_id", "resume_version_id", "job_posting_id", "external_job_id",
                 "job_title", "job_company", "job_url", "notes", "follow_up_at", "archived_at",
                 "status", "status_history", "submitted_at", "last_activity_at", "created_at", "updated_at",
+                "profile_sharing_enabled", "profile_sharing_updated_at",
             )},
             "user_id": None if posting.is_blind else application.user_id,
             "resume_version_id": None if posting.is_blind else application.resume_version_id,
             "candidate_ref": application.blind_reference if posting.is_blind else None,
             "candidate_name": "Anonymous Candidate" if posting.is_blind else applicant.name,
             "candidate_email": None,
+            "profile_sharing_enabled": (
+                application.profile_sharing_enabled if not posting.is_blind else False
+            ),
+            "profile_sharing_updated_at": (
+                application.profile_sharing_updated_at if not posting.is_blind else None
+            ),
             "approved_resume": {
                 "variant_name": version.variant_name,
                 "version_number": version.version_number,
@@ -589,6 +681,13 @@ def update_application_status(
     if normalized_payload_status not in _RECRUITER_TRANSITIONS.get(normalized_application_status, set()):
         raise HTTPException(status_code=409, detail="This application status transition is not allowed.")
     application.status = payload.status
+    if normalized_payload_status in {"rejected", "offer", "withdrawn"}:
+        set_profile_sharing_consent(
+            db,
+            application,
+            candidate_user_id=application.user_id,
+            enabled=False,
+        )
     _record_status_change(application, payload.status, recruiter.id)
     application.last_activity_at = datetime.utcnow()
     application.updated_at = datetime.utcnow()

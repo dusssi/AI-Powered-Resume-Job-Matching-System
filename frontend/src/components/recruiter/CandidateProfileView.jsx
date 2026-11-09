@@ -1,6 +1,16 @@
 import Badge from "../ui/Badge"
 import Card from "../ui/Card"
 
+function safeExternalUrl(value) {
+  if (typeof value !== "string") return null
+  try {
+    const parsed = new URL(value)
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : null
+  } catch {
+    return null
+  }
+}
+
 function Section({ title, children }) {
   return (
     <Card className="p-5 sm:p-6">
@@ -65,11 +75,31 @@ export default function CandidateProfileView({ detail, blind = false }) {
       </Section>
 
       <Section title="Contact details">
-        <p className="text-sm text-ink-600">
-          Account contact details and other saved profile data are not shared
-          through candidate discovery.
-        </p>
+        {detail.profile_sharing_enabled && !blind ? (
+          <div className="space-y-2 text-sm text-ink-700">
+            <p className="font-medium text-emerald-800">Shared by the candidate for this job.</p>
+            {detail.phone && <p>Phone: {detail.phone}</p>}
+            {["linkedin_url", "portfolio_url", "github_url"].map((key) => safeExternalUrl(detail[key]) && (
+              <p key={key}>
+                {key === "linkedin_url" ? "LinkedIn" : key === "portfolio_url" ? "Portfolio" : "GitHub"}: {" "}
+                <a className="text-brand-700 underline" href={safeExternalUrl(detail[key])} target="_blank" rel="noreferrer">{detail[key]}</a>
+              </p>
+            ))}
+            {![detail.phone, safeExternalUrl(detail.linkedin_url), safeExternalUrl(detail.portfolio_url), safeExternalUrl(detail.github_url)].some(Boolean) && <p>No contact details were added to the shared profile.</p>}
+          </div>
+        ) : (
+          <p className="text-sm text-ink-600">
+            Profile contact details are available only when the candidate grants
+            consent for this job. The submitted resume remains scoped to the application.
+          </p>
+        )}
       </Section>
+
+      {detail.profile_sharing_enabled && !blind && (detail.headline || detail.professional_summary || detail.current_city || detail.current_state || detail.current_country) && <Section title="Shared profile summary">
+        {detail.headline && <p className="font-medium text-ink-800">{detail.headline}</p>}
+        {detail.professional_summary && <p className="mt-2 whitespace-pre-line text-sm leading-6 text-ink-700">{detail.professional_summary}</p>}
+        {[detail.current_city, detail.current_state, detail.current_country].filter(Boolean).length > 0 && <p className="mt-2 text-sm text-ink-600">Location: {[detail.current_city, detail.current_state, detail.current_country].filter(Boolean).join(", ")}</p>}
+      </Section>}
     </div>
   )
 }

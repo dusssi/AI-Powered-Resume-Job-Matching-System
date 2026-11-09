@@ -16,10 +16,13 @@ import RecruiterDashboard from "./pages/recruiter/RecruiterDashboard"
 import RecruiterCandidateDirectory from "./pages/recruiter/RecruiterCandidateDirectory"
 import RecruiterJobWorkspace from "./pages/recruiter/RecruiterJobWorkspace"
 import RecruiterCandidateDetail from "./pages/recruiter/RecruiterCandidateDetail"
+import RecruiterAnalytics from "./pages/recruiter/RecruiterAnalytics"
 import CareerCopilot from "./pages/CareerCopilot"
 import ResumeAILab from "./pages/ResumeAILab"
 import ApplicationsPage from "./pages/ApplicationsPage"
 import OpenJobs from "./pages/OpenJobs"
+import SkillGapPage from "./pages/SkillGapPage"
+import ResumeEvidenceReview from "./pages/ResumeEvidenceReview"
 
 export function ProtectedRoute({ children, roles }) {
   const {isAuthenticated,isReady,user} = useAuth(); const location = useLocation()
@@ -33,7 +36,9 @@ function AppRoutes() {
     <Route path="/" element={<Home />} /><Route path="/login" element={<Login />} /><Route path="/register" element={<Register />} /><Route path="/forgot-password" element={<ForgotPassword />} /><Route path="/reset-password" element={<ResetPassword />} />
     <Route path="/upload-resume" element={<ProtectedRoute roles={["candidate"]}><UploadResume /></ProtectedRoute>} /><Route path="/dashboard" element={<ProtectedRoute roles={["candidate"]}><CandidateDashboard /></ProtectedRoute>} /><Route path="/profile" element={<ProtectedRoute roles={["candidate"]}><CandidateProfile /></ProtectedRoute>} /><Route path="/copilot" element={<ProtectedRoute roles={["candidate"]}><CareerCopilot /></ProtectedRoute>} /><Route path="/learning" element={<ProtectedRoute roles={["candidate"]}><LearningPage /></ProtectedRoute>} /><Route path="/jobs/:externalId" element={<ProtectedRoute roles={["candidate"]}><JobDetailPage /></ProtectedRoute>} />
     <Route path="/resume-lab" element={<ProtectedRoute roles={["candidate"]}><ResumeAILab /></ProtectedRoute>} /><Route path="/applications" element={<ProtectedRoute roles={["candidate"]}><ApplicationsPage /></ProtectedRoute>} /><Route path="/openings" element={<ProtectedRoute roles={["candidate"]}><OpenJobs /></ProtectedRoute>} />
-    <Route path="/recruiter" element={<ProtectedRoute roles={["recruiter"]}><RecruiterDashboard /></ProtectedRoute>} /><Route path="/recruiter/candidates" element={<ProtectedRoute roles={["recruiter"]}><RecruiterCandidateDirectory /></ProtectedRoute>} /><Route path="/recruiter/jobs/:jobId" element={<ProtectedRoute roles={["recruiter"]}><RecruiterJobWorkspace /></ProtectedRoute>} /><Route path="/recruiter/jobs/:jobId/candidates/:candidateId" element={<ProtectedRoute roles={["recruiter"]}><RecruiterCandidateDetail /></ProtectedRoute>} />
+    <Route path="/resume-ai" element={<ProtectedRoute roles={["candidate"]}><ResumeAILab /></ProtectedRoute>} /><Route path="/skill-gap" element={<ProtectedRoute roles={["candidate"]}><SkillGapPage /></ProtectedRoute>} />
+    <Route path="/resume-evidence/:resumeId" element={<ProtectedRoute roles={["candidate"]}><ResumeEvidenceReview /></ProtectedRoute>} />
+    <Route path="/recruiter" element={<ProtectedRoute roles={["recruiter"]}><RecruiterDashboard /></ProtectedRoute>} /><Route path="/recruiter/analytics" element={<ProtectedRoute roles={["recruiter"]}><RecruiterAnalytics /></ProtectedRoute>} /><Route path="/recruiter/candidates" element={<ProtectedRoute roles={["recruiter"]}><RecruiterCandidateDirectory /></ProtectedRoute>} /><Route path="/recruiter/jobs/:jobId" element={<ProtectedRoute roles={["recruiter"]}><RecruiterJobWorkspace /></ProtectedRoute>} /><Route path="/recruiter/jobs/:jobId/candidates/:candidateId" element={<ProtectedRoute roles={["recruiter"]}><RecruiterCandidateDetail /></ProtectedRoute>} />
     <Route path="*" element={<Navigate to="/" replace />} />
   </Routes></AuthProvider></BrowserRouter>
 }

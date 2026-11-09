@@ -31,6 +31,9 @@ class JobPostingIn(BaseModel):
     required_skills: list[str] = Field(
         default_factory=list, max_length=50
     )
+    preferred_skills: list[str] = Field(
+        default_factory=list, max_length=50
+    )
     company: str | None = Field(default=None, max_length=200)
     location: str | None = Field(default=None, max_length=200)
     work_mode: str | None = Field(default=None, max_length=30)
@@ -43,7 +46,7 @@ class JobPostingIn(BaseModel):
     def _tidy_text(cls, value):
         return _tidy(value) if isinstance(value, str) else value
 
-    @field_validator("required_skills")
+    @field_validator("required_skills", "preferred_skills")
     @classmethod
     def _tidy_skills(cls, value):
         return [
@@ -59,6 +62,7 @@ class JobPostingOut(BaseModel):
     title: str
     description: str
     required_skills: list[str]
+    preferred_skills: list[str] = Field(default_factory=list)
     company: str | None
     location: str | None
     work_mode: str | None
@@ -77,6 +81,9 @@ class JobPostingPatch(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = Field(default=None, min_length=1)
     required_skills: list[str] | None = Field(
+        default=None, max_length=50
+    )
+    preferred_skills: list[str] | None = Field(
         default=None, max_length=50
     )
     company: str | None = Field(default=None, max_length=200)
@@ -112,6 +119,8 @@ class RankedCandidateOut(BaseModel):
     skill_match: float
     matched_skills: list[str]
     missing_skills: list[str]
+    matched_preferred_skills: list[str] = Field(default_factory=list)
+    missing_preferred_skills: list[str] = Field(default_factory=list)
     explanation: str
     skills: list[str]
     experience_level: str | None
@@ -160,3 +169,4 @@ class CandidateDetailOut(BaseModel):
     projects: list[dict]
     certifications: list[dict]
     resumes: list[dict]
+    profile_sharing_enabled: bool = False

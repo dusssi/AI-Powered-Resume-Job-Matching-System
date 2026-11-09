@@ -15,7 +15,8 @@ checksum. It rejects edits to a migration already recorded as applied.
 
 The ordered chain includes the core schema, recruiter/learning tables,
 Copilot storage, ATS application/resume-version tables, application lifecycle,
-saved opportunities, blind-review references, and role-change auditing.
+saved opportunities, blind-review references, role-change auditing, preferred
+job skills, and candidate-controlled recruiter profile consent.
 `002_greenhouse_mappings.sql` remains a separate optional draft and is not
 applied by the runner. `20261024_supabase_auth.sql` is historical only and is
 not applied or used by the local PostgreSQL/JWT implementation.

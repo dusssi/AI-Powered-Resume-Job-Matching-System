@@ -9,6 +9,7 @@ vi.mock("../services/api", async (importOriginal) => ({
   ...await importOriginal(),
   archiveCandidateApplication: vi.fn(),
   getCandidateApplications: vi.fn(),
+  updateCandidateProfileConsent: vi.fn(),
   updateCandidateApplication: vi.fn(),
 }))
 
@@ -28,6 +29,7 @@ const application = {
   submitted_at: "2026-11-01T10:00:00Z",
   last_activity_at: "2026-11-03T10:00:00Z",
   updated_at: "2026-11-03T10:00:00Z",
+  profile_sharing_enabled: false,
   status_history: [{ status: "saved", changed_at: "2026-10-30T10:00:00Z" }, { status: "applied", changed_at: "2026-11-01T10:00:00Z" }],
 }
 
@@ -39,6 +41,12 @@ beforeEach(() => {
   vi.resetAllMocks()
   api.getCandidateApplications.mockResolvedValue([application])
   api.updateCandidateApplication.mockImplementation(async (_id, updates) => ({ ...application, ...updates }))
+  api.updateCandidateProfileConsent.mockImplementation(async (_id, enabled) => ({
+    application_id: application.id,
+    job_posting_id: application.job_posting_id,
+    enabled,
+    updated_at: "2026-11-09T10:00:00Z",
+  }))
   api.archiveCandidateApplication.mockResolvedValue({ ...application, archived_at: "2026-11-04T10:00:00Z" })
 })
 
@@ -116,5 +124,20 @@ describe("ApplicationsPage", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("Network unavailable")
     fireEvent.click(screen.getByRole("button", { name: "Retry" }))
     await waitFor(() => expect(api.getCandidateApplications).toHaveBeenLastCalledWith({ q: "retry", status: undefined, includeArchived: false }))
+  })
+
+  it("lets candidates grant and revoke profile sharing per application", async () => {
+    renderPage()
+    await screen.findByText("Northstar Labs")
+    fireEvent.click(screen.getByRole("button", { name: "Details" }))
+
+    expect(screen.getByText("Profile sharing is off.")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Allow profile sharing" }))
+    await waitFor(() => expect(api.updateCandidateProfileConsent).toHaveBeenCalledWith(8, true))
+    expect(await screen.findByText("Profile sharing is on for this application.")).toBeTruthy()
+
+    fireEvent.click(screen.getByRole("button", { name: "Revoke profile sharing" }))
+    await waitFor(() => expect(api.updateCandidateProfileConsent).toHaveBeenLastCalledWith(8, false))
+    expect(await screen.findByText("Profile sharing is off.")).toBeTruthy()
   })
 })

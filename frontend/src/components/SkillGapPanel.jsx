@@ -3,6 +3,7 @@ import { saveLearningItem } from "../services/learningProgressService"
 import {
   getLearningRecommendations,
   getSkillGap,
+  getSkillGapHistory,
 } from "../services/skillGapService"
 
 
@@ -29,6 +30,7 @@ function SkillGapPanel({ job, resumeId }) {
   const [saveFeedback, setSaveFeedback] = useState(null)
   const [retryKey, setRetryKey] = useState(0)
   const [recsRetryKey, setRecsRetryKey] = useState(0)
+  const [historyState, setHistoryState] = useState({ open: false, loading: false, error: "", items: [] })
 
   // The dashboard's toggle button points aria-controls at this id.
   const panelId = `skill-gap-panel-${job.external_id}`
@@ -135,6 +137,20 @@ function SkillGapPanel({ job, resumeId }) {
     }
   }
 
+  async function toggleHistory() {
+    if (historyState.open) {
+      setHistoryState((current) => ({ ...current, open: false }))
+      return
+    }
+    setHistoryState({ open: true, loading: true, error: "", items: [] })
+    try {
+      const items = await getSkillGapHistory(resumeId)
+      setHistoryState({ open: true, loading: false, error: "", items: Array.isArray(items) ? items : [] })
+    } catch (error) {
+      setHistoryState({ open: true, loading: false, error: error?.message || "Unable to load saved analyses.", items: [] })
+    }
+  }
+
 
   if (gapState.loading) {
     return (
@@ -217,6 +233,34 @@ function SkillGapPanel({ job, resumeId }) {
           {gap.methodology}
         </p>
       )}
+      {gap.analysis_id && (
+        <p role="status" className="text-xs text-emerald-800">
+          Saved to your skill-gap history{gap.analyzed_at ? ` on ${new Date(gap.analyzed_at).toLocaleString()}` : ""}.
+        </p>
+      )}
+      <button type="button" onClick={toggleHistory} className="text-sm font-semibold text-gray-800 underline">
+        {historyState.open ? "Hide saved analyses" : "View saved analyses"}
+      </button>
+      {historyState.open && (
+        <section aria-label="Saved skill-gap analyses" className="rounded-lg border border-gray-100 bg-gray-50 p-3">
+          {historyState.loading ? <p role="status" className="text-sm text-gray-600">Loading saved analyses...</p> : null}
+          {historyState.error ? <p role="alert" className="text-sm text-red-700">{historyState.error}</p> : null}
+          {!historyState.loading && !historyState.error && historyState.items.length === 0 ? (
+            <p role="status" className="text-sm text-gray-600">No saved analyses for this resume yet.</p>
+          ) : null}
+          {historyState.items.length > 0 && (
+            <ul className="space-y-2">
+              {historyState.items.map((item) => (
+                <li key={item.analysis_id} className="text-sm">
+                  <span className="font-medium">{item.job?.title || item.requested_external_id}</span>
+                  <span className="ml-2 text-gray-600">{item.missing_skills?.length || 0} missing; {item.underrepresented_skills?.length || 0} underrepresented</span>
+                  {item.analyzed_at ? <time className="ml-2 text-xs text-gray-500" dateTime={item.analyzed_at}>{new Date(item.analyzed_at).toLocaleDateString()}</time> : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       {gap.status === "no_requirements" ? (
         <p role="status" className="text-sm leading-6 text-gray-600">
@@ -244,6 +288,7 @@ function SkillGapPanel({ job, resumeId }) {
           {/* Missing skills */}
           <div>
             <h3 className="text-sm font-semibold text-gray-900">Missing skills</h3>
+            <p className="mt-1 text-xs text-gray-600">Not detected in the selected resume or confirmed profile does not mean you do not have the skill.</p>
             <div className="mt-2 flex flex-wrap gap-2">
               {gap.missing_skills.length > 0 ? (
                 gap.missing_skills.map((skill) => (
@@ -261,6 +306,34 @@ function SkillGapPanel({ job, resumeId }) {
               )}
             </div>
           </div>
+
+          {gap.underrepresented_skills?.length > 0 && (
+            <div aria-label="Skills marked beginner">
+              <h3 className="text-sm font-semibold text-gray-900">Matched skills marked beginner</h3>
+              <p className="mt-1 text-xs text-gray-600">These skills are matched, with beginner proficiency explicitly recorded in your profile.</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {gap.underrepresented_skills.map((skill) => <SkillChip key={skill}>{skill}</SkillChip>)}
+              </div>
+            </div>
+          )}
+
+          {gap.skill_assessments?.length > 0 && (
+            <section aria-label="Job requirement priorities">
+              <h3 className="text-sm font-semibold text-gray-900">Job requirement priority signals</h3>
+              <p className="mt-1 text-xs text-gray-600">{gap.priority_methodology}</p>
+              <ul className="mt-2 space-y-2">
+                {gap.skill_assessments.filter((item) => item.status !== "matched").map((item) => (
+                  <li key={item.skill} className="rounded-lg border border-gray-100 p-3 text-sm">
+                    <span className="font-semibold">{item.skill}</span>
+                    <span className="ml-2 rounded-full bg-gray-100 px-2 py-1 text-xs">{item.priority} priority</span>
+                    <span className="ml-2 text-xs text-gray-600">{item.status === "underrepresented" ? "Beginner proficiency recorded" : "Not detected in candidate evidence"}</span>
+                    <p className="mt-1 text-xs text-gray-600">{item.priority_reason}</p>
+                    {item.job_evidence ? <blockquote className="mt-1 border-l-2 border-gray-200 pl-2 text-xs text-gray-500">{item.job_evidence}</blockquote> : null}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {gap.candidate_skill_count === 0 && (
             <p role="note" className="rounded-lg bg-gray-50 p-3 text-xs leading-5 text-gray-600">

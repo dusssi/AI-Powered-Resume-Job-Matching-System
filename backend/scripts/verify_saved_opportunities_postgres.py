@@ -60,6 +60,15 @@ def main() -> None:
             """,
             (other_user_id, ),
         ).fetchone()[0]
+        connection.execute(
+            "UPDATE job_postings SET preferred_skills=%s::jsonb WHERE id=%s",
+            ('["Kubernetes", "Terraform"]', posting_id),
+        )
+        preferred = connection.execute(
+            "SELECT preferred_skills FROM job_postings WHERE id=%s", (posting_id,)
+        ).fetchone()[0]
+        assert preferred == ["Kubernetes", "Terraform"]
+        print("PASS required and preferred skills persist separately")
         target_key = f"posting:{posting_id}"
 
         version_id = connection.execute(
@@ -210,6 +219,31 @@ def main() -> None:
             """,
             (user_id, second_version_id, second_target_key, second_posting_id),
         ).fetchone()[0]
+        default_consent = connection.execute(
+            "SELECT profile_sharing_enabled FROM applications WHERE id=%s",
+            (second_application_id,),
+        ).fetchone()[0]
+        assert default_consent is False
+        connection.execute(
+            "UPDATE applications SET profile_sharing_enabled=TRUE, "
+            "profile_sharing_updated_at=CURRENT_TIMESTAMP WHERE id=%s",
+            (second_application_id,),
+        )
+        connection.execute(
+            "INSERT INTO application_profile_consent_events "
+            "(application_id,candidate_user_id,job_posting_id,enabled) "
+            "VALUES (%s,%s,%s,TRUE)",
+            (second_application_id, user_id, second_posting_id),
+        )
+        consent = connection.execute(
+            "SELECT a.profile_sharing_enabled, e.enabled, e.candidate_user_id, "
+            "e.job_posting_id FROM applications a "
+            "JOIN application_profile_consent_events e ON e.application_id=a.id "
+            "WHERE a.id=%s",
+            (second_application_id,),
+        ).fetchone()
+        assert consent == (True, True, user_id, second_posting_id)
+        print("PASS application profile consent defaults off and records exact-job grant")
         references = connection.execute(
             "SELECT blind_reference FROM applications WHERE id IN (%s, %s)",
             (saved_id, second_application_id),
@@ -288,6 +322,188 @@ def main() -> None:
         ).fetchone()
         assert audit == ("candidate", "recruiter", other_user_id, "Integration test provisioning")
         print("PASS role changes are audited and non-admin actors are rejected")
+
+        role_target = "custom:" + "a" * 64
+        role_version_id = connection.execute(
+            """
+            INSERT INTO resume_versions (
+                user_id, source_resume_id, job_posting_id, external_job_id,
+                target_mode, target_role, job_target_key, job_title,
+                job_description, version_number, variant_name, content, analysis
+            ) VALUES (
+                %s, %s, NULL, NULL, 'role', 'Data Analyst', %s,
+                'Data Analyst', '', 1, 'Role draft', '{}'::jsonb, '{}'::jsonb
+            ) RETURNING id
+            """,
+            (user_id, resume_id, role_target),
+        ).fetchone()[0]
+        connection.execute(
+            """
+            INSERT INTO resume_versions (
+                user_id, source_resume_id, job_posting_id, external_job_id,
+                target_mode, target_role, job_target_key, job_title,
+                job_description, version_number, variant_name, content, analysis
+            ) VALUES (
+                %s, %s, NULL, NULL, 'description', 'Data Analyst', %s,
+                'Data Analyst', %s, 1, 'Pasted JD draft', '{}'::jsonb, '{}'::jsonb
+            )
+            """,
+            (user_id, resume_id, "custom:" + "b" * 64, "A verified job description with at least thirty characters."),
+        )
+        print("PASS role-only and pasted-description resume targets persist in PostgreSQL")
+
+        expect_error(
+            connection,
+            UniqueViolation,
+            """
+            INSERT INTO resume_versions (
+                user_id, source_resume_id, job_posting_id, external_job_id,
+                target_mode, target_role, job_target_key, job_title,
+                job_description, version_number, variant_name, content, analysis
+            ) VALUES (
+                %s, %s, NULL, NULL, 'role', 'Data Analyst', %s,
+                'Data Analyst', '', 1, 'Duplicate role draft', '{}'::jsonb, '{}'::jsonb
+            )
+            """,
+            (user_id, resume_id, role_target),
+        )
+        print("PASS custom-target version numbers remain unique")
+
+        expect_error(
+            connection,
+            CheckViolation,
+            """
+            INSERT INTO resume_versions (
+                user_id, source_resume_id, job_posting_id, external_job_id,
+                target_mode, target_role, job_target_key, job_title,
+                job_description, version_number, variant_name, content, analysis
+            ) VALUES (
+                %s, %s, NULL, NULL, 'role', '', 'custom:invalid',
+                'Invalid', '', 1, 'Invalid target', '{}'::jsonb, '{}'::jsonb
+            )
+            """,
+            (user_id, resume_id),
+        )
+        print("PASS malformed custom targets are rejected by PostgreSQL constraints")
+
+        expect_error(
+            connection,
+            CheckViolation,
+            """
+            INSERT INTO applications (
+                user_id, resume_version_id, job_target_key, job_title, status
+            ) VALUES (%s, NULL, %s, 'Role only', 'saved')
+            """,
+            (user_id, role_target),
+        )
+        assert role_version_id > 0
+        print("PASS role-only targets cannot enter the job application tracker")
+
+        fact_id = connection.execute(
+            """
+            INSERT INTO resume_facts (
+                user_id, source_resume_id, fact_key, category, field_name,
+                extracted_value, extraction_method, confidence, review_status
+            ) VALUES (%s, %s, 'fact-key-1', 'skill', 'skill_or_technology',
+                'Python', 'test', NULL, 'unreviewed') RETURNING id
+            """,
+            (user_id, resume_id),
+        ).fetchone()[0]
+        assert fact_id > 0
+        expect_error(
+            connection,
+            UniqueViolation,
+            """
+            INSERT INTO resume_facts (
+                user_id, source_resume_id, fact_key, category, field_name,
+                extracted_value, extraction_method
+            ) VALUES (%s, %s, 'fact-key-1', 'skill', 'skill_or_technology', 'Python', 'test')
+            """,
+            (user_id, resume_id),
+        )
+        expect_error(
+            connection,
+            ForeignKeyViolation,
+            """
+            INSERT INTO resume_facts (
+                user_id, source_resume_id, fact_key, category, field_name,
+                extracted_value, extraction_method
+            ) VALUES (%s, %s, 'foreign-owner-fact', 'skill', 'skill_or_technology', 'Python', 'test')
+            """,
+            (other_user_id, resume_id),
+        )
+        print("PASS resume fact uniqueness and composite owner/resume constraint")
+
+        conflict_id = connection.execute(
+            """
+            INSERT INTO resume_conflicts (
+                user_id, source_resume_id, conflict_key, conflict_type, title,
+                competing_values
+            ) VALUES (%s, %s, 'conflict-key-1', 'profile_resume_difference',
+                'Profile and resume differ', '[{"source":"resume","value":"Engineer"}]'::jsonb)
+            RETURNING id
+            """,
+            (user_id, resume_id),
+        ).fetchone()[0]
+        assert conflict_id > 0
+        expect_error(
+            connection,
+            ForeignKeyViolation,
+            """
+            INSERT INTO resume_conflicts (
+                user_id, source_resume_id, conflict_key, conflict_type, title,
+                competing_values
+            ) VALUES (%s, %s, 'foreign-owner-conflict', 'profile_resume_difference',
+                'Profile and resume differ', '[]'::jsonb)
+            """,
+            (other_user_id, resume_id),
+        )
+        print("PASS resume conflict ownership constraints")
+
+        analysis_id = connection.execute(
+            """
+            INSERT INTO skill_gap_analyses (
+                user_id, resume_id, requested_external_id, status, job,
+                requirement_source, methodology, priority_methodology,
+                matched_skills, missing_skills, underrepresented_skills,
+                candidate_skills, skill_assessments, candidate_skill_count,
+                job_skill_count, summary
+            ) VALUES (
+                %s, %s, 'IN-TEST-1', 'ok', '{\"external_id\":\"IN-TEST-1\"}'::jsonb,
+                'job_description_skills', 'test', 'test', '[]'::jsonb, '[]'::jsonb,
+                '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 0, 0, 'test snapshot'
+            ) RETURNING id
+            """,
+            (user_id, resume_id),
+        ).fetchone()[0]
+        assert analysis_id > 0
+        expect_error(
+            connection,
+            UniqueViolation,
+            """
+            INSERT INTO skill_gap_analyses (
+                user_id, resume_id, requested_external_id, status,
+                matched_skills, missing_skills, underrepresented_skills,
+                candidate_skills, skill_assessments, summary
+            ) VALUES (%s, %s, 'IN-TEST-1', 'ok', '[]'::jsonb, '[]'::jsonb,
+                '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 'duplicate')
+            """,
+            (user_id, resume_id),
+        )
+        expect_error(
+            connection,
+            ForeignKeyViolation,
+            """
+            INSERT INTO skill_gap_analyses (
+                user_id, resume_id, requested_external_id, status,
+                matched_skills, missing_skills, underrepresented_skills,
+                candidate_skills, skill_assessments, summary
+            ) VALUES (%s, %s, 'IN-FOREIGN-1', 'ok', '[]'::jsonb, '[]'::jsonb,
+                '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 'foreign owner')
+            """,
+            (other_user_id, resume_id),
+        )
+        print("PASS skill-gap snapshots are unique per owner/resume/job and reject cross-owner links")
 
         print("PostgreSQL migration integration: ALL CHECKS PASSED")
 

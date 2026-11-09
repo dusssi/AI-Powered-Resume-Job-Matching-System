@@ -55,7 +55,7 @@ function UploadResume() {
         )
       }
 
-      navigate(`/dashboard?resume_id=${resumeId}`)
+      navigate(`/resume-evidence/${resumeId}`)
 
     } catch (err) {
       setError(
@@ -184,8 +184,7 @@ function UploadResume() {
           <div className="mt-6 border-t border-gray-100 pt-5">
 
             <p className="text-center text-xs leading-5 text-gray-500">
-              Your resume will be analyzed using NLP and AI-powered
-              semantic matching to find relevant live job opportunities.
+              Review extracted facts and their source evidence before using this resume in a tailored draft.
             </p>
 
           </div>

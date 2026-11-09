@@ -37,10 +37,14 @@ and checks:
 - Blind references are unique and differ across postings.
 - Legacy application statuses continue to satisfy the database constraint.
 - Role changes are recorded and a supplied non-admin actor is rejected.
+- Role-only and bounded pasted-description resume versions persist with stable target keys; duplicate version numbers are rejected, malformed targets fail constraints, and custom targets cannot enter the application tracker.
 
 The GitHub Actions PostgreSQL job uses a PostgreSQL 16 service and runs this
-script on an empty CI database. The regular pytest suite uses an isolated
-SQLite fixture for non-database-specific API behavior and does not replace
+script on an empty CI database. The 20261111 custom-target migration was also
+run locally against a newly created disposable PostgreSQL 16 container with
+tmpfs storage; all nine ordered migrations and assertions passed. The running
+project Compose database and its volumes were not connected to or modified.
+The regular pytest suite uses an isolated SQLite fixture for non-database-specific API behavior and does not replace
 these PostgreSQL assertions.
 
 ## Compatibility, drift, and limitations
