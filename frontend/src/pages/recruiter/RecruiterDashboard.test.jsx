@@ -48,6 +48,7 @@ describe("Recruiter dashboard", () => {
         id: 8,
         title: "Data Analyst",
         required_skills: ["SQL"],
+        preferred_skills: ["Kubernetes"],
         work_mode: "remote",
         employment_type: "contract",
         is_blind: true,
@@ -59,6 +60,8 @@ describe("Recruiter dashboard", () => {
 
     expect(await screen.findByText("Senior Backend Engineer")).toBeTruthy()
     expect(screen.getByText("Data Analyst")).toBeTruthy()
+    expect(screen.getByText("Preferred (optional)")).toBeTruthy()
+    expect(screen.getByText("Kubernetes")).toBeTruthy()
     expect(screen.getByText(/2 postings · 1 active · 1 blind review/)).toBeTruthy()
     expect(screen.getByText("Active")).toBeTruthy()
     expect(screen.getByText("Closed")).toBeTruthy()
@@ -104,6 +107,7 @@ describe("Recruiter dashboard", () => {
       id: 9,
       title: "Staff Engineer",
       required_skills: ["Python", "FastAPI", "Docker"],
+      preferred_skills: [],
       company: null,
       work_mode: "remote",
       employment_type: null,
@@ -120,6 +124,9 @@ describe("Recruiter dashboard", () => {
     fireEvent.change(screen.getByLabelText("Required skills"), {
       target: { value: "Python, FastAPI\nDocker\npython" },
     })
+    fireEvent.change(screen.getByLabelText("Preferred skills"), {
+      target: { value: "Kubernetes, Terraform" },
+    })
     fireEvent.change(screen.getByLabelText("Work mode"), { target: { value: "remote" } })
     fireEvent.click(screen.getByRole("checkbox", { name: /Blind hiring/ }))
     fireEvent.click(screen.getByRole("button", { name: "Publish job" }))
@@ -128,6 +135,7 @@ describe("Recruiter dashboard", () => {
       title: "Staff Engineer",
       description: "Own the platform APIs.",
       required_skills: ["Python", "FastAPI", "Docker"],
+      preferred_skills: ["Kubernetes", "Terraform"],
       company: null,
       location: null,
       work_mode: "remote",
@@ -146,6 +154,7 @@ describe("Recruiter dashboard", () => {
     recruiter.updateJobPosting.mockResolvedValue(makeJob({
       title: "Principal Backend Engineer",
       required_skills: ["Python", "FastAPI", "PostgreSQL", "Kubernetes"],
+      preferred_skills: [],
     }))
     renderDashboard()
 
@@ -165,6 +174,7 @@ describe("Recruiter dashboard", () => {
       title: "Principal Backend Engineer",
       description: "Build Python APIs with FastAPI and PostgreSQL.",
       required_skills: ["Python", "FastAPI", "PostgreSQL", "Kubernetes"],
+      preferred_skills: [],
       company: "Acme",
       location: "Pune, India",
       work_mode: "hybrid",

@@ -30,6 +30,7 @@ from ..models.application import (
     APPLICATION_RECRUITER_VISIBLE_STATUSES,
     Application,
 )
+from ..models.profile import CandidateProfile
 from ..models.recruiter import (
     JobPosting,
     Shortlist,
@@ -83,6 +84,9 @@ _NO_STORE_FIELDS = (
     # Ranked results flatten the location into one field, so it needs
     # the same treatment as the structured city/state/country values.
     "current_location",
+    "professional_summary",
+    "experience_level",
+    "total_experience_years",
 )
 
 
@@ -395,6 +399,7 @@ def _posting_out(posting: JobPosting) -> dict:
         "title": posting.title,
         "description": posting.description,
         "required_skills": posting.required_skills or [],
+        "preferred_skills": posting.preferred_skills or [],
         "company": posting.company,
         "location": posting.location,
         "work_mode": posting.work_mode,
@@ -507,6 +512,7 @@ def rank_candidates_for_job(
             "title": posting.title,
             "description": posting.description,
             "required_skills": posting.required_skills or [],
+            "preferred_skills": posting.preferred_skills or [],
         },
         candidates=summaries,
         embed=generate_embedding,
@@ -561,6 +567,8 @@ def _ranked_candidate_out(
         matched_skills=entry["matched_skills"],
         missing_skills=entry["missing_skills"],
         job_skill_count=job_skill_count,
+        matched_preferred_skills=entry["matched_preferred_skills"],
+        missing_preferred_skills=entry["missing_preferred_skills"],
     )
 
     data = {
@@ -573,6 +581,8 @@ def _ranked_candidate_out(
         "skill_match": entry["skill_match"],
         "matched_skills": entry["matched_skills"],
         "missing_skills": entry["missing_skills"],
+        "matched_preferred_skills": entry["matched_preferred_skills"],
+        "missing_preferred_skills": entry["missing_preferred_skills"],
         "explanation": explanation,
         "skills": summary["skills"],
         "experience_level": summary["experience_level"],
@@ -692,7 +702,33 @@ def get_candidate_detail(
             "version_number": version.version_number,
             "content": version.content,
         },
+        "profile_sharing_enabled": (
+            summary["application"].profile_sharing_enabled
+            if not posting.is_blind
+            else False
+        ),
     }
+
+    if detail["profile_sharing_enabled"]:
+        profile = db.scalar(
+            select(CandidateProfile).where(
+                CandidateProfile.user_id == summary["user_id"]
+            )
+        )
+        if profile is not None:
+            detail.update(
+                {
+                    "headline": profile.headline,
+                    "professional_summary": profile.professional_summary,
+                    "current_city": profile.current_city,
+                    "current_state": profile.current_state,
+                    "current_country": profile.current_country,
+                    "phone": profile.phone,
+                    "linkedin_url": profile.linkedin_url,
+                    "portfolio_url": profile.portfolio_url,
+                    "github_url": profile.github_url,
+                }
+            )
 
     detail = _apply_blind(detail, posting.is_blind)
 

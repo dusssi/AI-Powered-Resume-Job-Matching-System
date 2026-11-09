@@ -4,6 +4,7 @@ from datetime import datetime
 from uuid import uuid4
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -55,6 +56,14 @@ APPLICATION_RECRUITER_VISIBLE_STATUSES = (
     APPLICATION_IN_REVIEW,
     APPLICATION_OFFER,
     APPLICATION_REJECTED,
+    APPLICATION_SUBMITTED,
+)
+
+APPLICATION_PROFILE_SHARING_STATUSES = (
+    APPLICATION_APPLIED,
+    APPLICATION_ASSESSMENT,
+    APPLICATION_INTERVIEW,
+    APPLICATION_IN_REVIEW,
     APPLICATION_SUBMITTED,
 )
 
@@ -136,6 +145,12 @@ class Application(Base):
     status: Mapped[str] = mapped_column(
         String(20), default=APPLICATION_SUBMITTED, nullable=False
     )
+    profile_sharing_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False
+    )
+    profile_sharing_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True
+    )
     saved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     submitted_at: Mapped[datetime] = mapped_column(
         DateTime, default=_utcnow, nullable=False
@@ -151,8 +166,30 @@ class Application(Base):
     )
 
 
+class ApplicationProfileConsentEvent(Base):
+    """Append-only record of candidate consent changes for one application."""
+
+    __tablename__ = "application_profile_consent_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    application_id: Mapped[int] = mapped_column(
+        ForeignKey("applications.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    candidate_user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    job_posting_id: Mapped[int] = mapped_column(
+        ForeignKey("job_postings.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utcnow, nullable=False
+    )
+
+
 __all__ = [
     "Application",
+    "ApplicationProfileConsentEvent",
     "APPLICATION_SUBMITTED",
     "APPLICATION_SAVED",
     "APPLICATION_APPLIED",
@@ -164,4 +201,5 @@ __all__ = [
     "APPLICATION_WITHDRAWN",
     "APPLICATION_STATUSES",
     "APPLICATION_RECRUITER_VISIBLE_STATUSES",
+    "APPLICATION_PROFILE_SHARING_STATUSES",
 ]

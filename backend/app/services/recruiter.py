@@ -63,6 +63,7 @@ def score_candidate(
     job_skills,
     candidate_text: str,
     candidate_skills,
+    preferred_skills=None,
     embed,
 ) -> dict:
     """Score one candidate against one job posting.
@@ -104,6 +105,7 @@ def score_candidate(
 
     candidate_set = _normalized_set(candidate_skills_list)
     job_set = _normalized_set(job_skills_list)
+    preferred_set = _normalized_set(preferred_skills or [])
 
     matched = sorted(candidate_set & job_set)
     missing = sorted(job_set - candidate_set)
@@ -114,6 +116,8 @@ def score_candidate(
         "hybrid_score": round(hybrid, 4),
         "matched_skills": matched,
         "missing_skills": missing,
+        "matched_preferred_skills": sorted(candidate_set & preferred_set),
+        "missing_preferred_skills": sorted(preferred_set - candidate_set),
     }
 
 
@@ -131,6 +135,7 @@ def rank_candidates(job, candidates, embed) -> list[dict]:
         f"{job.get('title', '')}\n{job.get('description', '')}"
     ).strip()
     job_skills = job.get("required_skills") or []
+    preferred_skills = job.get("preferred_skills") or []
 
     ranked = []
 
@@ -147,6 +152,7 @@ def rank_candidates(job, candidates, embed) -> list[dict]:
             job_skills=job_skills,
             candidate_text=candidate_text,
             candidate_skills=candidate.get("skills") or [],
+            preferred_skills=preferred_skills,
             embed=embed,
         )
 
@@ -169,6 +175,8 @@ def build_ranking_explanation(
     matched_skills,
     missing_skills,
     job_skill_count: int,
+    matched_preferred_skills=None,
+    missing_preferred_skills=None,
 ) -> str:
     """Human-readable evidence for one candidate's score.
 
@@ -180,17 +188,16 @@ def build_ranking_explanation(
     matched = matched_skills or []
     missing = missing_skills or []
 
-    if job_skill_count == 0:
-        return (
-            "No recognized technical skills were detected in "
-            "this job posting, so the ranking relies on the "
-            "semantic similarity of the candidate's experience "
-            "to the role description."
-        )
-
     parts = []
 
-    if matched:
+    if job_skill_count == 0:
+        parts.append(
+            "No recognized technical skills were detected in this job "
+            "posting. No required skills were listed, so preferred skills "
+            "do not count as mandatory requirements. The skill compatibility "
+            "component remains based on required skills only."
+        )
+    elif matched:
         shown = ", ".join(matched[:5])
         more = len(matched) - 5
         parts.append(
@@ -218,6 +225,20 @@ def build_ranking_explanation(
         "human review, not a hiring recommendation."
     )
 
+    preferred = matched_preferred_skills or []
+    if preferred:
+        parts.append(
+            "Preferred skills found in the submitted resume: "
+            + ", ".join(preferred[:5])
+            + ". Preferred skills are informational and do not affect the 70/30 score."
+        )
+    missing_preferred = missing_preferred_skills or []
+    if missing_preferred:
+        parts.append(
+            "Preferred skills not detected in the submitted resume: "
+            + ", ".join(missing_preferred[:5])
+            + ". These are optional and do not affect the 70/30 score."
+        )
     return " ".join(parts)
 
 

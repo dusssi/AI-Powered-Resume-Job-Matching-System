@@ -28,19 +28,24 @@ jobs:
           cache-dependency-path: backend/requirements.txt
       - name: Install backend dependencies
         run: python -m pip install -r backend/requirements.txt pytest
-      - name: Install spaCy English model
+      - name: Cache pinned spaCy English model wheel
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/careermatch/spacy-models/en_core_web_sm-3.8.0-py3-none-any.whl
+          key: spacy-en-core-web-sm-3.8.0-sha256-1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85
+      - name: Install pinned spaCy English model
         run: |
-          for attempt in 1 2 3; do
-            echo "Installing en_core_web_sm (attempt ${attempt}/3)"
-            if python -m spacy download en_core_web_sm; then
-              exit 0
-            fi
-            if [ "$attempt" -lt 3 ]; then
-              sleep $((attempt * 10))
-            fi
-          done
-          echo "spaCy model installation failed after three attempts" >&2
-          exit 1
+          model_dir="$HOME/.cache/careermatch/spacy-models"
+          model_wheel="$model_dir/en_core_web_sm-3.8.0-py3-none-any.whl"
+          mkdir -p "$model_dir"
+          if [ ! -f "$model_wheel" ]; then
+            curl --fail --location --retry 4 --retry-all-errors --retry-delay 5 \
+              --output "$model_wheel" \
+              https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
+          fi
+          echo "1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85  $model_wheel" | sha256sum --check --strict
+          python -m pip install "$model_wheel"
+          python -c "import spacy; nlp = spacy.load('en_core_web_sm'); print('Loaded en_core_web_sm', nlp.meta['version'])"
       - name: Run backend tests
         env:
           PYTHONPATH: backend

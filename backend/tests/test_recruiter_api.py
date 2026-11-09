@@ -66,9 +66,12 @@ _ensure_module(
 sys.modules.setdefault("sentence_transformers.util", _st_util)
 
 import backend.app.api.recruiter as recruiter_api  # noqa: E402
+from backend.app.api.applications import candidate_router as applications_router  # noqa: E402
+from backend.app.api.applications import recruiter_router as recruiter_applications_router  # noqa: E402
 from backend.app.database.connection import SessionLocal  # noqa: E402
 from backend.app.models import (  # noqa: E402
     Application,
+    ApplicationProfileConsentEvent,
     CandidateProfile,
     ProfileSkill,
     Resume,
@@ -83,6 +86,8 @@ from backend.app.models.recruiter import Shortlist  # noqa: E402
 def client():
     app = FastAPI()
     app.include_router(recruiter_api.router)
+    app.include_router(applications_router)
+    app.include_router(recruiter_applications_router)
     return TestClient(app)
 
 
@@ -121,7 +126,14 @@ def _seed_candidate(
     user = _seed_user("candidate", name)
     session = SessionLocal()
     try:
-        profile = CandidateProfile(user_id=user.id, current_city=city)
+        profile = CandidateProfile(
+            user_id=user.id,
+            current_city=city,
+            headline="Backend Engineer",
+            professional_summary="Builds Python services.",
+            phone="+1 555 0100",
+            linkedin_url="https://linkedin.example.test/candidate",
+        )
         session.add(profile)
         session.flush()
         for skill in skills:
@@ -218,22 +230,22 @@ def _seed_application(
         )
         session.add(version)
         session.flush()
-        session.add(
-            Application(
-                user_id=candidate.id,
-                resume_version_id=version.id,
-                job_posting_id=posting.id,
-                external_job_id=None,
-                job_target_key=version.job_target_key,
-                job_title=posting.title,
-                job_company=posting.company,
-                job_url=None,
-                status=status,
-                status_history=[],
-                submitted_at=now,
-            )
+        application = Application(
+            user_id=candidate.id,
+            resume_version_id=version.id,
+            job_posting_id=posting.id,
+            external_job_id=None,
+            job_target_key=version.job_target_key,
+            job_title=posting.title,
+            job_company=posting.company,
+            job_url=None,
+            status=status,
+            status_history=[],
+            submitted_at=now,
         )
+        session.add(application)
         session.commit()
+        return application.id
     finally:
         session.close()
 
@@ -241,8 +253,7 @@ def _seed_application(
 def _seed_saved_opportunity(candidate, posting):
     session = SessionLocal()
     try:
-        session.add(
-            Application(
+        application = Application(
                 user_id=candidate.id,
                 resume_version_id=None,
                 job_posting_id=posting.id,
@@ -254,8 +265,9 @@ def _seed_saved_opportunity(candidate, posting):
                 status="saved",
                 status_history=[],
             )
-        )
+        session.add(application)
         session.commit()
+        return application.id
     finally:
         session.close()
 
@@ -334,6 +346,7 @@ def test_recruiter_creates_and_lists_posting(client):
             "title": "Backend Engineer",
             "description": "Build APIs.",
             "required_skills": ["Python", "FastAPI"],
+            "preferred_skills": ["Kubernetes"],
             "company": "Acme",
             "location": "Bengaluru",
         },
@@ -344,6 +357,8 @@ def test_recruiter_creates_and_lists_posting(client):
     assert body["title"] == "Backend Engineer"
     assert body["recruiter_id"] == recruiter.id
     assert body["is_blind"] is False
+    assert body["required_skills"] == ["Python", "FastAPI"]
+    assert body["preferred_skills"] == ["Kubernetes"]
     assert "id" in body
 
     listed = client.get("/recruiter/jobs", headers=headers)
@@ -421,6 +436,7 @@ def test_ranking_orders_candidates_and_explains(client):
     posting = _seed_posting(
         recruiter.id,
         required_skills=["Python", "FastAPI", "Docker"],
+        preferred_skills=["Kubernetes"],
     )
 
     strong = _seed_candidate(
@@ -455,6 +471,10 @@ def test_ranking_orders_candidates_and_explains(client):
         "python", "fastapi", "docker"
     }
     assert top["missing_skills"] == []
+    assert top["matched_preferred_skills"] == []
+    assert top["missing_preferred_skills"] == ["kubernetes"]
+    assert "preferred skills not detected" in top["explanation"].casefold()
+    assert "optional" in top["explanation"]
     assert "explanation" in top and top["explanation"]
     # The locked weighting is reflected: perfect semantic (1.0)
     # and perfect skill (1.0) give a perfect hybrid.
@@ -532,6 +552,173 @@ def test_candidate_discovery_requires_a_submitted_application_for_exact_job(clie
     assert shortlist.status_code == 404
 
 
+def test_candidate_profile_consent_is_job_scoped_audited_and_revocable(client):
+    recruiter = _seed_user("recruiter", "Riley")
+    other_recruiter = _seed_user("recruiter", "Other Recruiter")
+    posting = _seed_posting(recruiter.id)
+    foreign_posting = _seed_posting(other_recruiter.id)
+    candidate = _seed_candidate("Consenting Candidate", ["Python"])
+    application_id = _seed_application(candidate, posting)
+    other_candidate = _seed_candidate("Other Candidate", ["Python"])
+    other_application_id = _seed_application(other_candidate, foreign_posting)
+
+    recruiter_headers = _auth(recruiter)
+    candidate_headers = _auth(candidate)
+    detail_url = f"/recruiter/candidates/{candidate.id}?job_id={posting.id}"
+    before = client.get(detail_url, headers=recruiter_headers)
+    assert before.status_code == 200
+    assert before.json()["profile_sharing_enabled"] is False
+    assert before.json()["phone"] is None
+    assert before.json()["professional_summary"] is None
+
+    stranger = _seed_user("candidate", "Stranger")
+    denied = client.put(
+        f"/applications/{application_id}/profile-consent",
+        headers=_auth(stranger),
+        json={"enabled": True},
+    )
+    assert denied.status_code == 404
+
+    granted = client.put(
+        f"/applications/{application_id}/profile-consent",
+        headers=candidate_headers,
+        json={"enabled": True},
+    )
+    assert granted.status_code == 200
+    assert granted.json()["enabled"] is True
+    assert client.put(
+        f"/applications/{application_id}/profile-consent",
+        headers=candidate_headers,
+        json={"enabled": True},
+    ).status_code == 200
+
+    shared = client.get(detail_url, headers=recruiter_headers)
+    assert shared.status_code == 200
+    assert shared.json()["profile_sharing_enabled"] is True
+    assert shared.json()["phone"] == "+1 555 0100"
+    assert shared.json()["professional_summary"] == "Builds Python services."
+    assert shared.json()["linkedin_url"] == "https://linkedin.example.test/candidate"
+    assert client.get(
+        f"/recruiter/candidates/{other_candidate.id}?job_id={posting.id}",
+        headers=recruiter_headers,
+    ).status_code == 404
+    assert client.get(
+        f"/recruiter/candidates/{candidate.id}?job_id={foreign_posting.id}",
+        headers=_auth(other_recruiter),
+    ).status_code == 404
+
+    db = SessionLocal()
+    try:
+        events = db.scalars(
+            select(ApplicationProfileConsentEvent).where(
+                ApplicationProfileConsentEvent.application_id == application_id
+            )
+        ).all()
+        assert [(event.enabled, event.candidate_user_id, event.job_posting_id) for event in events] == [
+            (True, candidate.id, posting.id)
+        ]
+    finally:
+        db.close()
+
+    revoked = client.put(
+        f"/applications/{application_id}/profile-consent",
+        headers=candidate_headers,
+        json={"enabled": False},
+    )
+    assert revoked.status_code == 200
+    assert revoked.json()["enabled"] is False
+    after = client.get(detail_url, headers=recruiter_headers)
+    assert after.json()["profile_sharing_enabled"] is False
+    assert after.json()["phone"] is None
+    assert after.json()["professional_summary"] is None
+
+    db = SessionLocal()
+    try:
+        events = db.scalars(
+            select(ApplicationProfileConsentEvent).where(
+                ApplicationProfileConsentEvent.application_id == application_id
+            ).order_by(ApplicationProfileConsentEvent.id)
+        ).all()
+        assert [event.enabled for event in events] == [True, False]
+    finally:
+        db.close()
+
+    assert client.put(
+        f"/applications/{application_id}/profile-consent",
+        headers=candidate_headers,
+        json={"enabled": True},
+    ).status_code == 200
+    closed = client.patch(
+        f"/recruiter/applications/{application_id}/status",
+        headers=recruiter_headers,
+        json={"status": "rejected"},
+    )
+    assert closed.status_code == 200
+    assert closed.json()["profile_sharing_enabled"] is False
+    assert client.get(detail_url, headers=recruiter_headers).json()["phone"] is None
+    assert client.put(
+        f"/applications/{application_id}/profile-consent",
+        headers=candidate_headers,
+        json={"enabled": True},
+    ).status_code == 409
+
+    db = SessionLocal()
+    try:
+        events = db.scalars(
+            select(ApplicationProfileConsentEvent).where(
+                ApplicationProfileConsentEvent.application_id == application_id
+            ).order_by(ApplicationProfileConsentEvent.id)
+        ).all()
+        assert [event.enabled for event in events] == [True, False, True, False]
+    finally:
+        db.close()
+
+    assert client.put(
+        f"/applications/{other_application_id}/profile-consent",
+        headers=candidate_headers,
+        json={"enabled": True},
+    ).status_code == 404
+
+
+def test_saved_and_external_applications_cannot_grant_profile_consent(client):
+    recruiter = _seed_user("recruiter", "Riley")
+    candidate = _seed_candidate("Saved Candidate", ["Python"])
+    posting = _seed_posting(recruiter.id)
+    saved_id = _seed_saved_opportunity(candidate, posting)
+
+    response = client.put(
+        f"/applications/{saved_id}/profile-consent",
+        headers=_auth(candidate),
+        json={"enabled": True},
+    )
+    assert response.status_code == 409
+
+    db = SessionLocal()
+    try:
+        external = Application(
+            user_id=candidate.id,
+            resume_version_id=None,
+            job_posting_id=None,
+            external_job_id="external-saved-application",
+            job_target_key="external:external-saved-application",
+            job_title="External opportunity",
+            status="saved",
+            status_history=[],
+        )
+        db.add(external)
+        db.commit()
+        external_id = external.id
+    finally:
+        db.close()
+
+    external_response = client.put(
+        f"/applications/{external_id}/profile-consent",
+        headers=_auth(candidate),
+        json={"enabled": True},
+    )
+    assert external_response.status_code == 409
+
+
 def test_recruiter_cannot_enumerate_candidates_without_job_context(client):
     recruiter = _seed_user("recruiter", "Riley")
     response = client.get("/recruiter/candidates", headers=_auth(recruiter))
@@ -581,7 +768,13 @@ def test_blind_detail_withholds_raw_resume_text(client):
         city="Pune",
         resume_filename="jane-doe-resume.pdf",
     )
-    _seed_application(candidate, posting)
+    application_id = _seed_application(candidate, posting)
+    consent = client.put(
+        f"/applications/{application_id}/profile-consent",
+        headers=_auth(candidate),
+        json={"enabled": True},
+    )
+    assert consent.status_code == 200
     candidate_ref = _blind_reference(client, recruiter, posting)
 
     detail = client.get(
@@ -592,6 +785,7 @@ def test_blind_detail_withholds_raw_resume_text(client):
     assert detail.status_code == 200
     body = detail.json()
     assert body["name"] == "Hidden candidate"
+    assert body["profile_sharing_enabled"] is False
     assert body["candidate_ref"] == candidate_ref
     assert body["phone"] is None
     assert body["current_city"] is None

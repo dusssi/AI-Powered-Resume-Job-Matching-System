@@ -60,6 +60,15 @@ def main() -> None:
             """,
             (other_user_id, ),
         ).fetchone()[0]
+        connection.execute(
+            "UPDATE job_postings SET preferred_skills=%s::jsonb WHERE id=%s",
+            ('["Kubernetes", "Terraform"]', posting_id),
+        )
+        preferred = connection.execute(
+            "SELECT preferred_skills FROM job_postings WHERE id=%s", (posting_id,)
+        ).fetchone()[0]
+        assert preferred == ["Kubernetes", "Terraform"]
+        print("PASS required and preferred skills persist separately")
         target_key = f"posting:{posting_id}"
 
         version_id = connection.execute(
@@ -210,6 +219,31 @@ def main() -> None:
             """,
             (user_id, second_version_id, second_target_key, second_posting_id),
         ).fetchone()[0]
+        default_consent = connection.execute(
+            "SELECT profile_sharing_enabled FROM applications WHERE id=%s",
+            (second_application_id,),
+        ).fetchone()[0]
+        assert default_consent is False
+        connection.execute(
+            "UPDATE applications SET profile_sharing_enabled=TRUE, "
+            "profile_sharing_updated_at=CURRENT_TIMESTAMP WHERE id=%s",
+            (second_application_id,),
+        )
+        connection.execute(
+            "INSERT INTO application_profile_consent_events "
+            "(application_id,candidate_user_id,job_posting_id,enabled) "
+            "VALUES (%s,%s,%s,TRUE)",
+            (second_application_id, user_id, second_posting_id),
+        )
+        consent = connection.execute(
+            "SELECT a.profile_sharing_enabled, e.enabled, e.candidate_user_id, "
+            "e.job_posting_id FROM applications a "
+            "JOIN application_profile_consent_events e ON e.application_id=a.id "
+            "WHERE a.id=%s",
+            (second_application_id,),
+        ).fetchone()
+        assert consent == (True, True, user_id, second_posting_id)
+        print("PASS application profile consent defaults off and records exact-job grant")
         references = connection.execute(
             "SELECT blind_reference FROM applications WHERE id IN (%s, %s)",
             (saved_id, second_application_id),

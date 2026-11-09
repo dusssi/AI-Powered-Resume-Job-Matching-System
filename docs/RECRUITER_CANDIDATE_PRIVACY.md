@@ -15,9 +15,12 @@ are private candidate records and do not establish recruiter eligibility.
 ## Data returned for review
 
 Directory and ranking use skills extracted from the submitted approved resume
-version. Candidate detail returns that version only; it does not return the
-candidate's other resumes, private profile collections, account email, phone,
-location, or profile links.
+version. Candidate detail returns that version and does not return the
+candidate's other resumes, private profile collections, or account email.
+Profile summary, location, phone, and professional links are returned only
+when the candidate separately enables profile sharing for that exact in-platform
+application. Consent is off by default and is neither implied by applying nor
+reused across postings.
 
 For blind postings, the API masks candidate names and withholds submitted resume
 content. Name and location searches are rejected because filtering by those
@@ -34,17 +37,27 @@ resume content. Candidate IDs remain in the job-scoped directory and shortlist
 responses for the existing shortlist workflow, but those responses contain no
 name or account contact details during blind review.
 
-## Consent and unresolved product decision
+## Candidate-controlled profile consent
 
-The current data model has no candidate-to-recruiter consent or profile
-visibility relationship. Applying is treated only as eligibility for
-job-specific review of the exact approved resume the candidate submitted. It
-is not treated as consent to access the candidate's account profile or other
-resumes. This policy does not infer a broader consent grant.
+The candidate can enable or revoke profile sharing from that application's
+details in the candidate application tracker. `PUT /applications/{id}/profile-consent`
+is owner-scoped to the authenticated candidate and accepts only an explicit
+boolean. Granting requires a recruiter posting, an active application, and the
+candidate's exact approved resume version for that posting. Saved-only and
+external opportunities cannot grant consent. A revoke remains available even
+after the workflow closes.
 
-Product owners must decide whether any additional contact or profile data may
-be shared, whether a distinct consent action is required, and how long
-application data remains recruiter-visible after a rejection or offer. Until
-that decision is approved and represented in the data model, this implementation
-does not expose account contact details or saved profile data through candidate
-discovery.
+The application stores current consent state. Each actual change is recorded
+in `application_profile_consent_events` with the application, candidate,
+posting, new state, and timestamp. Repeating the current value is idempotent
+and adds no event. Withdrawal, rejection, and offer transitions revoke sharing.
+Recruiter detail rechecks the posting owner, exact application, approved resume
+and current consent on each request; revocation removes the profile fields from
+subsequent responses. Consent never grants access to other resumes, account
+email, profile collections, global candidate discovery, or blind-review
+identifiers. Blind review overrides profile consent and keeps shared fields
+masked.
+
+Profile-based location, experience, and preferred-domain filters remain
+disabled, including for a candidate who granted detail sharing. This avoids
+turning an optional detail grant into a separate profile-search permission.

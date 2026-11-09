@@ -17,6 +17,7 @@
  * @property {string} title
  * @property {string} description
  * @property {string[]} required_skills
+ * @property {string[]} preferred_skills Optional signals; never part of the score.
  * @property {string|null} company
  * @property {string|null} location
  * @property {string|null} work_mode
@@ -30,6 +31,7 @@
  * @property {string} title
  * @property {string} description
  * @property {string[]} [required_skills]
+ * @property {string[]} [preferred_skills]
  * @property {string|null} [company]
  * @property {string|null} [location]
  * @property {string|null} [work_mode]
@@ -67,6 +69,8 @@
  * @property {number} skill_match Server-computed skill compatibility proportion (0..1).
  * @property {string[]} matched_skills
  * @property {string[]} missing_skills
+ * @property {string[]} matched_preferred_skills
+ * @property {string[]} missing_preferred_skills
  * @property {string} explanation
  * @property {string[]} skills
  * @property {string|null} experience_level
@@ -96,12 +100,14 @@
  * @property {string|null} github_url
  * @property {string|null} experience_level
  * @property {number|null} total_experience_years
+ * @property {boolean} profile_sharing_enabled Current per-application consent; false in blind review.
  * @property {string[]} skills
  * @property {Array<Record<string, unknown>>} education
  * @property {Array<Record<string, unknown>>} experience
  * @property {Array<Record<string, unknown>>} projects
  * @property {Array<Record<string, unknown>>} certifications
  * @property {Array<Record<string, unknown>>} resumes
+ * @property {{variant_name:string,version_number:number,content:Record<string, unknown>}} submitted_resume
  *
  * @typedef {Object} ShortlistEntry
  * @property {number} id

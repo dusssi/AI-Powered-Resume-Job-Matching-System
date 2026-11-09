@@ -111,6 +111,13 @@ export function updateCandidateApplication(applicationId, updates) {
     body: JSON.stringify(updates),
   })
 }
+export function updateCandidateProfileConsent(applicationId, enabled) {
+  return candidateApi(`/applications/${encodeURIComponent(applicationId)}/profile-consent`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled }),
+  })
+}
 export function archiveCandidateApplication(applicationId) {
   return candidateApi(`/applications/${encodeURIComponent(applicationId)}/archive`, { method: "POST" })
 }

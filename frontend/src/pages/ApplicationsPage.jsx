@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react"
 import { Link } from "react-router-dom"
 import Card from "../components/ui/Card"
 import Button from "../components/ui/Button"
-import { archiveCandidateApplication, getCandidateApplications, updateCandidateApplication, unsaveCandidateOpportunity, getMyResumes, listResumeVersions, applyToSavedOpportunity } from "../services/api"
+import { archiveCandidateApplication, getCandidateApplications, updateCandidateApplication, updateCandidateProfileConsent, unsaveCandidateOpportunity, getMyResumes, listResumeVersions, applyToSavedOpportunity } from "../services/api"
 
 const STATUS_ORDER = ["saved", "applied", "assessment", "interview", "offer", "rejected", "withdrawn"]
 
@@ -52,6 +52,7 @@ function ApplicationsPage() {
   const [selectedVersionId, setSelectedVersionId] = useState("")
   const [loadingVersions, setLoadingVersions] = useState(false)
   const [applying, setApplying] = useState(false)
+  const [consentBusy, setConsentBusy] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -125,6 +126,27 @@ function ApplicationsPage() {
       setEditing(null)
     } catch (e) {
       setError(e.message)
+    }
+  }
+
+  const updateProfileConsent = async () => {
+    if (!editing) return
+    const enabled = !editing.profile_sharing_enabled
+    try {
+      setConsentBusy(true)
+      setError("")
+      const result = await updateCandidateProfileConsent(editing.id, enabled)
+      const updated = {
+        ...editing,
+        profile_sharing_enabled: result.enabled,
+        profile_sharing_updated_at: result.updated_at,
+      }
+      setEditing(updated)
+      setRows((current) => current?.map((row) => row.id === updated.id ? updated : row) || [])
+    } catch (e) {
+      setError(e.message || "Unable to update profile sharing consent.")
+    } finally {
+      setConsentBusy(false)
     }
   }
 
@@ -327,6 +349,14 @@ function ApplicationsPage() {
         <div className="flex items-start justify-between gap-3"><div><h2 id="application-details-title" className="text-xl font-semibold text-ink-950">{editing.job_title}</h2><p className="mt-1 text-sm text-ink-600">{editing.job_company || "Company"} · {formatStatus(editing.status)}</p></div><button type="button" aria-label="Close application details" onClick={() => setEditing(null)} className="rounded-md px-2 py-1 text-ink-600 hover:bg-ink-100">×</button></div>
         <label className="mt-5 block text-sm font-medium text-ink-800">Notes<textarea value={draftNotes} onChange={(event) => setDraftNotes(event.target.value)} maxLength={2000} rows={4} className="mt-1 w-full rounded-lg border border-ink-200 p-3 text-sm" /></label>
         <label className="mt-4 block text-sm font-medium text-ink-800">Next follow-up<input type="date" value={draftFollowUp} onChange={(event) => setDraftFollowUp(event.target.value)} className="mt-1 block rounded-lg border border-ink-200 px-3 py-2 text-sm" /></label>
+        {editing.job_posting_id && editing.status !== "saved" && <section aria-label="Recruiter profile sharing" className="mt-5 rounded-lg border border-ink-200 p-4">
+          <h3 className="text-sm font-semibold text-ink-900">Profile sharing for this job</h3>
+          <p className="mt-1 text-sm text-ink-600">Your submitted resume remains available under the application. This separate, optional consent shares your profile summary, location, phone, and professional links with the recruiter who owns this job. You can revoke access at any time.</p>
+          <p role="status" className="mt-2 text-sm font-medium">{editing.profile_sharing_enabled ? "Profile sharing is on for this application." : "Profile sharing is off."}</p>
+          {(editing.profile_sharing_enabled || !["rejected", "offer", "withdrawn"].includes(editing.status)) && <Button variant="secondary" size="sm" disabled={consentBusy} onClick={updateProfileConsent} className="mt-3">
+            {consentBusy ? "Saving…" : editing.profile_sharing_enabled ? "Revoke profile sharing" : "Allow profile sharing"}
+          </Button>}
+        </section>}
         <h3 className="mt-5 text-sm font-semibold text-ink-800">Status history</h3>
         <ol className="mt-2 space-y-1 text-sm text-ink-600">{(editing.status_history || []).map((entry, index) => <li key={`${entry.changed_at}-${index}`}>{formatStatus(entry.status)} · {formatDate(entry.changed_at)}</li>)}</ol>
         <div className="mt-5 flex justify-end gap-2"><Button variant="secondary" onClick={() => setEditing(null)}>Cancel</Button><Button onClick={saveDetails}>Save details</Button></div>

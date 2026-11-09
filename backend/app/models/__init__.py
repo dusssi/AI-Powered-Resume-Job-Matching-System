@@ -16,7 +16,7 @@ from .copilot import CopilotConversation, CopilotMessage
 from .resume_version import ResumeVersion
 from .resume_evidence import ResumeConflict, ResumeFact
 from .skill_gap_analysis import SkillGapAnalysis
-from .application import Application
+from .application import Application, ApplicationProfileConsentEvent
 
 __all__ = [
     "User",
@@ -39,4 +39,5 @@ __all__ = [
     "ResumeConflict",
     "SkillGapAnalysis",
     "Application",
+    "ApplicationProfileConsentEvent",
 ]

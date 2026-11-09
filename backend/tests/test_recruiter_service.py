@@ -193,6 +193,35 @@ def test_rank_candidates_orders_by_hybrid_desc():
     assert ranked[0]["hybrid_score"] == 1.0
 
 
+def test_preferred_skills_are_explained_but_do_not_change_required_skill_score():
+    candidates = [
+        {"user_id": 1, "resume_text": "Python engineer", "skills": ["Python"]}
+    ]
+    required_only = rank_candidates(
+        {"title": "Engineer", "description": "Build systems", "required_skills": ["Python"]},
+        candidates,
+        _directional_embed,
+    )[0]
+    with_preferred = rank_candidates(
+        {"title": "Engineer", "description": "Build systems", "required_skills": ["Python"], "preferred_skills": ["Docker"]},
+        candidates,
+        _directional_embed,
+    )[0]
+
+    assert with_preferred["hybrid_score"] == required_only["hybrid_score"]
+    assert with_preferred["missing_skills"] == []
+    assert with_preferred["missing_preferred_skills"] == ["docker"]
+    explanation = build_ranking_explanation(
+        matched_skills=with_preferred["matched_skills"],
+        missing_skills=with_preferred["missing_skills"],
+        job_skill_count=1,
+        matched_preferred_skills=with_preferred["matched_preferred_skills"],
+        missing_preferred_skills=with_preferred["missing_preferred_skills"],
+    )
+    assert "preferred" in explanation.casefold()
+    assert "do not affect" in explanation
+
+
 def test_rank_candidate_falls_back_to_headline_without_resume():
     job = {
         "title": "Python Developer",

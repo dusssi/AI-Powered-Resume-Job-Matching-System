@@ -46,6 +46,18 @@ class ApplicationCreate(BaseModel):
     follow_up_at: datetime | None = None
 
 
+class ProfileConsentUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool
+
+
+class ProfileConsentOut(BaseModel):
+    application_id: int
+    job_posting_id: int
+    enabled: bool
+    updated_at: datetime | None
+
+
 class ApplicationOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -67,6 +79,8 @@ class ApplicationOut(BaseModel):
     last_activity_at: datetime
     created_at: datetime
     updated_at: datetime
+    profile_sharing_enabled: bool = False
+    profile_sharing_updated_at: datetime | None = None
 
 
 class ApplicationStatusUpdate(BaseModel):
