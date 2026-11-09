@@ -122,6 +122,32 @@ def collect_schema_report(connection: psycopg.Connection) -> dict[str, Any]:
             """
         ).fetchall()
 
+        constraints = connection.execute(
+            """
+            SELECT ns.nspname AS table_schema,
+                   tbl.relname AS table_name,
+                   con.conname AS constraint_name,
+                   CASE con.contype
+                       WHEN 'p' THEN 'primary_key'
+                       WHEN 'u' THEN 'unique'
+                       WHEN 'f' THEN 'foreign_key'
+                       WHEN 'c' THEN 'check'
+                       WHEN 'x' THEN 'exclusion'
+                       ELSE con.contype::text
+                   END AS constraint_type,
+                   pg_get_constraintdef(con.oid, true) AS definition,
+                   con.convalidated AS validated,
+                   con.condeferrable AS deferrable,
+                   con.condeferred AS initially_deferred
+            FROM pg_constraint con
+            JOIN pg_class tbl ON tbl.oid = con.conrelid
+            JOIN pg_namespace ns ON ns.oid = tbl.relnamespace
+            WHERE ns.nspname NOT IN ('information_schema')
+              AND ns.nspname NOT LIKE 'pg_%'
+            ORDER BY ns.nspname, tbl.relname, con.conname
+            """
+        ).fetchall()
+
         foreign_keys = connection.execute(
             """
             SELECT ns.nspname AS table_schema,
@@ -169,6 +195,7 @@ def collect_schema_report(connection: psycopg.Connection) -> dict[str, Any]:
             "schemas": schemas,
             "tables": tables,
             "columns": columns,
+            "constraints": constraints,
             "foreign_keys": foreign_keys,
             "indexes": indexes,
             "migration_ledger": {
