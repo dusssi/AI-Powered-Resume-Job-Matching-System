@@ -47,7 +47,7 @@ Test-HttpStatus -Name "Candidate login route serves the SPA" -Uri "$FrontendUrl/
 Test-HttpStatus -Name "Recruiter route serves the SPA shell" -Uri "$FrontendUrl/recruiter" -ExpectedStatus @(200)
 Test-HttpStatus -Name "Backend health/root endpoint responds" -Uri "$BackendUrl/" -ExpectedStatus @(200)
 Test-HttpStatus -Name "Profile API rejects unauthenticated access" -Uri "$BackendUrl/profile/me" -ExpectedStatus @(401)
-Test-HttpStatus -Name "Recruiter API rejects unauthenticated access" -Uri "$BackendUrl/recruiter/dashboard" -ExpectedStatus @(401, 404)
+Test-HttpStatus -Name "Recruiter analytics API rejects unauthenticated access" -Uri "$BackendUrl/recruiter/analytics" -ExpectedStatus @(401)
 
 Write-Host "`nResults: $script:Passed passed, $script:Failed failed." -ForegroundColor Cyan
 if ($script:Failed -gt 0) { exit 1 }
