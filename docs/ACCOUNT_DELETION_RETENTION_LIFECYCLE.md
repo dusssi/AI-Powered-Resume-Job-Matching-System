@@ -68,10 +68,38 @@ The following model files were inspected directly on `feat/account-deletion-rete
 
 Resume upload code writes PDFs below `backend/uploads/resumes` using generated UUID filenames and stores the absolute file path on the resume row. A DB-only delete will leave files behind. Cleanup must validate paths against this exact configured root and use a retryable outbox; never trust a DB path without containment checks.
 
+### Migration-level audit (ordered runner chain)
+
+The ordered filenames below were read from `backend/scripts/apply_migrations.py`, and the listed SQL files were inspected on this branch. This confirms migration source text, not the effective constraints of any deployed database.
+
+| Migration | Tables / data affected | Account-retention implication |
+|---|---|---|
+| `000_core_schema.sql` | Core users, resumes, jobs, candidate profile and profile-child tables | `resumes.user_id` has no explicit delete action; profile children cascade through the profile; `profile_skills.source_resume_id` uses SET NULL. |
+| `001_recruiter_learning_snapshots.sql` | `matched_jobs`, `job_postings`, `shortlists`, `learning_items` | Matched jobs and learning items cascade from users/resumes; recruiter postings cascade from recruiter users; shortlist rows cascade from posting and candidate. |
+| `20261030_copilot_conversations.sql` | `copilot_conversations`, `copilot_messages` | Conversations cascade from users and messages cascade from conversations; conversation content must be erased or retained under a separate policy. |
+| `20261107_ats_resume_applications.sql` | `resume_versions`, `applications` | Resume versions cascade from users/resumes but restrict deletion when referenced by applications; job posting references are RESTRICT. The file header labels this migration **REVIEW REQUIRED** and says not to run against Supabase until schema/adoption review. |
+| `20261107_resume_applications_lifecycle.sql` | Adds application notes, follow-up/archive fields and status history | Adds candidate-authored/free-text and activity fields that must be scrubbed or removed if application history is retained. |
+| `20261108_saved_opportunities_without_resume.sql` | Alters `applications` | Saved-only opportunities are application rows with `status='saved'`; they are not a separate ORM table in the inspected model registry. |
+| `20261109_blind_candidate_references.sql` | Adds `applications.blind_reference` UUID | Blind references are candidate-correlatable application identifiers; remove or rotate them during anonymization. |
+| `20261110_user_role_audit.sql` | `user_role_audit` and role-change trigger | `target_user_id` and nullable `actor_user_id` are plain integers with **no FK**. User deletion will not cascade them; the audit trail can retain identifiers and labels unless a specific anonymization/retention rule is implemented. |
+| `20261111_resume_custom_targets.sql` | Alters `resume_versions` | Adds candidate-selected target role/description fields, increasing the resume snapshot data that must be erased. |
+| `20261112_resume_evidence_review.sql` | `resume_facts`, `resume_conflicts`; adds resume owner uniqueness | Facts, excerpts, corrections, review notes, competing values and conflict resolutions are linked to both user and source resume with cascade constraints. |
+| `20261113_skill_gap_analysis.sql` | `skill_gap_analyses` | User and composite resume ownership cascades; analysis snapshots contain candidate skill labels and job metadata. |
+| `20261114_job_preferred_skills.sql` | Adds preferred skills to recruiter job postings | Job posting data is recruiter-owned and must not be deleted merely because one candidate requests account deletion. |
+| `20261115_recruiter_profile_consent.sql` | `application_profile_consent_events`; adds consent state | Consent events cascade from application, candidate user and posting. This currently deletes event history on user deletion rather than preserving an anonymized consent audit. |
+
+#### Migration-chain review blocker
+
+There is a material source-level inconsistency: the runner's explicit `MIGRATION_FILES` tuple includes `20261107_ats_resume_applications.sql`, while that SQL file's own header says **REVIEW REQUIRED** and explicitly warns not to run against Supabase before schema/adoption review. The runner also applies every listed file to whichever PostgreSQL URL is supplied; it does not distinguish disposable, staging, or production targets. The README warns that the chain is intended for a new database and that existing deployments require a reviewed baseline/adoption process.
+
+Treat this as a release blocker. Before any use of the runner on a non-disposable database, reconcile the target's migration ledger and actual schema, decide whether the flagged migration is approved for that environment, and rehearse against a restored copy. Do not resolve this by silently editing an already-applied migration or by running the chain against the configured project database.
+
+The `001_recruiter_learning_snapshots.sql` header also contains older instructions referring to `Base.metadata.create_all()` for fresh databases, which conflict with the current migration README's statement that startup does not create/alter schema. Documentation needs a single authoritative migration workflow.
+
 ### Remaining inventory limitations
 
 The following still require a complete pass and/or database-catalog inspection before a destructive implementation:
-- All SQL migration definitions and effective constraints still need a full pass; ORM inspection is not proof of deployed schema.
+- SQL source files in the ordered runner list have now been inspected for declared tables and foreign-key behavior. The effective constraints, migration ledger, migration-only/legacy tables and actual PostgreSQL catalog still require verification against a restored target database; source review is not proof of deployed schema.
 - The inspected model registry (`backend/app/models/__init__.py`) includes `ResumeFact`, `ResumeConflict`, and `SkillGapAnalysis`; their ownership paths are now documented above. No standalone `SavedOpportunity` model is registered in that file; saved-only opportunities are represented by `Application` rows with status `saved` in the inspected model. Verify this against all API/service code and the target database before treating it as exhaustive.
 - No audit-event model was exported by the inspected model registry, but migration-only or legacy tables may still exist and must be discovered from PostgreSQL catalogs.
 - Every migration's effective constraints versus ORM definitions on the target database.
