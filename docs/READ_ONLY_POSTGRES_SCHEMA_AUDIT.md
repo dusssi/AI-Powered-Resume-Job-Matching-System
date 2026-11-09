@@ -37,6 +37,11 @@ Remove-Item Env:POSTGRES_AUDIT_URL
 
 To print JSON directly instead, omit `--output`.
 
+Catalog visibility depends on the connected role's privileges. An object
+missing from the report may be hidden by insufficient metadata permissions,
+not absent from the database. Review the role's visibility before treating
+the inventory as complete.
+
 A read-only transaction is a database-side guard, not a substitute for
 least-privilege credentials, network controls, a verified backup, or running
 against a restored copy. Use an audit role with only the catalog/table
