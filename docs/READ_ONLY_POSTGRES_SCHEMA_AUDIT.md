@@ -15,7 +15,9 @@ The report includes:
 - Database name, connected database role, server version, and read-only state.
 - Non-system schemas, base tables, columns, types, nullability, defaults, and
   identity metadata.
-- Foreign-key definitions and indexes.
+- Primary-key, unique, foreign-key, check, and exclusion constraint definitions,
+  including validation and deferrability metadata.
+- A focused foreign-key list and index definitions.
 - The `public.schema_migrations` ledger, if present, and SHA-256 comparisons
   against the repository's ordered migration files.
 
