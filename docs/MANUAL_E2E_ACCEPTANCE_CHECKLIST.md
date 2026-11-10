@@ -146,16 +146,3 @@ The following require explicit owner decisions and must not be silently implemen
 - Production database adoption, migration execution and deployment.
 
 Passing this checklist is a human acceptance record. It does not replace independent security review or production operational approval.
-
-## Run CI on the implementation branch
-
-The CI workflow supports manual dispatch so a draft/stacked branch can be validated without merging it:
-
-1. Open the repository's Actions tab.
-2. Select the CI workflow.
-3. Choose Run workflow.
-4. Select branch implementation/complete-remaining-work-2026-11-10.
-5. Start the workflow and wait for Backend tests, Frontend lint/tests/build, Dependency security audit and PostgreSQL migration integration to finish.
-6. Share the run URL or failure logs before treating the implementation as verified.
-
-Do not merge the draft PR merely to trigger validation.
