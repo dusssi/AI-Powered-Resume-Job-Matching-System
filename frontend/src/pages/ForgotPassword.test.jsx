@@ -13,7 +13,7 @@ describe("ForgotPassword", () => {
     render(<MemoryRouter><ForgotPassword /></MemoryRouter>)
     fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "candidate@example.test" } })
     fireEvent.click(screen.getByRole("button", { name: "Send reset link" }))
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/if an account exists/i))
+    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/if an account exists/i))
     expect(requestPasswordReset).toHaveBeenCalledWith("candidate@example.test")
   })
   it("shows provider configuration failures without claiming an email was sent", async () => {
@@ -21,6 +21,6 @@ describe("ForgotPassword", () => {
     render(<MemoryRouter><ForgotPassword /></MemoryRouter>)
     fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "candidate@example.test" } })
     fireEvent.click(screen.getByRole("button", { name: "Send reset link" }))
-    expect(await screen.findByRole("alert")).toHaveTextContent(/not configured/i)
+    expect((await screen.findByRole("alert")).textContent).toMatch(/not configured/i)
   })
 })
