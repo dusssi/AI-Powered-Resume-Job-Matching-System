@@ -54,3 +54,32 @@ END
 $migration$;
 """
     assert _strip_transaction_wrappers(sql) == sql
+
+
+def test_untracked_existing_schema_is_rejected_without_migration_history():
+    from apply_migrations import validate_untracked_schema
+
+    with pytest.raises(RuntimeError, match="already contains tables"):
+        validate_untracked_schema([("public", "users"), ("public", "resumes")], [])
+
+
+def test_empty_database_can_initialize_migration_history():
+    from apply_migrations import validate_untracked_schema
+
+    validate_untracked_schema([], [])
+
+
+def test_existing_database_with_recorded_migrations_can_continue():
+    from apply_migrations import validate_untracked_schema
+
+    validate_untracked_schema(
+        [("public", "users"), ("public", "resumes")],
+        [("000_core_schema.sql",)],
+    )
+
+
+def test_untracked_tables_in_custom_schema_are_rejected():
+    from apply_migrations import validate_untracked_schema
+
+    with pytest.raises(RuntimeError, match="tenant_a.users"):
+        validate_untracked_schema([("tenant_a", "users")], [])
