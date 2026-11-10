@@ -365,3 +365,86 @@ def test_authorization_uses_database_role_not_jwt_role_claim():
     )
     assert allowed.status_code == 200
     assert allowed.json()["role"] == "recruiter"
+
+
+def test_logout_revokes_previously_issued_access_tokens(client):
+    email = _unique_email()
+    assert _register(client, email=email).status_code == 201
+    login = client.post("/auth/login", json={"email": email, "password": "Test@123"})
+    token = login.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    logout = client.post("/auth/logout", headers=headers)
+    assert logout.status_code == 204
+    assert client.get("/auth/me", headers=headers).status_code == 401
+
+
+def test_password_reset_request_is_non_enumerating_and_stores_only_a_hash(client, monkeypatch):
+    import hashlib
+    from backend.app.api import auth as auth_api
+    from backend.app.models.password_reset import PasswordResetToken
+
+    email = _unique_email()
+    assert _register(client, email=email).status_code == 201
+    delivered = []
+    monkeypatch.setattr(auth_api, "validate_password_reset_delivery", lambda: None)
+    monkeypatch.setattr(auth_api, "send_password_reset_email", lambda recipient, token: delivered.append((recipient, token)))
+
+    known = client.post("/auth/password-reset/request", json={"email": email})
+    unknown = client.post("/auth/password-reset/request", json={"email": _unique_email()})
+    assert known.status_code == unknown.status_code == 202
+    assert known.json() == unknown.json()
+    assert len(delivered) == 1 and delivered[0][0] == email
+
+    session = SessionLocal()
+    try:
+        record = session.scalar(select(PasswordResetToken).where(PasswordResetToken.user_id == session.scalar(select(User.id).where(User.email == email))))
+        assert record is not None
+        assert record.token_hash == hashlib.sha256(delivered[0][1].encode("utf-8")).hexdigest()
+        assert delivered[0][1] not in record.token_hash
+    finally:
+        session.close()
+
+
+def test_password_reset_is_single_use_and_revokes_existing_sessions(client, monkeypatch):
+    from backend.app.api import auth as auth_api
+
+    email = _unique_email()
+    assert _register(client, email=email).status_code == 201
+    old_login = client.post("/auth/login", json={"email": email, "password": "Test@123"})
+    old_headers = {"Authorization": f"Bearer {old_login.json()['access_token']}"}
+
+    delivered = []
+    monkeypatch.setattr(auth_api, "validate_password_reset_delivery", lambda: None)
+    monkeypatch.setattr(auth_api, "send_password_reset_email", lambda recipient, token: delivered.append(token))
+    requested = client.post("/auth/password-reset/request", json={"email": email})
+    assert requested.status_code == 202 and len(delivered) == 1
+
+    reset = client.post("/auth/password-reset/confirm", json={
+        "token": delivered[0],
+        "new_password": "New@Password123",
+    })
+    assert reset.status_code == 200, reset.text
+    assert client.get("/auth/me", headers=old_headers).status_code == 401
+    assert client.post("/auth/password-reset/confirm", json={
+        "token": delivered[0],
+        "new_password": "Another@Password123",
+    }).status_code == 400
+    assert client.post("/auth/login", json={
+        "email": email,
+        "password": "New@Password123",
+    }).status_code == 200
+
+
+def test_password_reset_is_unavailable_when_smtp_is_not_configured(client, monkeypatch):
+    from backend.app.api import auth as auth_api
+    from backend.app.services.password_reset import PasswordResetDeliveryError
+
+    monkeypatch.setattr(
+        auth_api,
+        "validate_password_reset_delivery",
+        lambda: (_ for _ in ()).throw(PasswordResetDeliveryError("Password recovery email delivery is not configured.")),
+    )
+    response = client.post("/auth/password-reset/request", json={"email": _unique_email()})
+    assert response.status_code == 503
+    assert "not configured" in response.json()["detail"]
