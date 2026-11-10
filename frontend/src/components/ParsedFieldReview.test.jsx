@@ -9,12 +9,12 @@ describe("ParsedFieldReview", () => {
     const fact = { id: 4, category: "skill", extracted_value: "Python", effective_value: "Python", review_status: "unreviewed", extraction_status: "detected", evidence_excerpt: "Built Python APIs", page_number: 1 }
     render(<ParsedFieldReview facts={[fact]} onReviewFact={onReviewFact} onCorrectionChange={onCorrectionChange} />)
     expect(screen.getByRole("heading", { name: "Skills and technologies" })).toBeTruthy()
-    expect(screen.getByText("Built Python APIs")).toBeInTheDocument()
+    expect(screen.getByText("Built Python APIs")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
     expect(onReviewFact).toHaveBeenCalledWith(fact, "confirm")
   })
   it("shows an honest empty state", () => {
     render(<ParsedFieldReview facts={[]} />)
-    expect(screen.getByText(/No facts could be extracted/)).toBeInTheDocument()
+    expect(screen.getByText(/No facts could be extracted/)).toBeTruthy()
   })
 })
