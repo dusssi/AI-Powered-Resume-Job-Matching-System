@@ -76,6 +76,21 @@ describe("Recruiter dashboard", () => {
     expect(screen.getByText("Persisted eligible applications.")).toBeTruthy()
   })
 
+  it("shows recent recruiter activity using only a pseudonymous candidate reference", async () => {
+    recruiter.getRecruiterActivity.mockResolvedValue([{
+      application_id: 44,
+      job_posting_id: 3,
+      job_title: "Senior Backend Engineer",
+      candidate_reference: "12345678-1234-4234-8234-123456789abc",
+      status: "interview",
+      activity_at: "2026-11-10T10:00:00Z",
+    }])
+    renderDashboard()
+    expect(await screen.findByText("Application moved to interview")).toBeTruthy()
+    expect(screen.getByText(/Candidate reference 12345678/)).toBeTruthy()
+    expect(screen.queryByText(/candidate@example/i)).toBeNull()
+  })
+
   it("shows an honest empty state and opens the create form", async () => {
     recruiter.listJobPostings.mockResolvedValue([])
     renderDashboard()
