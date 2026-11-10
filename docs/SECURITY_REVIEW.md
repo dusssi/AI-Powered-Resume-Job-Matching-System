@@ -53,3 +53,16 @@ Reviewed active Sprint 3 source at `6df1798` and the implementation branch chang
 ## Production security gate
 
 Before production, complete rate limits, account recovery, secret/dependency scans, protected file storage, retention/deletion, TLS/headers, backup encryption, audit review, blind-hiring field tests, Copilot prompt-injection tests and a documented incident/revocation procedure.
+
+
+## 2026-11-10 follow-up controls
+
+The following implementation hardening is included in the follow-up authentication and resume-safety work:
+
+- Logout returns HTTP 204 with an explicit \`Cache-Control: no-store\` response header after token-version revocation.
+- The password-reset page captures the one-time token in component state and replaces the current URL without the query string before the user interacts with the form.
+- The frontend response policy is \`Referrer-Policy: no-referrer\`, preventing reset-link query tokens from being propagated in Referer headers.
+- The resume upload route resolves the authenticated user ID through the shared auth dependency. Scanned-page detection checks PDF image resources, image text blocks, content streams and vector drawings before bounded OCR.
+- Login rate-limit tests use a syntactically valid but unknown email so validation does not short-circuit the authentication/rate-limit behavior.
+
+These controls do not establish production readiness. The in-memory rate limiter remains process-local and must be paired with a shared gateway or distributed store for multi-worker deployments. Password-reset email delivery still requires environment-specific SMTP configuration and verification. OCR remains bounded and requires Tesseract on the runtime host; broad real-world extraction accuracy has not been independently measured. Production deployment, TLS, cloud storage, and existing-database migration adoption remain unapproved and unverified.
