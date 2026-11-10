@@ -95,6 +95,15 @@ jobs:
         run: |
           python backend/scripts/audit_postgres_schema_readonly.py --output /tmp/careermatch-schema-audit.json
           python -c "import json; r=json.load(open('/tmp/careermatch-schema-audit.json')); assert r['database']['transaction_read_only'] == 'on'; assert r['migration_ledger']['exists']; assert len(r['tables']) > 0; assert len(r['constraints']) >= len(r['foreign_keys']); print('Read-only schema audit verified:', len(r['tables']), 'tables,', len(r['constraints']), 'constraints,', len(r['foreign_keys']), 'foreign keys')"
+      - name: Verify read-only schema comparison against identical CI catalog
+        env:
+          POSTGRES_SCHEMA_COMPARE_SOURCE_URL: postgresql://postgres:postgres@localhost:5432/careermatch_test
+          POSTGRES_SCHEMA_COMPARE_SOURCE_EXPECTED_DATABASE: careermatch_test
+          POSTGRES_SCHEMA_COMPARE_TARGET_URL: postgresql://postgres:postgres@localhost:5432/careermatch_test
+          POSTGRES_SCHEMA_COMPARE_TARGET_EXPECTED_DATABASE: careermatch_test
+        run: |
+          python backend/scripts/compare_postgres_schemas_readonly.py --output /tmp/careermatch-schema-comparison.json
+          python -c "import json; r=json.load(open('/tmp/careermatch-schema-comparison.json')); assert r['summary']['schema_equal']; assert r['transaction_read_only'] == {'source': 'on', 'target': 'on'}; print('Read-only schema comparison verified:', r['summary'])"
       - name: Run aggregate-only read-only PostgreSQL data-integrity audit
         env:
           POSTGRES_DATA_AUDIT_URL: postgresql://postgres:postgres@localhost:5432/careermatch_test
