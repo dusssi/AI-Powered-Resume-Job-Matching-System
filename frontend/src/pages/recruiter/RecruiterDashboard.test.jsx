@@ -10,6 +10,7 @@ vi.mock("../../services/recruiterService", async (importOriginal) => ({
   ...await importOriginal(),
   listJobPostings: vi.fn(),
   getRecruiterAnalytics: vi.fn(),
+  getRecruiterActivity: vi.fn(),
   createJobPosting: vi.fn(),
   updateJobPosting: vi.fn(),
   deleteJobPosting: vi.fn(),
@@ -26,6 +27,7 @@ function renderDashboard() {
 beforeEach(() => {
   vi.resetAllMocks()
   recruiter.listJobPostings.mockResolvedValue([makeJob()])
+  recruiter.getRecruiterActivity.mockResolvedValue([])
   recruiter.getRecruiterAnalytics.mockResolvedValue({
     generated_at: "2026-11-08T00:00:00Z",
     jobs: { total: 1, active: 1 },
