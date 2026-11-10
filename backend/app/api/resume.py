@@ -16,8 +16,8 @@ from ..config import (
 from ..database.connection import get_db
 from ..models.resume import Resume
 from ..models.user import User
-from ..services.auth import get_current_user
-from ..services.rate_limit import limit_resume_upload_id
+from ..services.auth import get_current_user_id
+from ..services.rate_limit import limit_resume_upload
 from ..services.resume_evidence import persist_resume_evidence
 
 
