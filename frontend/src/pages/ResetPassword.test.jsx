@@ -7,7 +7,7 @@ import { confirmPasswordReset } from "../services/api"
 vi.mock("../services/api", () => ({ confirmPasswordReset: vi.fn() }))
 
 function renderReset() {
-  return render(<MemoryRouter initialEntries={["/reset-password?token=one-time-token-value-1234567890"]}>
+  return render(<MemoryRouter initialEntries={["/reset-password?token=one-time-token-value-12345678901"]}>
     <Routes>
       <Route path="/reset-password" element={<ResetPassword />} />
       <Route path="/login" element={<p>Password reset complete</p>} />
@@ -32,6 +32,6 @@ describe("ResetPassword", () => {
     fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "New@Password123" } })
     fireEvent.click(screen.getByRole("button", { name: "Update password" }))
     await waitFor(() => expect(screen.getByText("Password reset complete")).toBeInTheDocument())
-    expect(confirmPasswordReset).toHaveBeenCalledWith("one-time-token-value-1234567890", "New@Password123")
+    expect(confirmPasswordReset).toHaveBeenCalledWith("one-time-token-value-12345678901", "New@Password123")
   })
 })
