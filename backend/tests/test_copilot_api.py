@@ -205,3 +205,47 @@ def test_conversation_history_and_delete_are_user_scoped(client):
     assert allowed_delete.status_code == 204
     missing = client.get(f"/copilot/conversations/{conversation_id}", headers=_auth(owner))
     assert missing.status_code == 404
+
+
+def test_chat_returns_and_persists_safe_context_source_summaries(client, monkeypatch):
+    from backend.app.api import copilot as copilot_api
+    from backend.app.services.copilot_orchestrator import ModelToolCall, ModelTurn
+
+    user = _seed_user()
+    resume = _seed_resume(user)
+
+    class FakeModel:
+        def __init__(self):
+            self.calls = 0
+
+        def complete(self, *, messages, tools):
+            self.calls += 1
+            if self.calls == 1:
+                return ModelTurn(tool_calls=(
+                    ModelToolCall("get_resume_summary", {"resume_id": resume.id}),
+                ))
+            return ModelTurn(text="I reviewed your saved resume metadata.")
+
+    monkeypatch.setattr(copilot_api, "OpenAICompatibleAdapter", FakeModel)
+    response = client.post(
+        "/copilot/chat",
+        headers=_auth(user),
+        json={"message": "Summarize my resume"},
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["tool_calls_used"] == 1
+    assert body["context_sources"][0]["label"] == "Your resume"
+    assert body["context_sources"][0]["status"] == "available"
+    assert "Extracted skills referenced: 2" in body["context_sources"][0]["details"]
+    assert "Python" not in str(body["context_sources"])
+    assert "extracted_text" not in str(body["context_sources"])
+
+    history = client.get(
+        f"/copilot/conversations/{body['conversation_id']}",
+        headers=_auth(user),
+    )
+    assert history.status_code == 200, history.text
+    assistant_message = history.json()["messages"][-1]
+    assert assistant_message["context_sources"] == body["context_sources"]
