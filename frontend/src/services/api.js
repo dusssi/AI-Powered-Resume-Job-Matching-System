@@ -1,10 +1,13 @@
 import { apiUrl } from "./apiConfig"
 import { notifySessionExpired } from "./authService"
 
-async function request(path, { method = "GET", headers = {}, body, errorMessage, authenticated = true } = {}) {
+async function request(path, { method = "GET", headers = {}, body, errorMessage, authenticated = true, signal } = {}) {
   let response
-  try { response = await fetch(apiUrl(path), { method, headers, ...(body !== undefined ? { body } : {}) }) }
-  catch { throw new Error("Unable to reach the server. Check your connection and try again.") }
+  try { response = await fetch(apiUrl(path), { method, headers, ...(body !== undefined ? { body } : {}), ...(signal ? { signal } : {}) }) }
+  catch (error) {
+    if (error?.name === "AbortError") throw error
+    throw new Error("Unable to reach the server. Check your connection and try again.")
+  }
   const text = await response.text()
   let data = null
   if (text) { try { data = JSON.parse(text) } catch { data = null } }
