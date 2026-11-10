@@ -16,8 +16,8 @@ from ..config import (
 from ..database.connection import get_db
 from ..models.resume import Resume
 from ..models.user import User
-from ..services.auth import get_current_user
-from ..services.rate_limit import limit_resume_upload_id
+from ..services.auth import get_current_user_id
+from ..services.rate_limit import limit_resume_upload
 from ..services.resume_evidence import persist_resume_evidence
 
 
@@ -116,7 +116,7 @@ def _extract_resume_text(data: bytes, filename: str) -> str:
     return "\n".join(text for _page, text in _extract_resume_pages(data, filename)).strip()
 
 
-@router.post("/upload", dependencies=[Depends(limit_resume_upload_id)])
+@router.post("/upload", dependencies=[Depends(limit_resume_upload)])
 async def upload_resume(
     file: UploadFile = File(...),
     user_id: int = Depends(get_current_user_id),
