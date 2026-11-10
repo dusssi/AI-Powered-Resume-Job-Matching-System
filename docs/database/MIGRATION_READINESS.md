@@ -86,3 +86,14 @@ This is operational friction, not remote-host authorization. It does not make de
 ## Exit criteria
 
 Readiness becomes READY only when the exact target is backed up, restored in isolation, fully reconciled, adoption is reproducible, data invariants pass, application checks pass, and target/change window are explicitly approved.
+
+## Follow-up migrations added after the legacy audit snapshot
+
+The original restored-database audit snapshot was taken against the 13-file migration chain then present. The current implementation branch adds two later additive migrations:
+
+- 20261116_copilot_context_sources.sql
+- 20261117_auth_security_lifecycle.sql
+
+The current chain therefore contains 15 migration files. Neither new migration has been applied to the restored legacy audit database. The new reference-versus-target comparator in backend/scripts/compare_postgres_schemas_readonly.py can compare a freshly migrated disposable reference database with that restored copy without modifying either database.
+
+The presence of these new migration files does not make the restored legacy database ready. Continue to treat its missing migration ledger and schema drift as blockers until the isolated comparison, data review, rehearsal and explicit adoption approval are complete.
