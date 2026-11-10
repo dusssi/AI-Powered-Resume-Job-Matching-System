@@ -36,3 +36,13 @@ Do not apply the fresh-database migration chain to a populated database with mis
 ## Local development
 
 Without SMTP variables, the request endpoint returns HTTP 503 with a configuration message. This is intentional: the UI must not claim an email was sent when delivery is unavailable. Automated tests mock the delivery boundary and verify token storage, expiry/use semantics and session revocation without sending real email.
+
+## Authentication request throttling
+
+The API applies process-local sliding-window limits by client address:
+
+- Login: 10 attempts per 5 minutes.
+- Registration: 5 attempts per hour.
+- Password-reset requests: 5 attempts per 15 minutes, plus the 60-second per-account email cooldown.
+
+The response is HTTP 429 with a `Retry-After` header when a window is exceeded. This limiter protects a single application process. Multi-worker or horizontally scaled production deployments must also configure a shared Redis/API-gateway/WAF rate limit; do not treat the in-memory limiter as a distributed security boundary. Configure proxy-header trust narrowly so client addresses cannot be spoofed by arbitrary forwarded headers.
