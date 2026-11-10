@@ -72,6 +72,23 @@ def main() -> None:
         assert stored_context == [{"tool_name": "get_resume_summary", "label": "Your resume", "status": "available"}]
         print("PASS Copilot context-source summaries persist as JSON")
 
+        token_version = connection.execute(
+            "SELECT token_version FROM users WHERE id=%s", (user_id,)
+        ).fetchone()[0]
+        assert token_version == 0
+        reset_hash = "a" * 64
+        connection.execute(
+            "INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) "
+            "VALUES (%s, %s, CURRENT_TIMESTAMP + INTERVAL '30 minutes')",
+            (user_id, reset_hash),
+        )
+        stored_reset = connection.execute(
+            "SELECT user_id, token_hash, used_at FROM password_reset_tokens WHERE token_hash=%s",
+            (reset_hash,),
+        ).fetchone()
+        assert stored_reset == (user_id, reset_hash, None)
+        print("PASS auth token-version and password-reset token schema")
+
         resume_id = connection.execute(
             """
             INSERT INTO resumes(user_id, filename, file_path)
