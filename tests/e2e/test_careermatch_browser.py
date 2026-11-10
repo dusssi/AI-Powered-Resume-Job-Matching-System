@@ -298,7 +298,9 @@ def test_candidate_can_apply_and_recruiter_can_review_in_a_real_browser():
                 candidate_page.get_by_role("heading", name="Applications")
             ).to_be_visible()
             expect(
-                candidate_page.get_by_text(scenario["job_title"])
+                candidate_page.get_by_role(
+                    "cell", name=scenario["job_title"], exact=True
+                )
             ).to_be_visible(timeout=60_000)
             expect(
                 candidate_page.get_by_text(re.compile("Applied", re.IGNORECASE))
