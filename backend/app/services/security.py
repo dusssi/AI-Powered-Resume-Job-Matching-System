@@ -57,6 +57,7 @@ def create_access_token(
     user_id: int,
     email: str,
     role: str | None = None,
+    token_version: int = 0,
 ) -> str:
     expire = datetime.now(timezone.utc) + timedelta(
         minutes=ACCESS_TOKEN_EXPIRE_MINUTES
@@ -66,6 +67,7 @@ def create_access_token(
         "sub": str(user_id),
         "email": email,
         "exp": expire,
+        "ver": token_version,
     }
 
     # The role claim is a convenience copy for the frontend. It is
