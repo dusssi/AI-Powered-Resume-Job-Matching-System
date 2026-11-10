@@ -15,6 +15,7 @@ from ..schemas.auth import (
     PasswordResetRequest, PasswordResetConfirm,
 )
 from ..services.auth import get_current_user
+from ..services.rate_limit import limit_auth_login, limit_auth_register, limit_password_reset_request
 from ..services.password_reset import (
     PasswordResetDeliveryError, send_password_reset_email,
     validate_password_reset_delivery,
@@ -28,7 +29,7 @@ def _user_out(user: User) -> AuthUserOut:
     return AuthUserOut(user_id=user.id, name=user.name, email=user.email, role=user.role)
 
 
-@router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED, dependencies=[Depends(limit_auth_register)])
 def register_user(data: RegisterRequest, db: Session = Depends(get_db)):
     name = data.name.strip()
     email = str(data.email).strip().lower()
@@ -45,7 +46,7 @@ def register_user(data: RegisterRequest, db: Session = Depends(get_db)):
     return RegisterResponse(message="Account created successfully.", user=_user_out(user))
 
 
-@router.post("/login", response_model=LoginResponse)
+@router.post("/login", response_model=LoginResponse, dependencies=[Depends(limit_auth_login)])
 def login_user(data: LoginRequest, db: Session = Depends(get_db)):
     email = str(data.email).strip().lower()
     user = db.scalar(select(User).where(User.email == email))
@@ -73,7 +74,7 @@ def logout(response: Response, user: User = Depends(get_current_user), db: Sessi
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.post("/password-reset/request", status_code=status.HTTP_202_ACCEPTED)
+@router.post("/password-reset/request", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(limit_password_reset_request)])
 def request_password_reset(data: PasswordResetRequest, response: Response, db: Session = Depends(get_db)):
     """Send a one-time reset link without disclosing whether an account exists."""
     response.headers["Cache-Control"] = "no-store"
