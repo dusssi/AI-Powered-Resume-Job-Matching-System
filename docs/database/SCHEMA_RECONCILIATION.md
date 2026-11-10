@@ -154,3 +154,7 @@ finally {
 An exit code of 1 means schema differences were found and the JSON report was still written; it is not a migration failure. Review the report before proposing any legacy adoption steps. This process creates schema objects only in the new reference database; it does not modify careermatch_audit or the project database volume. Never use an existing populated database as the reference target.
 
 The comparator does not establish data compatibility or migration semantics. After schema differences are reviewed, row-level integrity and application behavior still require separate testing on disposable copies.
+
+## Migration-chain snapshot note
+
+The 13-file list and missing-ledger finding above describe the original audit snapshot. The implementation branch subsequently added 20261116_copilot_context_sources.sql and 20261117_auth_security_lifecycle.sql. The current migration chain contains 15 files; these two later migrations are not represented in the old restored audit copy and have not been applied to it. Use the new read-only comparator and a fresh disposable reference database to review the complete current chain.
