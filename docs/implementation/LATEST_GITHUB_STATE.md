@@ -1,10 +1,10 @@
 # Latest GitHub Repository State
 
-**Retrieved:** 2026-11-10 18:02 UTC
-**Live PR #59 head at retrieval:** `a25a7a486bcb30904b7d6d53a9a5b0479f66bdd4` (`test/browser-e2e-and-frontend-integration-2026-11-10`)
+**Retrieved:** 2026-11-10 18:13 UTC
+**Live PR #59 head:** `94e1ad5cb3c1e73e835d1cbc0a8ad686978c079f` (`test/browser-e2e-and-frontend-integration-2026-11-10`)
 **Repository:** [dusssi/AI-Powered-Resume-Job-Matching-System](https://github.com/dusssi/AI-Powered-Resume-Job-Matching-System)
 
-This snapshot follows `git fetch origin --prune`; fetched remote refs and live GitHub metadata are the source of truth. PR #59 is the current continuation. Run #165 passed backend, frontend, PostgreSQL, dependency and container jobs and exercised the browser journey on Ubuntu 24.04. Two broad E2E locators have been corrected. The journey then stopped at the recruiter candidate name because the text matched both a heading and a summary paragraph. The test now targets the exact heading; this correction is local and not yet pushed at this snapshot.
+This snapshot follows `git fetch origin --prune`; fetched remote refs and live GitHub metadata are the source of truth. PR #59 is the current continuation. Run #166 passed all six jobs, including the real-browser candidate-to-recruiter journey on Ubuntu 24.04. Backend, frontend, PostgreSQL, dependency, Docker, and browser E2E checks passed.
 
 ## Checkpoint comparison
 
@@ -12,22 +12,22 @@ This snapshot follows `git fetch origin --prune`; fetched remote refs and live G
 |---|---|---|
 | Default branch | `develop` | `develop`, `9691745ef5298dcc63bacf455a78d903ddfe05ed` |
 | Implementation branch | `implementation/complete-remaining-work-2026-11-10` | PR #58 auth/OCR fixes followed by PR #59 browser E2E and recruiter workspace integration |
-| Latest commit | `487d8b7...` | PR #59 head `a25a7a486bcb30904b7d6d53a9a5b0479f66bdd4`; #165 passed all prerequisites and failed one recruiter locator |
+| Latest commit | `487d8b7...` | PR #59 head `94e1ad5cb3c1e73e835d1cbc0a8ad686978c079f`; #166 passed all six jobs |
 | Latest PR | #57 | #59, open draft, based on `fix/auth-ocr-reset-security-2026-11-10` |
 | PR stack | #53 -> #54 -> #56 -> #57 | #53 -> #54 -> #58 -> #59. #55 is closed as superseded; #56 is an older fix branch; #57 is the earlier E2E attempt recreated on the latest base by #59. |
-| Latest CI | #157 / #158 | #165 for PR #59 reached recruiter review and failed a strict locator; #161 for PR #58 passed all five jobs |
-| Backend | Pending | #165 backend suite passed |
-| Frontend | Historical status | #165 frontend suite passed (253 tests); lint and build passed |
-| PostgreSQL | Historical status | #165 migration integration and read-only schema/data audits passed |
-| Docker | Pending | #165 backend and frontend container builds passed |
-| Browser E2E | Pending | Candidate application and status checks passed; recruiter name locator was ambiguous. Exact heading locator fix is local. |
+| Latest CI | #157 / #158 | #166 for PR #59 passed |
+| Backend | Pending | #166 backend suite passed |
+| Frontend | Historical status | #166 frontend suite passed (253 tests); lint and build passed |
+| PostgreSQL | Historical status | #166 migration integration and read-only schema/data audits passed |
+| Docker | Pending | #166 backend and frontend container builds passed |
+| Browser E2E | Pending | #166 candidate upload, review, application submission, recruiter status update, and candidate tracker refresh passed |
 
 ## Local checkout and preservation
 
 - Remote: `https://github.com/dusssi/AI-Powered-Resume-Job-Matching-System.git`.
 - Initial checkout was detached at `4ce7babf71fea1c4af551ca8764d54e247117f15` (PR #53 head).
 - Four untracked local artifacts were present and left untouched: `.env.supabase-backup`, `backend_migrations.zip`, `postgres-data-integrity-audit.json`, and `postgres-schema-audit.json`.
-- After fetching and inspecting refs, the checkout moved to PR #58 and then PR #59. The #58 state-report commit was merged into #59. The `getResumeEvidence` numeric ID correction, Ubuntu 24.04 runner pin, exact job-cell locator and status-control assertions were pushed. The exact recruiter heading locator is local. No reset, rebase, force-push, or shared history rewrite was performed.
+- After fetching and inspecting refs, the checkout moved to PR #58 and then PR #59. The #58 state-report commit was merged into #59. The `getResumeEvidence` numeric ID correction, Ubuntu 24.04 runner pin, and exact E2E locators were pushed. No reset, rebase, force-push, or shared history rewrite was performed.
 - The implementation branch is 7 commits ahead of `implementation/complete-remaining-work-2026-11-10`. `develop` and that implementation branch diverge (3 commits unique to `develop`, 320 unique to the implementation branch); the implementation base is not a descendant of current `develop`.
 - GitHub listed no releases. The local tag list was empty.
 
@@ -51,10 +51,11 @@ PR #58 is seven commits ahead of its #54 base. PR #59 carries forward useful bro
 
 ## CI evidence
 
-Failed logs were fetched for runs #157, #158, #160, #162, #163, #164 and #165. Run #165 produced a `careermatch-browser-e2e-artifacts` archive with browser screenshots/service logs and two Docker Buildx metadata artifacts.
+Failed logs were fetched for runs #157, #158, #160, #162, #163, #164 and #165. Run #166 succeeded and produced two Docker Buildx metadata artifacts plus the browser E2E artifacts archive.
 
 | Run | PR / SHA | Result | Job evidence |
 |---|---|---|---|
+| #166 | #59 / `94e1ad5...` | Success | Backend tests, frontend lint/tests/build (253 tests), PostgreSQL migrations and read-only audits, dependency audit, both container builds, and real-browser candidate/recruiter E2E all passed. |
 | #165 | #59 / `a25a7a4...` | Failure | Backend, frontend (253 tests), PostgreSQL migration/audits, dependency audit and both container builds passed. Browser environment and candidate application journey worked. The recruiter candidate-name text locator matched both the profile heading and summary paragraph. Exact heading locator fix is local; Python syntax check passes. |
 | #164 | #59 / `d7c775e...` | Failure | All prerequisites passed. Browser job ran on Ubuntu 24.04, but the broad `Applied` text locator matched a filter option, table heading and status option. Status-control value assertions were added in #165. |
 | #163 | #59 / `da81120...` | Failure | All prerequisites passed. Browser app setup succeeded on Ubuntu 24.04, then the job-title locator matched a table cell and screen-reader label. Replaced with an exact table-cell locator in #164. |
@@ -66,7 +67,7 @@ Failed logs were fetched for runs #157, #158, #160, #162, #163, #164 and #165. R
 | #157 | #54 / `487d8b7...` | Failure | Backend tests failed twice: login rate-limit validation returned 422 instead of 401, and scanned-PDF OCR extracted no text (2 failed, 613 passed). Frontend, PostgreSQL, dependency audit and Docker builds passed. |
 | #153 | #56 / `1f81173...` | Failure | Older superseded fix branch run |
 
-Runs #159 and #161 passed all jobs on PR #58. Run #165 passed every prerequisite on PR #59, reached recruiter review, and stopped at the duplicate candidate-name match. A new run must confirm the exact-heading locator and complete the recruiter status update and candidate tracker refresh. The `develop` head had no run among the latest 100 listed workflow runs; its commit status endpoint reported pending with no statuses.
+Runs #159 and #161 passed all jobs on PR #58. Run #166 passed all six jobs on PR #59, including candidate-to-recruiter browser E2E. The `develop` head had no run among the latest 100 listed workflow runs; its commit status endpoint reported pending with no statuses.
 
 ## Documentation and requirements check
 
@@ -81,6 +82,6 @@ Several status and security documents retain older snapshots and verification cl
 - **Resolved frontend regression:** URL resume IDs are converted to numbers before `getResumeEvidence`; focused test (6 passed), full frontend suite (253 passed), lint and build pass.
 - **Resolved browser runner issue:** E2E job uses Ubuntu 24.04, supported by pinned Playwright.
 - **Resolved candidate tracker assertions:** exact job cell and status control values avoid broad text matches.
-- **Current browser test correction:** use the exact recruiter candidate heading instead of text that also occurs in the candidate summary.
-- **Outstanding verification:** push the exact-heading locator fix and confirm the browser E2E job passes.
+- **Browser E2E:** the complete candidate and recruiter journey passed in GitHub Actions run #166.
+- **Outstanding verification:** none for the checks in this snapshot.
 - **Local preservation:** the four pre-existing untracked artifacts remain untouched.
