@@ -40,7 +40,7 @@ Production deployment is **not configured or verified** in the audited branch. D
 - Secure file storage and retention/deletion policy.
 - Adzuna and Copilot provider secrets configured server-side.
 - CI/CD with required checks and protected deployment environments.
-- Rate limiting, monitoring, structured redacted logs and alerting.
+- Shared rate limiting at the API gateway/WAF or Redis-backed store (the application auth limiter is process-local and is not sufficient across multiple workers), monitoring, structured redacted logs and alerting.
 - Migration runbook and rollback/recovery rehearsal.
 - Post-deploy auth, upload, matching, application, recruiter privacy and health smoke tests.
 
