@@ -34,6 +34,33 @@ export async function loginUser(payload) {
     authenticated: false,
   })
 }
+export function requestPasswordReset(email) {
+  return request("/auth/password-reset/request", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+    authenticated: false,
+    errorMessage: "Password reset request failed.",
+  })
+}
+export function confirmPasswordReset(token, newPassword) {
+  return request("/auth/password-reset/confirm", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token, new_password: newPassword }),
+    authenticated: false,
+    errorMessage: "Password reset failed.",
+  })
+}
+export async function logoutUser() {
+  const token = localStorage.getItem("access_token")
+  if (!token) return null
+  return request("/auth/logout", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    errorMessage: "Sign out could not be confirmed by the server.",
+  })
+}
 export async function getCurrentUser() {
   const token = localStorage.getItem("access_token")
   if (!token) throw new Error("You must be logged in to view your account.")
