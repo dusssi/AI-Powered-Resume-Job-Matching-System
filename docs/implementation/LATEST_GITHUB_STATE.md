@@ -1,10 +1,10 @@
 # Latest GitHub Repository State
 
-**Retrieved:** 2026-11-10 17:34 UTC
-**Live PR #59 head at retrieval:** `da8112092d920dcc5c8cf1ce44d7a84d1e98a6d0` (`test/browser-e2e-and-frontend-integration-2026-11-10`)
+**Retrieved:** 2026-11-10 17:46 UTC
+**Live PR #59 head at retrieval:** `d7c775e68f2762d54f8a7e5d89b0a7d0a0b584e8` (`test/browser-e2e-and-frontend-integration-2026-11-10`)
 **Repository:** [dusssi/AI-Powered-Resume-Job-Matching-System](https://github.com/dusssi/AI-Powered-Resume-Job-Matching-System)
 
-This snapshot follows `git fetch origin --prune`; fetched remote refs and live GitHub metadata are the source of truth. PR #59 is the latest continuation. Run #163 passed backend, frontend, PostgreSQL, dependency, and container jobs, and the browser job successfully installed Chromium and reached the full browser journey. The E2E assertion then failed because a text locator matched both the job-title cell and a screen-reader status label. The test now targets the exact table cell locally; this fix is not yet pushed at this snapshot.
+This snapshot follows `git fetch origin --prune`; fetched remote refs and live GitHub metadata are the source of truth. PR #59 is the current continuation. Run #164 passed backend, frontend, PostgreSQL, dependency and container jobs, then reached the browser workflow. The candidate application status assertion failed because a broad `Applied` text locator matched the filter option, a table header, and the status option. The test now checks the value of the uniquely labeled application status control; this correction is local and not yet pushed.
 
 ## Checkpoint comparison
 
@@ -12,22 +12,22 @@ This snapshot follows `git fetch origin --prune`; fetched remote refs and live G
 |---|---|---|
 | Default branch | `develop` | `develop`, `9691745ef5298dcc63bacf455a78d903ddfe05ed` |
 | Implementation branch | `implementation/complete-remaining-work-2026-11-10` | PR #58 auth/OCR fixes followed by PR #59 browser E2E and recruiter workspace integration |
-| Latest commit | `487d8b7...` | PR #59 head `da8112092d920dcc5c8cf1ce44d7a84d1e98a6d0`; run #163 passed all prerequisites and failed one browser assertion |
+| Latest commit | `487d8b7...` | PR #59 head `d7c775e68f2762d54f8a7e5d89b0a7d0a0b584e8`; #164 passed all prerequisites and failed one browser assertion |
 | Latest PR | #57 | #59, open draft, based on `fix/auth-ocr-reset-security-2026-11-10` |
 | PR stack | #53 -> #54 -> #56 -> #57 | #53 -> #54 -> #58 -> #59. #55 is closed as superseded; #56 is an older fix branch; #57 is the earlier E2E attempt recreated on the latest base by #59. |
-| Latest CI | #157 / #158 | #163 for PR #59 reached the browser test and failed on a strict locator; #161 for PR #58 passed all five jobs |
-| Backend | Pending | #163 backend suite passed |
-| Frontend | Historical status | #163 frontend suite passed (253 tests); lint and build passed |
-| PostgreSQL | Historical status | #163 migration integration and read-only schema/data audits passed |
-| Docker | Pending | #163 backend and frontend container builds passed |
-| Browser E2E | Pending | Chromium install and app setup passed; browser journey failed on an ambiguous text locator. The corrected exact-cell locator is local. |
+| Latest CI | #157 / #158 | #164 for PR #59 reached the browser test and failed on a broad status-text locator; #161 for PR #58 passed all five jobs |
+| Backend | Pending | #164 backend suite passed |
+| Frontend | Historical status | #164 frontend suite passed (253 tests); lint and build passed |
+| PostgreSQL | Historical status | #164 migration integration and read-only schema/data audits passed |
+| Docker | Pending | #164 backend and frontend container builds passed |
+| Browser E2E | Pending | Chromium and app setup passed; browser journey failed on an ambiguous status assertion. The status-control assertion fix is local. |
 
 ## Local checkout and preservation
 
 - Remote: `https://github.com/dusssi/AI-Powered-Resume-Job-Matching-System.git`.
 - Initial checkout was detached at `4ce7babf71fea1c4af551ca8764d54e247117f15` (PR #53 head).
 - Four untracked local artifacts were present and left untouched: `.env.supabase-backup`, `backend_migrations.zip`, `postgres-data-integrity-audit.json`, and `postgres-schema-audit.json`.
-- After fetching and inspecting refs, the checkout moved to PR #58 and then PR #59. The #58 state-report commit was merged into the #59 branch. The `getResumeEvidence` numeric ID correction and Ubuntu 24.04 runner pin were pushed; the exact-cell E2E locator correction is currently local. No reset, rebase, force-push, or shared history rewrite was performed.
+- After fetching and inspecting refs, the checkout moved to PR #58 and then PR #59. The #58 state-report commit was merged into #59. The `getResumeEvidence` numeric ID correction and Ubuntu 24.04 runner pin were pushed. The status-control E2E correction is local. No reset, rebase, force-push, or shared history rewrite was performed.
 - The implementation branch is 7 commits ahead of `implementation/complete-remaining-work-2026-11-10`. `develop` and that implementation branch diverge (3 commits unique to `develop`, 320 unique to the implementation branch); the implementation base is not a descendant of current `develop`.
 - GitHub listed no releases. The local tag list was empty.
 
@@ -45,26 +45,27 @@ The required PRs and related migration predecessors were checked for metadata, c
 | #56 | Open / draft | `implementation/complete-remaining-work-2026-11-10` <- `fix/reset-token-and-remaining-ui-regressions-2026-11-10` (`a4349ff...`) | Reported not mergeable | Older auth/OCR fix branch |
 | #57 | Open / draft | `fix/reset-token-and-remaining-ui-regressions-2026-11-10` <- `test/full-browser-e2e-and-recruiter-workspace-2026-11-10` (`6f20c1b...`) | Reported not mergeable | Earlier browser E2E and recruiter workspace attempt; CI failed |
 | #58 | Open / draft | `implementation/complete-remaining-work-2026-11-10` <- `fix/auth-ocr-reset-security-2026-11-10` (`1dcac4f...`) | Reported mergeable | Auth/OCR hardening before #59 |
-| #59 | Open / draft | `fix/auth-ocr-reset-security-2026-11-10` <- `test/browser-e2e-and-frontend-integration-2026-11-10` (`da81120...`) | Reported mergeable | Newest PR; browser E2E and recruiter workspace work on the current fix base |
+| #59 | Open / draft | `fix/auth-ocr-reset-security-2026-11-10` <- `test/browser-e2e-and-frontend-integration-2026-11-10` (`d7c775e...`) | Reported mergeable | Newest PR; browser E2E and recruiter workspace work on the current fix base |
 
 PR #58 is seven commits ahead of its #54 base. PR #59 carries forward useful browser E2E and recruiter workspace work from #57 on the latest fix base. The old #57 branch remains intact.
 
 ## CI evidence
 
-Failed logs were fetched for runs #157, #158, #160, #162, and #163. Run #163 produced the `careermatch-browser-e2e-artifacts` archive with browser screenshots/service logs and two Docker Buildx metadata artifacts.
+Failed logs were fetched for runs #157, #158, #160, #162, #163 and #164. Run #164 produced a `careermatch-browser-e2e-artifacts` archive with browser screenshots/service logs and two Docker Buildx metadata artifacts.
 
 | Run | PR / SHA | Result | Job evidence |
 |---|---|---|---|
-| #163 | #59 / `da81120...` | Failure | Backend, frontend (253 tests), PostgreSQL migrations and read-only audits, dependency audit, and both container builds passed. Chromium installed on Ubuntu 24.04. Browser journey failed at the candidate tracker title assertion: the text locator matched both a table cell and a screen-reader label. The exact-cell locator fix is local and `py_compile` passes. |
-| #162 | #59 / `e5615dd...` | Failure | Backend, frontend, PostgreSQL, dependency audit and both container builds passed. Browser setup initially failed because `ubuntu-latest` resolved to Ubuntu 26.04, unsupported by Playwright 1.56.1. The job runner was pinned to Ubuntu 24.04 in #163. |
+| #164 | #59 / `d7c775e...` | Failure | Backend, frontend (253 tests), PostgreSQL migrations and read-only audits, dependency audit, and both container builds passed. Chromium installed on Ubuntu 24.04 and the application journey ran. The candidate application assertion matched multiple `Applied` labels/options; the status-select assertion fix is local and `py_compile` passes. |
+| #163 | #59 / `da81120...` | Failure | All prerequisite jobs passed. Browser app setup succeeded on Ubuntu 24.04, then the job-title text locator matched both a table cell and a screen-reader label. Replaced with an exact job-title cell locator in #164. |
+| #162 | #59 / `e5615dd...` | Failure | Backend, frontend, PostgreSQL, dependency audit and both container builds passed. Browser setup failed because `ubuntu-latest` resolved to Ubuntu 26.04, unsupported by Playwright 1.56.1. Pinned the E2E runner to Ubuntu 24.04 in #163. |
 | #161 | #58 / `85b6afa...` | Success | Documentation-only follow-up on the #159 baseline; all five CI jobs passed. |
-| #160 | #59 / `e0dea99...` | Failure | Frontend tests had 1 failure and 252 passes: `getResumeEvidence` received string `"7"` instead of numeric `7`. Backend, PostgreSQL, dependency and Docker checks passed; browser E2E was skipped. The numeric ID correction is included in #59. |
+| #160 | #59 / `e0dea99...` | Failure | Frontend test expected numeric `7`, but `getResumeEvidence` received URL string `"7"` (1 failure, 252 passed). Backend, PostgreSQL, dependency and Docker jobs passed; browser E2E was skipped. The numeric ID correction is in #59. |
 | #159 | #58 / `1dcac4f...` | Success | Backend, frontend lint/tests/build, dependency audit, PostgreSQL integration and both container builds passed. |
 | #158 | #57 / `6f20c1b...` | Failure | Backend OCR fixture test failed (1 failed, 614 passed); frontend Resume AI Lab contract test failed. PostgreSQL integration and dependency audits passed; browser E2E was skipped. |
 | #157 | #54 / `487d8b7...` | Failure | Backend tests failed twice: login rate-limit validation returned 422 instead of 401, and scanned-PDF OCR extracted no text (2 failed, 613 passed). Frontend, PostgreSQL, dependency audit and Docker builds passed. |
 | #153 | #56 / `1f81173...` | Failure | Older superseded fix branch run |
 
-Runs #159 and #161 passed all jobs on PR #58. Run #163 passed every prerequisite on PR #59 and exercised the browser application; its remaining failure is the exact locator ambiguity above. A new run must verify the locator fix and complete the full E2E journey. The `develop` head had no run among the latest 100 listed workflow runs; its commit status endpoint reported pending with no statuses.
+Runs #159 and #161 passed all jobs on PR #58. Run #164 passed every prerequisite and exercised the browser app on PR #59. A new run must confirm the status-control assertion fix and complete the browser journey. The `develop` head had no run among the latest 100 listed workflow runs; its commit status endpoint reported pending with no statuses.
 
 ## Documentation and requirements check
 
@@ -75,9 +76,9 @@ Several status and security documents retain older snapshots and verification cl
 ## Continuation decision
 
 - **Current continuation branch:** PR #59, based on PR #58.
-- **Latest successful base:** PR #58 head `1dcac4fd70797e1962d90f6bde704c58cbff9c53`, run #159; PR #58 follow-up also passed as run #161.
+- **Latest successful base:** PR #58 head `1dcac4fd70797e1962d90f6bde704c58cbff9c53`, run #159; PR #58 follow-up also passed in run #161.
 - **Resolved frontend regression:** URL resume IDs are converted to numbers before `getResumeEvidence`; focused test (6 passed), full frontend suite (253 passed), lint and build pass.
-- **Resolved browser environment failure:** pin the browser job to `ubuntu-24.04`, which supports the pinned Playwright release.
-- **Current E2E regression:** use an exact table-cell locator for the candidate tracker job title, since the accessible page also has a screen-reader-only status label containing that title.
-- **Outstanding verification:** push the exact-cell locator fix and confirm the browser E2E job passes.
+- **Resolved browser environment issue:** pin the E2E job to `ubuntu-24.04`, supported by the pinned Playwright release.
+- **Current browser test correction:** assert `applied` and `interview` through the candidate application status control instead of broad text locators that also match filter options and table headers.
+- **Outstanding verification:** push the status-control assertion fix and confirm the browser E2E job passes.
 - **Local preservation:** the four pre-existing untracked artifacts remain untouched.

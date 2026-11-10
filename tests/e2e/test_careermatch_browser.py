@@ -303,8 +303,10 @@ def test_candidate_can_apply_and_recruiter_can_review_in_a_real_browser():
                 )
             ).to_be_visible(timeout=60_000)
             expect(
-                candidate_page.get_by_text(re.compile("Applied", re.IGNORECASE))
-            ).to_be_visible()
+                candidate_page.get_by_label(
+                    f"Change {scenario['job_title']} status"
+                )
+            ).to_have_value("applied")
 
             recruiter_page = browser.new_page()
             recruiter_page.set_default_timeout(60_000)
@@ -337,8 +339,10 @@ def test_candidate_can_apply_and_recruiter_can_review_in_a_real_browser():
 
             candidate_page.goto(f"{FRONTEND_URL}/applications")
             expect(
-                candidate_page.get_by_text(re.compile("Interview", re.IGNORECASE))
-            ).to_be_visible(timeout=60_000)
+                candidate_page.get_by_label(
+                    f"Change {scenario['job_title']} status"
+                )
+            ).to_have_value("interview", timeout=60_000)
         except Exception:
             Path("test-results").mkdir(parents=True, exist_ok=True)
             if candidate_page is not None and not candidate_page.is_closed():
