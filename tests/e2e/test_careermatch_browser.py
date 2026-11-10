@@ -325,7 +325,9 @@ def test_candidate_can_apply_and_recruiter_can_review_in_a_real_browser():
                 )
             ).to_be_visible()
             expect(
-                recruiter_page.get_by_text("Jordan E2E Candidate")
+                recruiter_page.get_by_role(
+                    "heading", name="Jordan E2E Candidate", exact=True
+                )
             ).to_be_visible(timeout=60_000)
             expect(
                 recruiter_page.get_by_role("button", name="Mark interview")
