@@ -41,6 +41,21 @@ MAX_UPLOAD_SIZE_BYTES = MAX_RESUME_UPLOAD_BYTES
 PDF_MAGIC = b"%PDF-"
 
 
+def _page_has_raster_content(page) -> bool:
+    """Detect scanned image blocks even when the PDF image resource list is incomplete."""
+    try:
+        if page.get_images(full=True):
+            return True
+        # Text blocks use type 0; raster image blocks use type 1. This fallback
+        # also catches image-backed pages that are not exposed by get_images().
+        return any(
+            len(block) > 6 and block[6] == 1
+            for block in page.get_text("blocks")
+        )
+    except Exception:
+        return False
+
+
 def _extract_resume_pages(data: bytes, filename: str) -> list[tuple[int, str]]:
     """Extract bounded text from a PDF, keeping parser errors non-sensitive."""
 
@@ -63,7 +78,7 @@ def _extract_resume_pages(data: bytes, filename: str) -> list[tuple[int, str]]:
             ocr_pages = 0
             for index, page in enumerate(document, start=1):
                 text = page.get_text("text")
-                if len((text or "").strip()) < 20 and page.get_images(full=True):
+                if len((text or "").strip()) < 20 and _page_has_raster_content(page):
                     ocr_pages += 1
                     if ocr_pages > MAX_RESUME_OCR_PAGES:
                         raise HTTPException(
