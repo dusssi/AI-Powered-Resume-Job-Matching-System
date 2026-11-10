@@ -116,7 +116,7 @@ def _extract_resume_text(data: bytes, filename: str) -> str:
     return "\n".join(text for _page, text in _extract_resume_pages(data, filename)).strip()
 
 
-@router.post("/upload", dependencies=[Depends(limit_resume_upload)])
+@router.post("/upload", dependencies=[Depends(limit_resume_upload_id)])
 async def upload_resume(
     file: UploadFile = File(...),
     user_id: int = Depends(get_current_user_id),
