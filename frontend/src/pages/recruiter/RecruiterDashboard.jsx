@@ -90,7 +90,6 @@ function RecruiterDashboard() {
   useEffect(() => {
     let active = true
     const controller = new AbortController()
-    setActivityLoading(true)
     getRecruiterActivity({ limit: 10, signal: controller.signal })
       .then((rows) => {
         if (!active) return
@@ -290,7 +289,7 @@ function RecruiterDashboard() {
           )}
         </section>
 
-        <div className="mt-6"><ActivityFeed title="Recent application activity" items={activity} loading={activityLoading} error={activityError} onRetry={() => setActivityRetryKey((value) => value + 1)} emptyMessage="New applications and status changes on your approved job postings will appear here." /></div>
+        <div className="mt-6"><ActivityFeed title="Recent application activity" items={activity} loading={activityLoading} error={activityError} onRetry={() => { setActivityLoading(true); setActivityError(""); setActivityRetryKey((value) => value + 1) }} emptyMessage="New applications and status changes on your approved job postings will appear here." /></div>
 
         {editor && (
           <Card className="mt-6 p-5 sm:p-6">
