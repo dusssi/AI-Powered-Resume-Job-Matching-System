@@ -448,3 +448,13 @@ def test_password_reset_is_unavailable_when_smtp_is_not_configured(client, monke
     response = client.post("/auth/password-reset/request", json={"email": _unique_email()})
     assert response.status_code == 503
     assert "not configured" in response.json()["detail"]
+
+
+def test_login_rate_limit_returns_retry_after(client):
+    payload = {"email": "unknown@example.test", "password": "incorrect"}
+    for _ in range(10):
+        response = client.post("/auth/login", json=payload)
+        assert response.status_code == 401
+    limited = client.post("/auth/login", json=payload)
+    assert limited.status_code == 429
+    assert limited.headers["retry-after"] == "300"
