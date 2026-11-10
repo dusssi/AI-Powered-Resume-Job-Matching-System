@@ -1247,3 +1247,8 @@ Planned improvements include:
 This project is developed as an academic project.
 
 The current version represents a functional MVP for academic demonstration and further development.
+
+
+## Password recovery
+
+Local JWT password recovery requires an SMTP provider. See [password recovery configuration](docs/PASSWORD_RECOVERY_CONFIGURATION.md) for required environment variables, one-time token behavior, and session revocation. Without SMTP configuration, the reset request endpoint fails closed with HTTP 503.
