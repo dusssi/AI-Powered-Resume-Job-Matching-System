@@ -58,7 +58,7 @@ function renderLab(initialEntry = "/resume-lab?resume_id=1&job_posting_id=42") {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  api.getMyResumes.mockResolvedValue([{ id: 1, original_filename: "resume.pdf" }])
+  api.getMyResumes.mockResolvedValue({ resumes: [{ resume_id: 1, filename: "resume.pdf" }] })
   api.getResumeEvidence.mockResolvedValue({ resume_id: 1, review_status: { unreviewed_facts: 0, unresolved_conflicts: 0 } })
   api.listResumeVersions.mockResolvedValue([])
   api.previewResumeDraft.mockResolvedValue(draft)
@@ -75,6 +75,21 @@ beforeEach(() => {
 })
 
 describe("Resume AI Lab", () => {
+  it("normalizes the backend resume-list response and auto-selects the latest source", async () => {
+    api.getMyResumes.mockResolvedValue({
+      user_id: 7,
+      results_count: 1,
+      resumes: [{ resume_id: 7, filename: "latest-resume.pdf", skills: ["Python"] }],
+    })
+    renderLab("/resume-lab")
+
+    const source = await screen.findByLabelText("Source resume")
+    await waitFor(() => expect(source.value).toBe("7"))
+    expect(screen.getByRole("option", { name: "latest-resume.pdf" })).toBeTruthy()
+    expect(api.listResumeVersions).toHaveBeenCalledWith(7)
+    expect(api.getResumeEvidence).toHaveBeenCalledWith(7)
+  })
+
   it("shows source evidence, saves a named immutable version and reviews export quality", async () => {
     renderLab()
 
