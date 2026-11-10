@@ -188,14 +188,14 @@ def collect_integrity_report(connection: psycopg.Connection, expected_database: 
         tables = _table_rows(connection)
         row_counts = []
         for table in tables:
-            query = sql.SQL("SELECT count(*) FROM {}").format(
+            query = sql.SQL("SELECT count(*) AS row_count FROM {}").format(
                 sql.Identifier(table["table_schema"], table["table_name"])
             )
             row_counts.append(
                 {
                     "table_schema": table["table_schema"],
                     "table_name": table["table_name"],
-                    "row_count": int(connection.execute(query).fetchone()[0]),
+                    "row_count": int(connection.execute(query).fetchone()["row_count"]),
                 }
             )
 
