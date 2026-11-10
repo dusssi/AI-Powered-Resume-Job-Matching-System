@@ -105,8 +105,7 @@ def _context_sources(tool_results: tuple[dict[str, Any], ...]) -> list[dict[str,
 
         details: list[str] = []
         if name == "get_resume_summary":
-            filename = str(result.get("filename") or "Selected resume")[:160]
-            summary = f"Read metadata and extracted skills from {filename}."
+            summary = "Read the selected resume metadata and extracted skill list."
             details.append(f"Extracted skills referenced: {int(result.get('skill_count') or 0)}")
             details.append(f"Extracted text length: {int(result.get('extracted_characters') or 0)} characters")
         elif name == "explain_job_match":
@@ -126,8 +125,7 @@ def _context_sources(tool_results: tuple[dict[str, Any], ...]) -> list[dict[str,
             summary = f"Compared your candidate skills with requirements detected for {title}."
             for key, label_text in (("matched_skills", "Matched"), ("missing_skills", "Not detected"), ("underrepresented_skills", "Beginner proficiency")):
                 values = result.get(key) or []
-                safe_values = [str(value)[:80] for value in values[:12] if isinstance(value, (str, int, float))]
-                details.append(f"{label_text} skills ({len(values)}): {', '.join(safe_values) if safe_values else 'None listed'}")
+                details.append(f"{label_text} skills: {len(values)}")
         else:
             summary = "A read-only career data source was queried."
         sources.append({"tool_name": name, "label": label, "status": "available", "summary": summary, "details": details})
