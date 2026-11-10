@@ -196,7 +196,7 @@ jobs:
 
   browser-e2e:
     name: Browser end-to-end candidate and recruiter workflow
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     needs: [backend, postgres-migrations, frontend, dependency-audit]
     services:
