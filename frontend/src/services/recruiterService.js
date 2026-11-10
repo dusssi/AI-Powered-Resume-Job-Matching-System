@@ -414,3 +414,13 @@ export const removeShortlistEntry = (job, candidate) =>
 /** @returns {Promise<{generated_at:string,jobs:{total:number,active:number},applications:{total:number,by_status:Record<string,number>},shortlist:{total:number,by_status:Record<string,number>},definitions:Record<string,string>}>} */
 export const getRecruiterAnalytics = ({ signal } = {}) =>
   request("/recruiter/analytics", { signal })
+
+
+/**
+ * Recent activity on this recruiter's own postings. The backend returns only
+ * pseudonymous candidate references and never includes candidate PII.
+ */
+export const getRecruiterActivity = ({ limit = 10, signal } = {}) => {
+  const safeLimit = Math.min(50, Math.max(1, Number(limit) || 10))
+  return request(`/recruiter/activity?limit=${safeLimit}`, { signal })
+}
