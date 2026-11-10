@@ -48,7 +48,7 @@ def test_data_audit_accepts_exact_database():
 def test_orphan_count_uses_composed_query_and_returns_aggregate_only():
     class Result:
         def fetchone(self):
-            return (3,)
+            return {"orphan_count": 3}
 
     class Connection:
         query = None
