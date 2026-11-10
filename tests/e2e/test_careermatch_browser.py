@@ -86,9 +86,9 @@ def _provision_role(
 
 def _create_test_accounts_and_job() -> dict:
     suffix = uuid.uuid4().hex[:10]
-    admin_email = f"admin-{suffix}@example.test"
-    recruiter_email = f"recruiter-{suffix}@example.test"
-    candidate_email = f"candidate-{suffix}@example.test"
+    admin_email = f"admin-{suffix}@example.com"
+    recruiter_email = f"recruiter-{suffix}@example.com"
+    candidate_email = f"candidate-{suffix}@example.com"
 
     admin_id = _register_user("E2E Admin", admin_email)
     _provision_role(
