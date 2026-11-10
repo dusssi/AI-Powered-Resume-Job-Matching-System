@@ -1,78 +1,79 @@
 # Latest GitHub Repository State
 
-**Retrieved:** 2026-11-10 17:02 UTC
-**Implementation baseline:** `1dcac4fd70797e1962d90f6bde704c58cbff9c53` (`fix/auth-ocr-reset-security-2026-11-10`)
+**Retrieved:** 2026-11-10 17:08 UTC
+**Live implementation head:** `e0dea9995ace4dd4f84b2d852e7f42b0d26229e2` (`test/browser-e2e-and-frontend-integration-2026-11-10`, PR #59)
 **Repository:** [dusssi/AI-Powered-Resume-Job-Matching-System](https://github.com/dusssi/AI-Powered-Resume-Job-Matching-System)
 
-This snapshot was retrieved after `git fetch origin --prune`. GitHub and fetched remote refs are the source of truth. CI run #159 completed successfully before this snapshot was finalized.
+This snapshot follows `git fetch origin --prune`; fetched remote refs and live GitHub metadata are the source of truth. PR #59 was discovered after the initial PR search. Its latest run (#160) failed one frontend assertion. The type mismatch has been corrected locally and the focused test, complete frontend suite, lint, and production build pass locally. That correction is unpushed at this snapshot.
 
 ## Checkpoint comparison
 
 | Item | Previous checkpoint | Latest verified state |
 |---|---|---|
 | Default branch | `develop` | `develop`, `9691745ef5298dcc63bacf455a78d903ddfe05ed` |
-| Implementation branch | `implementation/complete-remaining-work-2026-11-10` | Latest fixes are on `fix/auth-ocr-reset-security-2026-11-10` |
-| Latest commit | `487d8b7...` | `1dcac4fd70797e1962d90f6bde704c58cbff9c53` |
-| Latest PR | #57 | #58, open draft, based on PR #54's implementation branch |
-| PR stack | #53 -> #54 -> #56 -> #57 | #53 -> #54 are the audit/implementation base; #58 continues #54 directly. #56 and #57 are separate older branches; #55 is closed as superseded. #58 does not include #57's browser E2E changes. |
-| Latest CI | #157 / #158 | #159 for PR #58, success; #158 for PR #57 failed |
-| Backend | Pending | #159 backend tests passed; #158 failed with 1 OCR test failure (614 passed) |
-| Frontend | Historical status | #159 lint, tests and build passed |
-| PostgreSQL | Historical status | #159 migration integration and both read-only audits passed |
-| Docker | Pending | #159 backend and frontend container builds passed |
-| Browser E2E | Pending | #57's browser job was skipped because prerequisite jobs failed; no successful browser E2E evidence found in latest runs |
+| Implementation branch | `implementation/complete-remaining-work-2026-11-10` | PR #58 auth/OCR fixes followed by PR #59 browser E2E and recruiter workspace integration |
+| Latest commit | `487d8b7...` | PR #59 head `e0dea9995ace4dd4f84b2d852e7f42b0d26229e2`; latest successful full base run #159 used PR #58 SHA `1dcac4f...` |
+| Latest PR | #57 | #59, open draft, based on `fix/auth-ocr-reset-security-2026-11-10` |
+| PR stack | #53 -> #54 -> #56 -> #57 | #53 -> #54 -> #58 -> #59. #55 is closed as superseded; #56 is an older fix branch; #57 is the earlier E2E attempt recreated on the latest base by #59. |
+| Latest CI | #157 / #158 | #160 for PR #59 failed the frontend suite; #159 for PR #58 passed all five jobs |
+| Backend | Pending | #160 backend tests passed; latest backend suite is green |
+| Frontend | Historical status | #160 had 1 assertion failure (252 passed); fixed locally. Full frontend suite now passes 253 tests, lint and build pass. |
+| PostgreSQL | Historical status | #160 migration integration and read-only schema/data audits passed |
+| Docker | Pending | #160 backend and frontend container builds passed |
+| Browser E2E | Pending | #160 browser job was skipped because frontend prerequisite failed; no successful browser E2E run yet |
 
 ## Local checkout and preservation
 
 - Remote: `https://github.com/dusssi/AI-Powered-Resume-Job-Matching-System.git`.
-- Before selecting the continuation point, the checkout was detached at `4ce7babf71fea1c4af551ca8764d54e247117f15` (PR #53 head).
-- The working tree had four untracked local artifacts: `.env.supabase-backup`, `backend_migrations.zip`, `postgres-data-integrity-audit.json`, and `postgres-schema-audit.json`. They were left untouched and are not part of this report.
-- After fetching and inspecting refs, the checkout was switched to a local tracking branch at the verified PR #58 head. No reset, rebase, force-push, or shared history rewrite was performed.
-- The implementation branch is 7 commits ahead of `implementation/complete-remaining-work-2026-11-10`. `develop` and that implementation branch have diverged (3 commits unique to `develop`, 320 unique to the implementation branch); the implementation base is not a descendant of current `develop`.
-- No repository tags or releases were listed by GitHub. The local tag list was empty.
+- Initial checkout was detached at `4ce7babf71fea1c4af551ca8764d54e247117f15` (PR #53 head).
+- Four untracked local artifacts were present and left untouched: `.env.supabase-backup`, `backend_migrations.zip`, `postgres-data-integrity-audit.json`, and `postgres-schema-audit.json`.
+- After fetching and inspecting, the checkout moved to the PR #58 branch, then to the PR #59 branch. The #58 state-report commit was merged into the #59 branch without rewriting history. No reset, rebase, force-push, or shared history rewrite was performed.
+- The implementation branch is 7 commits ahead of `implementation/complete-remaining-work-2026-11-10`. `develop` and that implementation branch diverge (3 commits unique to `develop`, 320 unique to the implementation branch); the implementation base is not a descendant of current `develop`.
+- GitHub listed no releases. The local tag list was empty.
 
 ## Pull requests and stack
 
-GitHub search returned #58 as the newest PR. The required PRs and directly related migration predecessors were checked, including metadata, commit endpoints, changed-file lists, discussion/reviews and inline review threads. No submitted reviews or inline review threads were returned for #53-#58.
+The required PRs and the related migration predecessors were checked for metadata, commit lists, changed files, discussions, reviews and inline review threads. No submitted reviews or inline review threads were returned for #53-#59.
 
 | PR | State / draft | Base <- head (head SHA) | Mergeability | Notes |
 |---|---|---|---|---|
 | #51 | Open / draft | `feat/read-only-postgres-schema-audit` <- `fix/untracked-schema-migration-guard` (`2c0804b...`) | Reported mergeable | Migration guard predecessor |
 | #52 | Open / draft | `fix/untracked-schema-migration-guard` <- `docs/database-legacy-schema-reconciliation` (`d590b8e...`) | Reported mergeable | Legacy schema reconciliation predecessor |
 | #53 | Open / draft | `docs/database-legacy-schema-reconciliation` <- `feat/read-only-postgres-data-integrity-audit` (`4ce7bab...`) | Reported mergeable | Read-only PostgreSQL data-integrity audit |
-| #54 | Open / draft | `feat/read-only-postgres-data-integrity-audit` <- `implementation/complete-remaining-work-2026-11-10` (`487d8b7...`) | Reported mergeable | Main implementation: workspace, auth, migrations, OCR, container build, handoff docs |
-| #55 | Closed / draft | `implementation/complete-remaining-work-2026-11-10` <- `fix/frontend-ci-test-matchers-2026-11-10` (`05e33e7...`) | Reported mergeable | Explicitly superseded by #56; no changes merged |
-| #56 | Open / draft | `implementation/complete-remaining-work-2026-11-10` <- `fix/reset-token-and-remaining-ui-regressions-2026-11-10` (`a4349ff...`) | Reported not mergeable | Older fix branch; its auth/OCR changes are carried forward in #58, with additional fixture and security fixes |
-| #57 | Open / draft | `fix/reset-token-and-remaining-ui-regressions-2026-11-10` <- `test/full-browser-e2e-and-recruiter-workspace-2026-11-10` (`6f20c1b...`) | Reported not mergeable | Adds Playwright browser workflow and recruiter workspace changes; remains separate and has failing CI |
-| #58 | Open / draft | `implementation/complete-remaining-work-2026-11-10` <- `fix/auth-ocr-reset-security-2026-11-10` (`1dcac4f...`) | Reported mergeable | Newest PR; fixes logout cache control, reset token URL handling, OCR fixture and login rate-limit fixture |
+| #54 | Open / draft | `feat/read-only-postgres-data-integrity-audit` <- `implementation/complete-remaining-work-2026-11-10` (`487d8b7...`) | Reported mergeable | Main workspace, auth, migration, OCR, container and handoff implementation |
+| #55 | Closed / draft | `implementation/complete-remaining-work-2026-11-10` <- `fix/frontend-ci-test-matchers-2026-11-10` (`05e33e7...`) | Reported mergeable | Superseded by #56; no changes merged |
+| #56 | Open / draft | `implementation/complete-remaining-work-2026-11-10` <- `fix/reset-token-and-remaining-ui-regressions-2026-11-10` (`a4349ff...`) | Reported not mergeable | Older auth/OCR fix branch |
+| #57 | Open / draft | `fix/reset-token-and-remaining-ui-regressions-2026-11-10` <- `test/full-browser-e2e-and-recruiter-workspace-2026-11-10` (`6f20c1b...`) | Reported not mergeable | Earlier browser E2E and recruiter workspace attempt; CI failed |
+| #58 | Open / draft | `implementation/complete-remaining-work-2026-11-10` <- `fix/auth-ocr-reset-security-2026-11-10` (`1dcac4f...`) | Reported mergeable | Latest auth/OCR hardening before #59 |
+| #59 | Open / draft | `fix/auth-ocr-reset-security-2026-11-10` <- `test/browser-e2e-and-frontend-integration-2026-11-10` (`e0dea99...`) | Reported mergeable | Newest PR; browser E2E and recruiter workspace work on the current fix base |
 
-PR #58 is seven commits ahead of its #54 base (the base has 0 unique commits and the PR head has 7 unique commits). PR #57 is based on an older reset-fix SHA and is not an ancestor of #58. Preserve its useful browser E2E work for a later compatible continuation; do not assume the latest fix PR contains it.
+PR #58 is seven commits ahead of its #54 base. PR #59 carries forward the useful browser E2E/recruiter work from #57 on the latest fix base. The old #57 branch remains intact.
 
 ## CI evidence
 
-Workflow runs were retrieved from GitHub Actions and jobs were inspected. Failed run #158 logs were fetched for the failed backend and frontend jobs. The run's artifact list was empty.
+GitHub Actions jobs were inspected for the latest runs. Failed logs were fetched for #157, #158 and #160. Run #160 produced two Docker Buildx metadata artifacts and no application test artifacts.
 
-| Run | PR / SHA | Result at retrieval | Job evidence |
+| Run | PR / SHA | Result | Job evidence |
 |---|---|---|---|
-| #159 | #58 / `1dcac4f...` | Success | Backend tests, frontend lint/tests/build, dependency security audit, PostgreSQL migrations plus schema/data-integrity audits, and backend/frontend container builds all **passed**. Two Docker Buildx metadata artifacts were produced; no application test artifacts were published. |
-| #158 | #57 / `6f20c1b...` | Failure | Backend tests failed: `test_scanned_pdf_ocr_extracts_real_text_with_tesseract` (1 failed, 614 passed). Frontend tests failed in `ResumeAILab.test.jsx` because `api.listResumeVersions(7)` was not called as expected. PostgreSQL integration and dependency audits passed; browser E2E was skipped. |
-| #157 | #54 / `487d8b7...` | Failure | Frontend, dependency, PostgreSQL and Docker container build jobs passed; backend tests failed: login rate-limit validation returned 422 instead of 401, and scanned-PDF OCR extracted no text (2 failed, 613 passed). |
-| #153 | #56 / `1f81173...` | Failure | Superseded branch's previous CI failure; a newer head and replacement PR exist. |
+| #160 | #59 / `e0dea99...` | Failure | Backend tests, PostgreSQL migrations and both read-only audits, dependency audit, and backend/frontend container builds passed. Frontend tests had 1 failure and 252 passes: `getResumeEvidence` received string `"7"` instead of numeric `7`. Browser E2E was skipped because the frontend prerequisite failed. |
+| #159 | #58 / `1dcac4f...` | Success | Backend tests, frontend lint/tests/build, dependency audit, PostgreSQL migrations and read-only audits, and both container builds passed. Two Docker Buildx metadata artifacts were produced. |
+| #158 | #57 / `6f20c1b...` | Failure | Backend OCR fixture test failed (1 failed, 614 passed); frontend `ResumeAILab` contract test failed. PostgreSQL integration and dependency audits passed; browser E2E was skipped. |
+| #157 | #54 / `487d8b7...` | Failure | Backend tests failed twice: login rate-limit validation returned 422 instead of 401, and scanned-PDF OCR extracted no text (2 failed, 613 passed). Frontend, PostgreSQL, dependency audit and Docker builds passed. |
+| #153 | #56 / `1f81173...` | Failure | Older superseded fix branch run |
 
-Run #159 completed successfully across backend, frontend, PostgreSQL integration, dependency audit and both container builds. PR #57's backend failure was tied to an OCR fixture that wrote no text; PR #58 changes the fixture to assert that text fits before rasterization.
-
-No run on the current `develop` head appeared in the latest 100 listed workflow runs. The current `develop` commit status endpoint reports pending with no statuses, so there is no current successful default-branch CI evidence to cite.
+Run #159 passed all jobs on the auth/OCR base. Run #160 passed backend, database, dependency and Docker jobs; a new run is needed to verify the local frontend fix and execute the browser E2E job. The default branch `develop` had no run among the latest 100 listed workflow runs; its commit status endpoint reported pending with no statuses.
 
 ## Documentation and requirements check
 
-The latest PR #58 tree was checked for the requested documentation families. Present files include `README.md`, PRD v3, requirements traceability, implementation status/audits, security audit/review, migration readiness, deployment guides, and database reconciliation. PRD v4 is discussed in the traceability/implementation documentation but there is no separately named PRD v4 file in this tree. The original PSM108 SOP and a separately named implementation backlog were not found. `docs/BROWSER_E2E_TESTING.md` exists on PR #57 but is absent from PR #58's current tree.
+The latest PR #59 tree includes `README.md`, PRD v3, requirements traceability, implementation status/audits, security audit/review, migration readiness, deployment guides, database reconciliation, and `docs/BROWSER_E2E_TESTING.md`. PRD v4 is discussed in traceability/implementation documentation but no separately named PRD v4 file was found. The original PSM108 SOP and a separately named implementation backlog were not found.
 
-Several status and security documents still contain older snapshots and verification claims (for example, pre-#54 authentication and E2E status). Treat their historical test counts and open-gap tables as stale until reconciled against current source and CI. The README also describes earlier local verification; it is not evidence for the current head. No requirement or architecture change was inferred from those historical claims. Existing documented safeguards remain relevant: additive migration policy, legacy database adoption gate, no production deployment, and no auto-application or candidate hiring decisions.
+Several status and security documents retain older snapshots and verification claims. Treat their historical test counts and open-gap tables as stale until reconciled against current source and CI. The README also describes earlier local verification; it is not evidence for the current head. No requirement or architecture change was inferred from those historical claims. Documented safeguards remain relevant: additive migrations, legacy database adoption gate, no production deployment, and no automatic application submission or candidate hiring decisions.
 
 ## Continuation decision
 
-- **Verified implementation baseline:** `1dcac4fd70797e1962d90f6bde704c58cbff9c53` on PR #58's branch.
-- **Most advanced coherent base:** PR #54 head `487d8b72e94eeb3f4d6bbc3a2f11e5bc433b6ec2`, followed by the seven auth/OCR/security commits in #58.
-- **Separate useful work to preserve:** PR #57's browser E2E and recruiter workspace changes; its branch is based on an older fix head and its current CI fails.
-- **Immediate outstanding verification:** reconcile the separate #57 browser E2E changes without discarding them; its frontend regression and browser workflow still need a passing run.
-- **Working-tree changes:** only this state report is newly added; the four pre-existing untracked artifacts remain untouched.
+- **Current continuation branch:** PR #59, based on PR #58.
+- **Latest fully green base:** PR #58 head `1dcac4fd70797e1962d90f6bde704c58cbff9c53`, run #159.
+- **Fix identified:** convert the URL resume ID to a number before calling `getResumeEvidence`, matching the neighboring version API call and existing test contract.
+- **Local verification:** focused Resume AI Lab test passed (6 tests); full frontend suite passed (253 tests); frontend lint and production build passed.
+- **Outstanding verification:** push the local fix and confirm a new CI run passes the frontend suite and browser E2E job.
+- **Local preservation:** the four pre-existing untracked artifacts remain untouched.

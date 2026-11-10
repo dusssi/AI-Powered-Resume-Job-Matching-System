@@ -67,7 +67,7 @@ function ResumeAILab() {
   useEffect(() => {
     if (!resumeId) return undefined
     let active = true
-    getResumeEvidence(resumeId)
+    getResumeEvidence(Number(resumeId))
       .then((review) => { if (active) setEvidenceReview(review) })
       .catch(() => { if (active) setEvidenceReview(null) })
     return () => { active = false }
