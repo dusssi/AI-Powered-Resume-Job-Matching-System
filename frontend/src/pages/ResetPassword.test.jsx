@@ -22,7 +22,7 @@ describe("ResetPassword", () => {
     fireEvent.change(screen.getByLabelText("New password"), { target: { value: "New@Password123" } })
     fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "Different@Password123" } })
     fireEvent.click(screen.getByRole("button", { name: "Update password" }))
-    expect(await screen.findByRole("alert")).toHaveTextContent(/do not match/i)
+    expect((await screen.findByRole("alert")).textContent).toMatch(/do not match/i)
     expect(confirmPasswordReset).not.toHaveBeenCalled()
   })
   it("submits the one-time token and routes to login after success", async () => {
@@ -31,7 +31,7 @@ describe("ResetPassword", () => {
     fireEvent.change(screen.getByLabelText("New password"), { target: { value: "New@Password123" } })
     fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "New@Password123" } })
     fireEvent.click(screen.getByRole("button", { name: "Update password" }))
-    await waitFor(() => expect(screen.getByText("Password reset complete")).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText("Password reset complete")).toBeTruthy())
     expect(confirmPasswordReset).toHaveBeenCalledWith("one-time-token-value-12345678901", "New@Password123")
   })
 })
