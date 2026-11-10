@@ -45,6 +45,7 @@ from ..schemas.recruiter import (
     RankedCandidateOut,
     ShortlistIn,
     ShortlistOut,
+    RecruiterActivityOut,
 )
 from ..services.auth import (
     get_current_user,
@@ -295,6 +296,49 @@ def recruiter_analytics(
             "jobs": "Job postings owned by the authenticated recruiter.",
         },
     }
+
+
+@router.get("/activity", response_model=list[RecruiterActivityOut])
+def recruiter_activity(
+    response: Response,
+    limit: int = Query(default=10, ge=1, le=50),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return recent owned-posting application activity without candidate PII."""
+    _no_store(response)
+    rows = db.execute(
+        select(Application, JobPosting)
+        .join(JobPosting, Application.job_posting_id == JobPosting.id)
+        .join(
+            ResumeVersion,
+            (ResumeVersion.id == Application.resume_version_id)
+            & (ResumeVersion.user_id == Application.user_id)
+            & (ResumeVersion.job_target_key == Application.job_target_key),
+        )
+        .where(
+            JobPosting.recruiter_id == user.id,
+            Application.status.in_(APPLICATION_RECRUITER_VISIBLE_STATUSES),
+            ResumeVersion.approval_status == "approved",
+            ResumeVersion.approved_at.is_not(None),
+        )
+        .order_by(Application.last_activity_at.desc(), Application.id.desc())
+        .limit(limit)
+    ).all()
+
+    return [
+        {
+            "application_id": application.id,
+            "job_posting_id": posting.id,
+            "job_title": application.job_title,
+            # Use only the per-application pseudonymous reference. Never expose
+            # candidate names, emails, account IDs or resume content in this feed.
+            "candidate_reference": str(application.blind_reference),
+            "status": application.status,
+            "activity_at": application.last_activity_at,
+        }
+        for application, posting in rows
+    ]
 
 
 # ---------------------------------------------------------------------
