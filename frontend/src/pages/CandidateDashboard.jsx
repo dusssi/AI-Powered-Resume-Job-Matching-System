@@ -118,8 +118,6 @@ function CandidateDashboard() {
   // Build a real candidate activity feed from persisted application history.
   useEffect(() => {
     let active = true
-    setActivityLoading(true)
-    setActivityError("")
     getCandidateApplications({ limit: 50 })
       .then((applications) => {
         if (!active) return
@@ -203,6 +201,7 @@ function CandidateDashboard() {
 
   const retryActivity = () => {
     setActivityLoading(true)
+    setActivityError("")
     setActivityRetryKey((current) => current + 1)
   }
 
