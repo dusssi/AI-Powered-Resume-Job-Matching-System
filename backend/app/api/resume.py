@@ -48,10 +48,16 @@ def _page_has_raster_content(page) -> bool:
             return True
         # Text blocks use type 0; raster image blocks use type 1. This fallback
         # also catches image-backed pages that are not exposed by get_images().
-        return any(
+        if any(
             len(block) > 6 and block[6] == 1
             for block in page.get_text("blocks")
-        )
+        ):
+            return True
+        # Some scanned PDFs expose the image through a page content stream
+        # without returning it in the image-resource or text-block lists.
+        if page.get_contents():
+            return True
+        return bool(page.get_drawings())
     except Exception:
         return False
 
