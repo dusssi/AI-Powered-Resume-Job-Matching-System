@@ -76,3 +76,15 @@ def limit_auth_register(request: Request) -> None:
 
 def limit_password_reset_request(request: Request) -> None:
     auth_rate_limiter.check(request, scope="password-reset", limit=5, window_seconds=900)
+
+
+def limit_resume_upload(request: Request) -> None:
+    auth_rate_limiter.check(request, scope="resume-upload", limit=10, window_seconds=3600)
+
+
+def limit_copilot_chat(request: Request) -> None:
+    auth_rate_limiter.check(request, scope="copilot-chat", limit=20, window_seconds=60)
+
+
+def limit_copilot_tool(request: Request) -> None:
+    auth_rate_limiter.check(request, scope="copilot-tool", limit=30, window_seconds=60)
