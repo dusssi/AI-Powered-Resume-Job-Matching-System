@@ -31,6 +31,9 @@ def get_current_user(credentials: HTTPAuthorizationCredentials | None = Depends(
     user = db.scalar(select(User).where(User.id == user_id))
     if user is None:
         raise _unauthorized("Account not found. Please sign in again.")
+    token_version = claims.get("ver", 0)
+    if not isinstance(token_version, int) or token_version != user.token_version:
+        raise _unauthorized("This session is no longer valid. Please sign in again.")
     return user
 
 
