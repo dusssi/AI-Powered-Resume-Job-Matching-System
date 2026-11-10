@@ -1,15 +1,10 @@
 -- Migration 001: roles, recruiter domain, learning progress,
 -- matched-job snapshots.
 --
--- The application uses Base.metadata.create_all() for fresh
--- databases. This script is for EXISTING deployments that
--- already have data and need the new tables/columns added
--- without losing data. Run it against your PostgreSQL
--- database before starting the updated backend:
---
---   psql "$DATABASE_URL" -f backend/migrations/001_recruiter_learning_snapshots.sql
---
--- It is idempotent where PostgreSQL allows it.
+-- This file is part of the ordered, checksum-tracked migration chain.
+-- Apply it only through backend/scripts/apply_migrations.py after the
+-- 000_core_schema.sql baseline. Do not use Base.metadata.create_all() or
+-- execute this file manually against an existing deployment.
 
 -- 1. Add the role column to existing users.
 --    Existing users become candidates by default.
