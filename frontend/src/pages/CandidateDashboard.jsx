@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router-dom"
 import SkillGapPanel from "../components/SkillGapPanel"
+import ActivityFeed from "../components/ActivityFeed"
 import Field from "../components/ui/Field"
 import Select from "../components/ui/Select"
 import {
@@ -41,6 +42,10 @@ function CandidateDashboard() {
   const [topK, setTopK] = useState(5)
   const [historyRetryKey, setHistoryRetryKey] = useState(0)
   const [dashboardRetryKey, setDashboardRetryKey] = useState(0)
+  const [activity, setActivity] = useState([])
+  const [activityLoading, setActivityLoading] = useState(true)
+  const [activityError, setActivityError] = useState("")
+  const [activityRetryKey, setActivityRetryKey] = useState(0)
 
 
   // Load active recruiter-posted opportunities independently of resume matching.
@@ -110,6 +115,49 @@ function CandidateDashboard() {
   }, [historyRetryKey])
 
 
+  // Build a real candidate activity feed from persisted application history.
+  useEffect(() => {
+    let active = true
+    setActivityLoading(true)
+    setActivityError("")
+    getCandidateApplications({ limit: 50 })
+      .then((applications) => {
+        if (!active) return
+        const labels = {
+          saved: "Opportunity saved",
+          applied: "Application submitted",
+          submitted: "Application submitted",
+          assessment: "Assessment stage",
+          in_review: "Application in review",
+          interview: "Interview stage",
+          offer: "Offer received",
+          rejected: "Application declined",
+          withdrawn: "Application withdrawn",
+        }
+        const events = (Array.isArray(applications) ? applications : []).flatMap((application) => {
+          const history = Array.isArray(application.status_history) && application.status_history.length
+            ? application.status_history
+            : [{ status: application.status, changed_at: application.last_activity_at || application.updated_at || application.submitted_at }]
+          return history.map((event, index) => {
+            const status = event?.status || application.status
+            const company = application.job_company ? ` · ${application.job_company}` : ""
+            return {
+              id: `${application.id}-${event?.changed_at || index}`,
+              title: labels[status] || "Application updated",
+              description: `${application.job_title || "Saved opportunity"}${company}`,
+              timestamp: event?.changed_at || application.last_activity_at || application.updated_at || application.submitted_at,
+            }
+          })
+        }).sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime())
+        setActivity(events.slice(0, 8))
+      })
+      .catch((err) => {
+        if (active) setActivityError(err.message || "Unable to load recent activity.")
+      })
+      .finally(() => { if (active) setActivityLoading(false) })
+    return () => { active = false }
+  }, [activityRetryKey])
+
   // Load selected resume + job matches
   useEffect(() => {
     async function loadDashboard() {
@@ -151,6 +199,11 @@ function CandidateDashboard() {
 
   const handleResumeSelect = (id) => {
     navigate(`/dashboard?resume_id=${id}`)
+  }
+
+  const retryActivity = () => {
+    setActivityLoading(true)
+    setActivityRetryKey((current) => current + 1)
   }
 
   const retryHistory = () => {
@@ -434,6 +487,17 @@ function CandidateDashboard() {
 
         </section>
 
+
+        <div className="mb-10">
+          <ActivityFeed
+            title="Recent activity"
+            items={activity}
+            loading={activityLoading}
+            error={activityError}
+            onRetry={retryActivity}
+            emptyMessage="Your saved opportunities and application status changes will appear here."
+          />
+        </div>
 
         {/* Resume-independent job discovery */}
         <section className="mb-10 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
