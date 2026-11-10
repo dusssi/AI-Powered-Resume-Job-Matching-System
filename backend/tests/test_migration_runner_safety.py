@@ -83,3 +83,26 @@ def test_untracked_tables_in_custom_schema_are_rejected():
 
     with pytest.raises(RuntimeError, match="tenant_a.users"):
         validate_untracked_schema([("tenant_a", "users")], [])
+
+
+def test_existing_table_discovery_uses_postgres_catalogs():
+    from apply_migrations import _existing_application_tables
+
+    class Result:
+        def fetchall(self):
+            return [("public", "users"), ("public", "resumes")]
+
+    class Connection:
+        query = ""
+
+        def execute(self, query):
+            self.query = query
+            return Result()
+
+    connection = Connection()
+    assert _existing_application_tables(connection) == [
+        ("public", "users"),
+        ("public", "resumes"),
+    ]
+    assert "pg_catalog.pg_class" in connection.query
+    assert "information_schema.tables" not in connection.query
