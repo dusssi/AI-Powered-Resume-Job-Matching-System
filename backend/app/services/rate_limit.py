@@ -9,7 +9,6 @@ from collections import defaultdict, deque
 from math import ceil
 from threading import Lock
 from time import monotonic
-from typing import Any
 
 from fastapi import HTTPException, Request
 
