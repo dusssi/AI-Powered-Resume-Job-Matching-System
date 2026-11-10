@@ -22,6 +22,14 @@ name through `CAREERMATCH_MIGRATIONS_EXPECTED_DATABASE`. Each migration and
 its checksum-ledger row are committed in one transaction; transaction wrappers
 in SQL files are normalized so the runner owns that boundary.
 
+Before creating a new ledger, the runner also checks for existing non-system
+base tables. If tables exist but the ledger is missing or empty, it refuses to
+run the fresh-database chain. This prevents an older populated database from
+being misidentified as a blank install merely because it predates checksum
+tracking. Existing databases must go through a separately reviewed schema
+adoption process; do not create a ledger manually or mark migrations as applied
+based only on table names.
+
 The ordered chain includes the core schema, recruiter/learning tables,
 Copilot storage, ATS application/resume-version tables, application lifecycle,
 saved opportunities, blind-review references, role-change auditing, preferred
