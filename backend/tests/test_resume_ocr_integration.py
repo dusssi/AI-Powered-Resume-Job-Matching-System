@@ -16,13 +16,14 @@ pytestmark = pytest.mark.skipif(
 def _scanned_pdf(text: str) -> bytes:
     source = pymupdf.open()
     page = source.new_page(width=595, height=842)
-    page.insert_textbox(
-        pymupdf.Rect(60, 70, 530, 220),
+    remaining_space = page.insert_textbox(
+        pymupdf.Rect(60, 70, 530, 320),
         text,
         fontname="helv",
-        fontsize=24,
-        lineheight=1.5,
+        fontsize=18,
+        lineheight=1.2,
     )
+    assert remaining_space >= 0, "Synthetic source text must fit before rasterization."
     pixmap = page.get_pixmap(matrix=pymupdf.Matrix(2, 2), alpha=False)
     scanned = pymupdf.open()
     scanned_page = scanned.new_page(width=595, height=842)

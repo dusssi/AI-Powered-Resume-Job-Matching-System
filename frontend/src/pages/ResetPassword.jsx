@@ -1,11 +1,17 @@
-import { useState } from "react"
-import { Link, useNavigate, useSearchParams } from "react-router-dom"
+import { useEffect, useState } from "react"
+import { Link, useLocation, useNavigate } from "react-router-dom"
 import { confirmPasswordReset } from "../services/api"
 
 export default function ResetPassword() {
-  const [searchParams] = useSearchParams()
+  const location = useLocation()
   const navigate = useNavigate()
-  const token = searchParams.get("token") || ""
+  const [token] = useState(() => new URLSearchParams(location.search).get("token") || "")
+
+  useEffect(() => {
+    if (location.search) {
+      navigate({ pathname: location.pathname, search: "" }, { replace: true })
+    }
+  }, [location.pathname, location.search, navigate])
   const [password, setPassword] = useState("")
   const [confirmation, setConfirmation] = useState("")
   const [loading, setLoading] = useState(false)
