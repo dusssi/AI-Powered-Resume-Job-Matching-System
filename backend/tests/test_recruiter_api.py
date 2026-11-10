@@ -1396,3 +1396,36 @@ def test_recruiter_analytics_requires_recruiter_role(client):
     candidate = _seed_candidate("Candidate", ["Python"])
     response = client.get("/recruiter/analytics", headers=_auth(candidate))
     assert response.status_code == 403
+
+
+def test_recruiter_activity_is_owned_and_contains_no_candidate_private_fields(client):
+    owner = _seed_user("recruiter", "Activity Owner")
+    other_recruiter = _seed_user("recruiter", "Other Activity Owner")
+    own_posting = _seed_posting(owner.id)
+    other_posting = _seed_posting(other_recruiter.id)
+    own_candidate = _seed_candidate("Private Activity Candidate", ["Python"], "Python APIs")
+    other_candidate = _seed_candidate("Other Private Candidate", ["SQL"], "SQL reporting")
+
+    own_application_id = _seed_application(own_candidate, own_posting, status="interview")
+    _seed_application(other_candidate, other_posting, status="applied")
+    _seed_saved_opportunity(_seed_candidate("Saved Only Candidate", ["Go"], "Go services"), own_posting)
+
+    response = client.get("/recruiter/activity", headers=_auth(owner), params={"limit": 10})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert len(body) == 1
+    assert body[0]["application_id"] == own_application_id
+    assert body[0]["job_posting_id"] == own_posting.id
+    assert body[0]["status"] == "interview"
+    assert body[0]["candidate_reference"]
+    assert "Private Activity Candidate" not in str(body)
+    assert "Other Private Candidate" not in str(body)
+    assert "user_id" not in str(body)
+    assert "candidate_email" not in str(body)
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_candidate_cannot_access_recruiter_activity(client):
+    candidate = _seed_candidate("Candidate", ["Python"])
+    response = client.get("/recruiter/activity", headers=_auth(candidate))
+    assert response.status_code == 403
