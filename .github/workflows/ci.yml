@@ -93,6 +93,13 @@ jobs:
         run: |
           python backend/scripts/audit_postgres_schema_readonly.py --output /tmp/careermatch-schema-audit.json
           python -c "import json; r=json.load(open('/tmp/careermatch-schema-audit.json')); assert r['database']['transaction_read_only'] == 'on'; assert r['migration_ledger']['exists']; assert len(r['tables']) > 0; assert len(r['constraints']) >= len(r['foreign_keys']); print('Read-only schema audit verified:', len(r['tables']), 'tables,', len(r['constraints']), 'constraints,', len(r['foreign_keys']), 'foreign keys')"
+      - name: Run aggregate-only read-only PostgreSQL data-integrity audit
+        env:
+          POSTGRES_DATA_AUDIT_URL: postgresql://postgres:postgres@localhost:5432/careermatch_test
+          CAREERMATCH_DATA_AUDIT_EXPECTED_DATABASE: careermatch_test
+        run: |
+          python backend/scripts/audit_postgres_data_integrity_readonly.py --output /tmp/careermatch-data-integrity-audit.json
+          python -c "import json; r=json.load(open('/tmp/careermatch-data-integrity-audit.json')); s=r['summary']; assert r['transaction_read_only'] == 'on'; assert s['table_count'] > 0; assert s['orphan_foreign_key_count'] == 0; assert s['unvalidated_constraint_count'] == 0; assert s['invalid_index_count'] == 0; print('Read-only data-integrity audit verified:', s)"
 
   frontend:
     name: Frontend lint, tests and build
