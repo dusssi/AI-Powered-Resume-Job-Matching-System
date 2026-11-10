@@ -66,12 +66,69 @@ def _strip_transaction_wrappers(sql: str) -> str:
     return re.sub(r"(?im)^\s*(?:BEGIN|COMMIT)\s*;\s*$", "", sql)
 
 
+def validate_untracked_schema(
+    existing_tables: list[tuple[str, str]],
+    recorded_migrations: list[tuple[str]],
+) -> None:
+    """Reject a fresh-chain install when application tables predate its ledger.
+
+    A missing/empty ledger is not evidence that a database is empty. Existing
+    tables require a separately reviewed baseline-adoption workflow; applying
+    the fresh-database chain could otherwise collide with or alter legacy data.
+    """
+    if recorded_migrations:
+        return
+    if existing_tables:
+        sample = ", ".join(f"{schema}.{table}" for schema, table in existing_tables[:10])
+        suffix = " (additional tables omitted)" if len(existing_tables) > 10 else ""
+        raise RuntimeError(
+            "Refusing to initialize migration history on a database that already "
+            "contains tables but has no recorded migrations. Existing tables: "
+            f"{sample}{suffix}. Use a reviewed schema-adoption plan against a "
+            "restored copy; do not run the fresh-database migration chain."
+        )
+
+
+def _existing_application_tables(connection: psycopg.Connection) -> list[tuple[str, str]]:
+    """Return visible non-system base tables, excluding the migration ledger."""
+    rows = connection.execute(
+        """
+        SELECT table_schema, table_name
+        FROM information_schema.tables
+        WHERE table_type = 'BASE TABLE'
+          AND table_schema NOT IN ('information_schema')
+          AND table_schema NOT LIKE 'pg_%'
+          AND NOT (table_schema = 'public' AND table_name = 'schema_migrations')
+        ORDER BY table_schema, table_name
+        """
+    ).fetchall()
+    return [(str(row[0]), str(row[1])) for row in rows]
+
+
+def _recorded_migrations(connection: psycopg.Connection) -> list[tuple[str]]:
+    """Read migration names only when the public ledger already exists."""
+    exists = connection.execute(
+        "SELECT to_regclass('public.schema_migrations') IS NOT NULL"
+    ).fetchone()[0]
+    if not exists:
+        return []
+    return connection.execute(
+        "SELECT migration_name FROM public.schema_migrations ORDER BY migration_name"
+    ).fetchall()
+
+
 def apply_migrations(connection: psycopg.Connection) -> None:
     validate_migration_target(
         connection.info.dbname,
         os.getenv("CAREERMATCH_MIGRATIONS_ALLOW_APPLY"),
         os.getenv("CAREERMATCH_MIGRATIONS_EXPECTED_DATABASE"),
     )
+
+    # Inspect before creating the ledger: an empty/missing ledger on a populated
+    # legacy database must never be mistaken for a fresh installation.
+    existing_tables = _existing_application_tables(connection)
+    recorded_migrations = _recorded_migrations(connection)
+    validate_untracked_schema(existing_tables, recorded_migrations)
 
     with connection.transaction():
         connection.execute(
