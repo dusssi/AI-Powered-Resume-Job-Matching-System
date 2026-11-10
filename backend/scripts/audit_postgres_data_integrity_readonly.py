@@ -158,12 +158,12 @@ def _orphan_count(
             match_predicate,
         )
 
-    query = sql.SQL("SELECT count(*) FROM {} AS {} WHERE {}").format(
+    query = sql.SQL("SELECT count(*) AS orphan_count FROM {} AS {} WHERE {}").format(
         sql.Identifier(foreign_key["child_schema"], foreign_key["child_table"]),
         child_alias,
         invalid_predicate,
     )
-    return int(connection.execute(query).fetchone()[0])
+    return int(connection.execute(query).fetchone()["orphan_count"])
 
 
 def collect_integrity_report(connection: psycopg.Connection, expected_database: str) -> dict[str, Any]:
@@ -172,7 +172,7 @@ def collect_integrity_report(connection: psycopg.Connection, expected_database: 
         connection.execute("SET TRANSACTION READ ONLY")
         read_only = connection.execute(
             "SHOW transaction_read_only"
-        ).fetchone()[0]
+        ).fetchone()["transaction_read_only"]
         if str(read_only).lower() not in {"on", "true", "1"}:
             raise RuntimeError("PostgreSQL did not confirm a read-only transaction.")
 
