@@ -311,6 +311,7 @@ describe("Recruiter job workspace", () => {
     renderWorkspace("/recruiter/jobs/7?tab=applications")
 
     expect(await screen.findByText("Candidate shared profile details for this job")).toBeTruthy()
+    expect(recruiter.getRankedCandidates).not.toHaveBeenCalled()
     const link = screen.getByRole("link", { name: "Candidate details" })
     expect(link.getAttribute("href")).toBe("/recruiter/jobs/7/candidates/11")
     fireEvent.click(link)
