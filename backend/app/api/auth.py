@@ -64,8 +64,9 @@ def get_me(user: User = Depends(get_current_user)):
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-def logout(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def logout(response: Response, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Revoke every access token issued before this account token-version change."""
+    response.headers["Cache-Control"] = "no-store"
     user.token_version += 1
     db.add(user)
     db.commit()
@@ -73,15 +74,16 @@ def logout(user: User = Depends(get_current_user), db: Session = Depends(get_db)
 
 
 @router.post("/password-reset/request", status_code=status.HTTP_202_ACCEPTED)
-def request_password_reset(data: PasswordResetRequest, db: Session = Depends(get_db)):
+def request_password_reset(data: PasswordResetRequest, response: Response, db: Session = Depends(get_db)):
     """Send a one-time reset link without disclosing whether an account exists."""
+    response.headers["Cache-Control"] = "no-store"
     try:
         validate_password_reset_delivery()
     except PasswordResetDeliveryError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     email = str(data.email).strip().lower()
-    user = db.scalar(select(User).where(User.email == email))
+    user = db.scalar(select(User).where(User.email == email).with_for_update())
     if user is not None:
         now = datetime.utcnow()
         latest = db.scalar(
@@ -120,8 +122,9 @@ def request_password_reset(data: PasswordResetRequest, db: Session = Depends(get
 
 
 @router.post("/password-reset/confirm")
-def confirm_password_reset(data: PasswordResetConfirm, db: Session = Depends(get_db)):
+def confirm_password_reset(data: PasswordResetConfirm, response: Response, db: Session = Depends(get_db)):
     """Consume a single-use reset token and revoke previously issued sessions."""
+    response.headers["Cache-Control"] = "no-store"
     token_hash = hashlib.sha256(data.token.encode("utf-8")).hexdigest()
     now = datetime.utcnow()
     reset_record = db.scalar(
