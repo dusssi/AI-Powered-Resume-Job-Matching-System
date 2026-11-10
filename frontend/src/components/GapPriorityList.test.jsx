@@ -9,13 +9,13 @@ describe("GapPriorityList", () => {
       { skill: "SQL", status: "underrepresented", priority: "medium", priority_reason: "Listed as preferred" },
       { skill: "Git", status: "matched", priority: "low" },
     ]} />)
-    expect(screen.getByRole("region", { name: "Job requirement priorities" })).toBeInTheDocument()
+    expect(screen.getByRole("region", { name: "Job requirement priorities" })).toBeTruthy()
     expect(screen.getByText("Python required")).toBeInTheDocument()
     expect(screen.getByText("Beginner proficiency recorded")).toBeInTheDocument()
-    expect(screen.queryByText("Git")).not.toBeInTheDocument()
+    expect(screen.queryByText("Git")).toBeNull()
   })
   it("renders nothing when all skills are matched", () => {
     const { container } = render(<GapPriorityList assessments={[{ skill: "Python", status: "matched" }]} />)
-    expect(container).toBeEmptyDOMElement()
+    expect(container.innerHTML).toBe("")
   })
 })
