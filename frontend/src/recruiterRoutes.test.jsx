@@ -22,6 +22,7 @@ vi.mock("./services/recruiterService", async (importOriginal) => ({
   getRankedCandidates: vi.fn(),
   listShortlist: vi.fn(),
   getRecruiterAnalytics: vi.fn(),
+  getRecruiterActivity: vi.fn(),
 }))
 
 const recruiterUser = {
@@ -48,6 +49,7 @@ beforeEach(() => {
   localStorage.setItem("access_token", "test-jwt")
   localStorage.setItem("user", JSON.stringify(candidateUser))
   recruiter.listJobPostings.mockResolvedValue([])
+  recruiter.getRecruiterActivity.mockResolvedValue([])
   recruiter.getRecruiterAnalytics.mockResolvedValue({
     generated_at: "2026-11-08T12:00:00Z",
     jobs: { total: 0, active: 0 },
@@ -115,8 +117,8 @@ describe("recruiter route access", () => {
     render(<AppRoutes />)
 
     expect(await screen.findByRole("heading", { name: "Operational analytics" })).toBeTruthy()
-    expect(screen.getByRole("link", { name: "Analytics" }).getAttribute("aria-current")).toBe("page")
-    expect(screen.getByRole("link", { name: "Workspace" }).getAttribute("aria-current")).toBeNull()
+    expect(screen.getAllByRole("link", { name: "Analytics" }).some((link) => link.getAttribute("aria-current") === "page")).toBe(true)
+    expect(screen.getAllByRole("link", { name: "Workspace" }).some((link) => link.getAttribute("aria-current") === "page")).toBe(false)
     expect(recruiter.getRecruiterAnalytics).toHaveBeenCalledTimes(1)
     visit("/")
   })
