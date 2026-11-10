@@ -6,7 +6,7 @@ async function request(path, { method = "GET", headers = {}, body, errorMessage,
   try { response = await fetch(apiUrl(path), { method, headers, ...(body !== undefined ? { body } : {}), ...(signal ? { signal } : {}) }) }
   catch (error) {
     if (error?.name === "AbortError") throw error
-    throw new Error("Unable to reach the server. Check your connection and try again.")
+    throw new Error("Unable to reach the server. Check your connection and try again.", { cause: error })
   }
   const text = await response.text()
   let data = null
