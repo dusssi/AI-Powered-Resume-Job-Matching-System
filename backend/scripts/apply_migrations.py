@@ -93,13 +93,14 @@ def _existing_application_tables(connection: psycopg.Connection) -> list[tuple[s
     """Return visible non-system base tables, excluding the migration ledger."""
     rows = connection.execute(
         """
-        SELECT table_schema, table_name
-        FROM information_schema.tables
-        WHERE table_type = 'BASE TABLE'
-          AND table_schema NOT IN ('information_schema')
-          AND table_schema NOT LIKE 'pg_%'
-          AND NOT (table_schema = 'public' AND table_name = 'schema_migrations')
-        ORDER BY table_schema, table_name
+        SELECT ns.nspname, cls.relname
+        FROM pg_catalog.pg_class AS cls
+        JOIN pg_catalog.pg_namespace AS ns ON ns.oid = cls.relnamespace
+        WHERE cls.relkind IN ('r', 'p')
+          AND ns.nspname NOT IN ('information_schema')
+          AND ns.nspname NOT LIKE 'pg_%'
+          AND NOT (ns.nspname = 'public' AND cls.relname = 'schema_migrations')
+        ORDER BY ns.nspname, cls.relname
         """
     ).fetchall()
     return [(str(row[0]), str(row[1])) for row in rows]
