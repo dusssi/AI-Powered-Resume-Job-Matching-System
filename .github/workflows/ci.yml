@@ -138,6 +138,36 @@ jobs:
       - name: Build frontend
         run: npm run build
 
+
+  container-build:
+    name: Backend and frontend container builds
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Build backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          push: false
+          tags: careermatch-api:ci
+          cache-from: type=gha,scope=careermatch-api
+          cache-to: type=gha,mode=max,scope=careermatch-api
+      - name: Build frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: frontend/Dockerfile
+          push: false
+          build-args: |
+            VITE_API_BASE_URL=http://localhost:8000
+          tags: careermatch-web:ci
+          cache-from: type=gha,scope=careermatch-web
+          cache-to: type=gha,mode=max,scope=careermatch-web
+
   dependency-audit:
     name: Dependency security audit
     runs-on: ubuntu-latest
