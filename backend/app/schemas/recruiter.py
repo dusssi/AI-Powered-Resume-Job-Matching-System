@@ -170,3 +170,14 @@ class CandidateDetailOut(BaseModel):
     certifications: list[dict]
     resumes: list[dict]
     profile_sharing_enabled: bool = False
+
+
+class RecruiterActivityOut(BaseModel):
+    """Minimal recruiter activity item without candidate direct identifiers."""
+
+    application_id: int
+    job_posting_id: int
+    job_title: str
+    candidate_reference: str
+    status: str
+    activity_at: datetime
