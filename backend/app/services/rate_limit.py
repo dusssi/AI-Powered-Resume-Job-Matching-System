@@ -53,6 +53,14 @@ class SlidingWindowRateLimiter:
                 ]
                 for item_key in stale:
                     self._attempts.pop(item_key, None)
+                if len(self._attempts) > self._max_keys:
+                    excess = len(self._attempts) - self._max_keys
+                    oldest = sorted(
+                        self._attempts.items(),
+                        key=lambda entry: entry[1][-1] if entry[1] else 0.0,
+                    )[:excess]
+                    for item_key, _queue in oldest:
+                        self._attempts.pop(item_key, None)
 
 
 auth_rate_limiter = SlidingWindowRateLimiter()
