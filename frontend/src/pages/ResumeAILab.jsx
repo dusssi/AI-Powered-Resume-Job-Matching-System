@@ -33,7 +33,25 @@ function ResumeAILab() {
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
 
-  useEffect(() => { getMyResumes().then((rows) => { setResumes(rows || []); if (!resumeIdParam && rows?.length) { setResumeId(String(rows[0].id)); setVersionsLoading(true) } }).catch((e) => setError(e.message)) }, [resumeIdParam])
+  useEffect(() => {
+    getMyResumes()
+      .then((response) => {
+        const rows = Array.isArray(response)
+          ? response
+          : Array.isArray(response?.resumes)
+            ? response.resumes
+            : []
+        setResumes(rows)
+        if (!resumeIdParam && rows.length) {
+          const firstResumeId = rows[0].resume_id ?? rows[0].id
+          if (firstResumeId != null) {
+            setResumeId(String(firstResumeId))
+            setVersionsLoading(true)
+          }
+        }
+      })
+      .catch((e) => setError(e.message || "Could not load your resumes."))
+  }, [resumeIdParam])
 
   useEffect(() => {
     if (!resumeId) return undefined
@@ -147,7 +165,11 @@ function ResumeAILab() {
         <label className="text-sm font-medium">Source resume
           <select className="mt-1 block w-full rounded-lg border p-2" value={resumeId} onChange={(e) => { const nextResumeId = e.target.value; setResumeId(nextResumeId); setVersions([]); setVersionsError(""); setVersionsLoading(Boolean(nextResumeId)); setCompareVersionId(""); setDraft(null); setVersion(null); setLoadedTarget(null); setQualityReport(null) }}>
             <option value="">Select resume</option>
-            {resumes.map((resume) => <option key={resume.id} value={resume.id}>{resume.original_filename || `Resume ${resume.id}`}</option>)}
+            {resumes.map((resume) => {
+              const id = resume.resume_id ?? resume.id
+              const filename = resume.original_filename || resume.filename
+              return <option key={id} value={id}>{filename || `Resume ${id}`}</option>
+            })}
           </select>
         </label>
         <label className="text-sm font-medium">Draft target
