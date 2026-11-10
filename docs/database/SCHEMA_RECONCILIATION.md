@@ -137,7 +137,7 @@ Then compare the migrated reference (source) against the restored legacy audit c
 ~~~powershell
 $env:POSTGRES_SCHEMA_COMPARE_SOURCE_URL = "postgresql://postgres:$encodedAuditPassword@localhost:5545/careermatch_reference_20261110"
 $env:POSTGRES_SCHEMA_COMPARE_SOURCE_EXPECTED_DATABASE = "careermatch_reference_20261110"
-$env:POSTGRES_SCHEMA_COMPARE_TARGET_URL = "postgresql://postgres:$($env:CAREERMATCH_AUDIT_DB_PASSWORD)@localhost:5545/careermatch_audit"
+$env:POSTGRES_SCHEMA_COMPARE_TARGET_URL = "postgresql://postgres:$encodedAuditPassword@localhost:5545/careermatch_audit"
 $env:POSTGRES_SCHEMA_COMPARE_TARGET_EXPECTED_DATABASE = "careermatch_audit"
 
 try {
