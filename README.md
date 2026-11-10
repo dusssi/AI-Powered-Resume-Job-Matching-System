@@ -134,8 +134,7 @@ Verification evidence is recorded in [PRD requirements traceability](docs/PRD_RE
 The latest local milestone includes full backend and frontend suites, lint,
 production build, dependency audits and a fresh disposable PostgreSQL 16
 migration/constraint run. The backend suite reported deprecation warnings.
-Browser E2E, responsive/accessibility acceptance, production deployment and
-existing-database adoption are not claimed. See [implementation status](docs/IMPLEMENTATION_STATUS.md),
+A real-browser candidate-to-recruiter workflow has been added to CI and is documented in [browser E2E testing](docs/BROWSER_E2E_TESTING.md); its first CI run is pending. Responsive/accessibility acceptance, production deployment and existing-database adoption are not claimed. See [implementation status](docs/IMPLEMENTATION_STATUS.md),
 [testing guide](docs/TESTING_GUIDE.md) and [known issues](docs/KNOWN_ISSUES.md).
 
 ---
