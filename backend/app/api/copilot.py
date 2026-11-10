@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session
 from ..database.connection import get_db
 from ..models.copilot import CopilotConversation, CopilotMessage
 from ..models.user import User
-from ..services.auth import get_current_user, require_candidate
+from ..services.auth import get_current_user
+from ..services.rate_limit import limit_copilot_chat, limit_copilot_tool, require_candidate
 from ..services.copilot_product_tools import build_candidate_read_registry
 from ..services.copilot_orchestrator import CopilotOrchestrator, CopilotOrchestrationError
 from ..services.copilot_provider import OpenAICompatibleAdapter, ProviderNotConfigured
@@ -33,7 +34,7 @@ class ToolExecuteOut(BaseModel):
     result: dict[str, Any]
 
 
-@router.post("/tools/execute", response_model=ToolExecuteOut)
+@router.post("/tools/execute", response_model=ToolExecuteOut, dependencies=[Depends(limit_copilot_tool)])
 def execute_copilot_tool(body: ToolExecuteIn, response: Response, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     response.headers["Cache-Control"] = "no-store"
     actor = ActorContext(user_id=user.id, role=user.role)
@@ -174,7 +175,7 @@ def delete_conversation(conversation_id: int, response: Response, user: User = D
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
-@router.post("/chat", response_model=ChatOut)
+@router.post("/chat", response_model=ChatOut, dependencies=[Depends(limit_copilot_chat)])
 def chat(body: ChatIn, response: Response, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     response.headers["Cache-Control"] = "no-store"
     conversation = _owned_conversation(db, body.conversation_id, user.id) if body.conversation_id else None
