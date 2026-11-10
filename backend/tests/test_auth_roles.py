@@ -452,7 +452,7 @@ def test_password_reset_is_unavailable_when_smtp_is_not_configured(client, monke
 
 
 def test_login_rate_limit_returns_retry_after(client):
-    payload = {"email": "unknown@example.test", "password": "incorrect"}
+    payload = {"email": "unknown@example.com", "password": "incorrect"}
     for _ in range(10):
         response = client.post("/auth/login", json=payload)
         assert response.status_code == 401
