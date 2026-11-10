@@ -5,6 +5,7 @@ on:
     branches: ["**"]
   push:
     branches: ["main", "feature/sprint-3-saved-opportunities"]
+  workflow_dispatch:
 
 permissions:
   contents: read
