@@ -83,3 +83,5 @@ it does not apply or approve migrations.
 ## Read-only data-integrity audit
 
 For aggregate row counts and foreign-key integrity checks on a separately restored copy, use the [read-only PostgreSQL data-integrity audit](../../docs/READ_ONLY_POSTGRES_DATA_INTEGRITY_AUDIT.md). It requires a dedicated POSTGRES_DATA_AUDIT_URL and exact expected database name. It returns aggregate counts only and does not expose row values or modify schema/data.
+
+For a metadata-only comparison between a freshly migrated disposable reference database and a restored legacy copy, use `backend/scripts/compare_postgres_schemas_readonly.py` with dedicated source/target URLs and exact expected database names. See `docs/database/SCHEMA_RECONCILIATION.md` for the isolated procedure.
