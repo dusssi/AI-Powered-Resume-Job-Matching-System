@@ -107,13 +107,13 @@ A catalog comparator is available at backend/scripts/compare_postgres_schemas_re
 For the existing isolated audit container, create a new uniquely named reference database only after confirming that the name does not already exist:
 
 ~~~powershell
-docker exec -e PGPASSWORD=local_audit_only careermatch-audit-postgres createdb -U postgres careermatch_reference_20261110
+docker exec careermatch-audit-postgres createdb -U postgres careermatch_reference_20261110
 ~~~
 
 Apply the current migration chain only to this newly created empty reference database. The command is explicitly scoped by the exact expected database name:
 
 ~~~powershell
-$env:DATABASE_URL = "postgresql://postgres:local_audit_only@localhost:5545/careermatch_reference_20261110"
+$env:DATABASE_URL = "postgresql://postgres:$($env:CAREERMATCH_AUDIT_DB_PASSWORD)@localhost:5545/careermatch_reference_20261110"
 $env:CAREERMATCH_MIGRATIONS_ALLOW_APPLY = "1"
 $env:CAREERMATCH_MIGRATIONS_EXPECTED_DATABASE = "careermatch_reference_20261110"
 
@@ -132,7 +132,7 @@ Then compare the migrated reference (source) against the restored legacy audit c
 ~~~powershell
 $env:POSTGRES_SCHEMA_COMPARE_SOURCE_URL = "postgresql://postgres:local_audit_only@localhost:5545/careermatch_reference_20261110"
 $env:POSTGRES_SCHEMA_COMPARE_SOURCE_EXPECTED_DATABASE = "careermatch_reference_20261110"
-$env:POSTGRES_SCHEMA_COMPARE_TARGET_URL = "postgresql://postgres:local_audit_only@localhost:5545/careermatch_audit"
+$env:POSTGRES_SCHEMA_COMPARE_TARGET_URL = "postgresql://postgres:$($env:CAREERMATCH_AUDIT_DB_PASSWORD)@localhost:5545/careermatch_audit"
 $env:POSTGRES_SCHEMA_COMPARE_TARGET_EXPECTED_DATABASE = "careermatch_audit"
 
 try {
