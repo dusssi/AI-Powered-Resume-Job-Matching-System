@@ -265,6 +265,28 @@ describe("candidate dashboard with skill gap (Phase 4)", () => {
     expect(api.getMatchedJobs).not.toHaveBeenCalled()
   })
 
+  it("shows recent application activity from persisted status history", async () => {
+    api.getCandidateApplications.mockImplementation((filters = {}) => {
+      if (filters.status === "saved") return Promise.resolve([])
+      return Promise.resolve([{
+        id: 41,
+        job_title: "ML Engineer",
+        job_company: "Acme",
+        status: "interview",
+        last_activity_at: "2026-11-10T10:00:00Z",
+        status_history: [
+          { status: "applied", changed_at: "2026-11-09T10:00:00Z", changed_by: 41 },
+          { status: "interview", changed_at: "2026-11-10T10:00:00Z", changed_by: 99 },
+        ],
+      }])
+    })
+    renderDashboard("/dashboard")
+    expect(await screen.findByText("Application submitted")).toBeTruthy()
+    expect(screen.getByText("Interview stage")).toBeTruthy()
+    expect(screen.getAllByText("ML Engineer · Acme").length).toBeGreaterThan(0)
+    expect(screen.queryByText(/changed_by/i)).toBeNull()
+  })
+
   it("hydrates saved recruiter opportunities from the application API", async () => {
     api.getOpenApplicationJobs.mockResolvedValueOnce([
       { job_posting_id: 17, title: "Recruiter Posting Engineer", company: "Northstar Labs" },
