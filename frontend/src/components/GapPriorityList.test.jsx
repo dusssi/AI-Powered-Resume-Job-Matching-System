@@ -10,8 +10,8 @@ describe("GapPriorityList", () => {
       { skill: "Git", status: "matched", priority: "low" },
     ]} />)
     expect(screen.getByRole("region", { name: "Job requirement priorities" })).toBeTruthy()
-    expect(screen.getByText("Python required")).toBeInTheDocument()
-    expect(screen.getByText("Beginner proficiency recorded")).toBeInTheDocument()
+    expect(screen.getByText("Python required")).toBeTruthy()
+    expect(screen.getByText("Beginner proficiency recorded")).toBeTruthy()
     expect(screen.queryByText("Git")).toBeNull()
   })
   it("renders nothing when all skills are matched", () => {
