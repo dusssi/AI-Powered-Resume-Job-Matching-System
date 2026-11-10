@@ -30,6 +30,9 @@ function RecruiterJobWorkspacePage({ jobId }) {
 
   const [job, setJob] = useState(null)
   const [ranked, setRanked] = useState(null)
+  const [rankedError, setRankedError] = useState("")
+  const [rankedLoadedKey, setRankedLoadedKey] = useState("")
+  const [loadedJobId, setLoadedJobId] = useState(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState("")
   const [retryKey, setRetryKey] = useState(0)
@@ -50,21 +53,19 @@ function RecruiterJobWorkspacePage({ jobId }) {
 
     async function load() {
       try {
-        const [posting, ranking] = await Promise.all([
-          getJobPosting(jobId, { signal: controller.signal }),
-          getRankedCandidates(jobId, { signal: controller.signal }),
-        ])
+        const posting = await getJobPosting(jobId, { signal: controller.signal })
         if (!active) return
         setJob(posting)
-        setRanked(ranking)
         setLoadError("")
       } catch (error) {
         if (!active || error?.name === "AbortError") return
         setJob(null)
-        setRanked(null)
-        setLoadError(error?.message || "Unable to load this job and its candidates.")
+        setLoadError(error?.message || "Unable to load this job.")
       } finally {
-        if (active) setLoading(false)
+        if (active) {
+          setLoadedJobId(jobId)
+          setLoading(false)
+        }
       }
     }
 
@@ -75,6 +76,36 @@ function RecruiterJobWorkspacePage({ jobId }) {
       controller.abort()
     }
   }, [jobId, retryKey])
+
+  useEffect(() => {
+    if (tab !== "ranked") return undefined
+
+    let active = true
+    const controller = new AbortController()
+    const requestKey = `${jobId}:${retryKey}`
+
+    async function loadRanking() {
+      try {
+        const ranking = await getRankedCandidates(jobId, { signal: controller.signal })
+        if (!active) return
+        setRanked(ranking)
+        setRankedError("")
+      } catch (error) {
+        if (!active || error?.name === "AbortError") return
+        setRanked(null)
+        setRankedError(error?.message || "Unable to load ranked candidates.")
+      } finally {
+        if (active) setRankedLoadedKey(requestKey)
+      }
+    }
+
+    loadRanking()
+
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [tab, jobId, retryKey])
 
   useEffect(() => {
     if (tab !== "shortlist" || !job) return undefined
@@ -217,7 +248,10 @@ function RecruiterJobWorkspacePage({ jobId }) {
     }
   }
 
-  if (loading) {
+  const jobLoading = loading || loadedJobId !== jobId
+  const rankingLoading = tab === "ranked" && rankedLoadedKey !== `${jobId}:${retryKey}`
+
+  if (jobLoading || rankingLoading) {
     return (
       <div className="min-h-screen bg-canvas px-4 py-10 sm:px-6">
         <div className="mx-auto max-w-5xl space-y-4" aria-busy="true">
@@ -249,12 +283,31 @@ function RecruiterJobWorkspacePage({ jobId }) {
     )
   }
 
-  if (!job || !ranked) return null
+  if (tab === "ranked" && rankedError) {
+    return (
+      <div className="min-h-screen bg-canvas px-4 py-10 sm:px-6">
+        <div className="mx-auto max-w-3xl">
+          <Link to="/recruiter" className="text-sm font-medium text-brand-700 hover:text-brand-800">
+            ← Back to job postings
+          </Link>
+          <Card className="mt-4 p-8 text-center">
+            <h1 className="text-xl font-semibold text-ink-950">We couldn&apos;t load ranked candidates</h1>
+            <p className="mt-2 text-sm text-ink-600">{rankedError}</p>
+            <Button variant="secondary" size="sm" className="mt-4" onClick={retryLoad}>
+              Try again
+            </Button>
+          </Card>
+        </div>
+      </div>
+    )
+  }
+
+  if (!job) return null
 
   const location = jobLocation(job)
   const meta = [workModeLabel(job.work_mode), employmentTypeLabel(job.employment_type)]
     .filter(Boolean)
-  const candidates = ranked.candidates ?? []
+  const candidates = ranked?.candidates ?? []
 
   return (
     <div className="min-h-screen bg-canvas pb-16">
@@ -281,7 +334,7 @@ function RecruiterJobWorkspacePage({ jobId }) {
                 {meta.length > 0 ? ` · ${meta.join(" · ")}` : ""}
               </p>
               <p className="mt-1 text-xs text-ink-500">
-                {ranked.candidate_count} {ranked.candidate_count === 1 ? "candidate" : "candidates"} ranked
+                {tab === "ranked" && ranked ? `${ranked.candidate_count} ${ranked.candidate_count === 1 ? "candidate" : "candidates"} ranked` : tab === "applications" ? "Application review" : "Shortlist management"}
                 {job.created_at ? ` · Posted ${formatDate(job.created_at)}` : ""}
               </p>
             </div>
