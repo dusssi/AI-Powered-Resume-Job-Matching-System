@@ -55,6 +55,23 @@ def main() -> None:
         other_user_id = connection.execute(
             "INSERT INTO users(name,email,password_hash) VALUES ('Other','other@example.test','test') RETURNING id"
         ).fetchone()[0]
+        conversation_id = connection.execute(
+            "INSERT INTO copilot_conversations (user_id, title) VALUES (%s, %s) RETURNING id",
+            (user_id, "Migration context-source check"),
+        ).fetchone()[0]
+        context_payload = '[{"tool_name":"get_resume_summary","label":"Your resume","status":"available"}]'
+        connection.execute(
+            "INSERT INTO copilot_messages (conversation_id, role, content, context_sources) "
+            "VALUES (%s, 'assistant', 'Context summary test', %s::json)",
+            (conversation_id, context_payload),
+        )
+        stored_context = connection.execute(
+            "SELECT context_sources FROM copilot_messages WHERE conversation_id=%s",
+            (conversation_id,),
+        ).fetchone()[0]
+        assert stored_context == [{"tool_name": "get_resume_summary", "label": "Your resume", "status": "available"}]
+        print("PASS Copilot context-source summaries persist as JSON")
+
         resume_id = connection.execute(
             """
             INSERT INTO resumes(user_id, filename, file_path)
