@@ -19,7 +19,7 @@ Create a dedicated environment file outside version control with at least:
 
 - DATABASE_URL: PostgreSQL URL reachable from the container.
 - JWT_SECRET_KEY: a unique high-entropy production secret.
-- CORS_ORIGINS: exact frontend origin(s), using the format accepted by backend/app/config.py.
+- CORS_ALLOWED_ORIGINS: exact frontend origin(s), using the format accepted by backend/app/config.py.
 - ADZUNA_APP_ID and ADZUNA_APP_KEY if live job discovery is enabled.
 - SMTP and Copilot provider settings only when those features are enabled.
 
