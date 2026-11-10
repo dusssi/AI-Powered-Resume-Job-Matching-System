@@ -58,6 +58,7 @@ class ChatOut(BaseModel):
     conversation_id: int
     message: str
     tool_calls_used: int
+    context_sources: list[dict[str, Any]]
 
 
 class ConversationSummary(BaseModel):
@@ -72,6 +73,7 @@ class ConversationMessageOut(BaseModel):
     role: str
     content: str
     tool_calls_used: int
+    context_sources: list[dict[str, Any]] = Field(default_factory=list)
     created_at: str
 
 
@@ -79,6 +81,57 @@ class ConversationDetail(BaseModel):
     id: int
     title: str
     messages: list[ConversationMessageOut]
+
+
+def _context_sources(tool_results: tuple[dict[str, Any], ...]) -> list[dict[str, Any]]:
+    """Return a small, safe explanation of the read-only data sources used."""
+    labels = {
+        "get_resume_summary": "Your resume",
+        "explain_job_match": "Job match",
+        "analyze_skill_gap": "Skill-gap analysis",
+    }
+    sources: list[dict[str, Any]] = []
+    for item in tool_results:
+        name = item.get("tool_name", "")
+        label = labels.get(name, "Career data lookup")
+        if item.get("status") != "ok":
+            sources.append({"tool_name": name, "label": label, "status": "unavailable", "summary": "This lookup did not return usable data.", "details": []})
+            continue
+
+        result = item.get("result")
+        if not isinstance(result, dict) or result.get("status") != "ok":
+            sources.append({"tool_name": name, "label": label, "status": "not found", "summary": "No matching record was available for this lookup.", "details": []})
+            continue
+
+        details: list[str] = []
+        if name == "get_resume_summary":
+            filename = str(result.get("filename") or "Selected resume")[:160]
+            summary = f"Read metadata and extracted skills from {filename}."
+            details.append(f"Extracted skills referenced: {int(result.get('skill_count') or 0)}")
+            details.append(f"Extracted text length: {int(result.get('extracted_characters') or 0)} characters")
+        elif name == "explain_job_match":
+            job = result.get("job") if isinstance(result.get("job"), dict) else {}
+            scores = result.get("scores") if isinstance(result.get("scores"), dict) else {}
+            title = str(job.get("title") or "Selected job")[:120]
+            company = str(job.get("company") or "Company not listed")[:120]
+            summary = f"Read saved match details for {title} at {company}."
+            for key in ("semantic", "skill", "hybrid"):
+                if scores.get(key) is not None:
+                    details.append(f"{key.title()} score: {scores[key]}")
+            if scores.get("formula"):
+                details.append(f"Formula: {str(scores['formula'])[:120]}")
+        elif name == "analyze_skill_gap":
+            job = result.get("job") if isinstance(result.get("job"), dict) else {}
+            title = str(job.get("title") or "Selected job")[:120]
+            summary = f"Compared your candidate skills with requirements detected for {title}."
+            for key, label_text in (("matched_skills", "Matched"), ("missing_skills", "Not detected"), ("underrepresented_skills", "Beginner proficiency")):
+                values = result.get(key) or []
+                safe_values = [str(value)[:80] for value in values[:12] if isinstance(value, (str, int, float))]
+                details.append(f"{label_text} skills ({len(values)}): {', '.join(safe_values) if safe_values else 'None listed'}")
+        else:
+            summary = "A read-only career data source was queried."
+        sources.append({"tool_name": name, "label": label, "status": "available", "summary": summary, "details": details})
+    return sources
 
 
 def _owned_conversation(db: Session, conversation_id: int, user_id: int) -> CopilotConversation:
@@ -110,7 +163,7 @@ def get_conversation(conversation_id: int, response: Response, user: User = Depe
     return ConversationDetail(
         id=conversation.id,
         title=conversation.title,
-        messages=[ConversationMessageOut(id=row.id, role=row.role, content=row.content, tool_calls_used=row.tool_calls_used, created_at=row.created_at.isoformat()) for row in rows],
+        messages=[ConversationMessageOut(id=row.id, role=row.role, content=row.content, tool_calls_used=row.tool_calls_used, context_sources=row.context_sources or [], created_at=row.created_at.isoformat()) for row in rows],
     )
 
 
@@ -159,10 +212,11 @@ def chat(body: ChatIn, response: Response, user: User = Depends(get_current_user
         db.add(conversation)
         db.flush()
     conversation.updated_at = datetime.utcnow()
+    context_sources = _context_sources(reply.tool_results)
     db.add_all([
         CopilotMessage(conversation_id=conversation.id, role="user", content=body.message.strip()),
-        CopilotMessage(conversation_id=conversation.id, role="assistant", content=reply.message, tool_calls_used=reply.tool_calls_used),
+        CopilotMessage(conversation_id=conversation.id, role="assistant", content=reply.message, tool_calls_used=reply.tool_calls_used, context_sources=context_sources),
     ])
     db.commit()
     db.refresh(conversation)
-    return ChatOut(conversation_id=conversation.id, message=reply.message, tool_calls_used=reply.tool_calls_used)
+    return ChatOut(conversation_id=conversation.id, message=reply.message, tool_calls_used=reply.tool_calls_used, context_sources=context_sources)
