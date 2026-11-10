@@ -1,10 +1,13 @@
 import { apiUrl } from "./apiConfig"
 import { notifySessionExpired } from "./authService"
 
-async function request(path, { method = "GET", headers = {}, body, errorMessage, authenticated = true } = {}) {
+async function request(path, { method = "GET", headers = {}, body, errorMessage, authenticated = true, signal } = {}) {
   let response
-  try { response = await fetch(apiUrl(path), { method, headers, ...(body !== undefined ? { body } : {}) }) }
-  catch { throw new Error("Unable to reach the server. Check your connection and try again.") }
+  try { response = await fetch(apiUrl(path), { method, headers, ...(body !== undefined ? { body } : {}), ...(signal ? { signal } : {}) }) }
+  catch (error) {
+    if (error?.name === "AbortError") throw error
+    throw new Error("Unable to reach the server. Check your connection and try again.", { cause: error })
+  }
   const text = await response.text()
   let data = null
   if (text) { try { data = JSON.parse(text) } catch { data = null } }
@@ -32,6 +35,33 @@ export async function loginUser(payload) {
     body: JSON.stringify(payload),
     errorMessage: "Login failed.",
     authenticated: false,
+  })
+}
+export function requestPasswordReset(email) {
+  return request("/auth/password-reset/request", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+    authenticated: false,
+    errorMessage: "Password reset request failed.",
+  })
+}
+export function confirmPasswordReset(token, newPassword) {
+  return request("/auth/password-reset/confirm", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token, new_password: newPassword }),
+    authenticated: false,
+    errorMessage: "Password reset failed.",
+  })
+}
+export async function logoutUser() {
+  const token = localStorage.getItem("access_token")
+  if (!token) return null
+  return request("/auth/logout", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    errorMessage: "Sign out could not be confirmed by the server.",
   })
 }
 export async function getCurrentUser() {

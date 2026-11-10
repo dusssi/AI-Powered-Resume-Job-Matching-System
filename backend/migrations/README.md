@@ -33,7 +33,7 @@ based only on table names.
 The ordered chain includes the core schema, recruiter/learning tables,
 Copilot storage, ATS application/resume-version tables, application lifecycle,
 saved opportunities, blind-review references, role-change auditing, preferred
-job skills, and candidate-controlled recruiter profile consent.
+job skills, candidate-controlled recruiter profile consent, minimal Copilot context-source summaries, and token-version/password-reset lifecycle support. See [password recovery configuration](../../docs/PASSWORD_RECOVERY_CONFIGURATION.md) for required SMTP settings and security behavior.
 `002_greenhouse_mappings.sql` remains a separate optional draft and is not
 applied by the runner. `20261024_supabase_auth.sql` is historical only and is
 not applied or used by the local PostgreSQL/JWT implementation.
@@ -83,3 +83,5 @@ it does not apply or approve migrations.
 ## Read-only data-integrity audit
 
 For aggregate row counts and foreign-key integrity checks on a separately restored copy, use the [read-only PostgreSQL data-integrity audit](../../docs/READ_ONLY_POSTGRES_DATA_INTEGRITY_AUDIT.md). It requires a dedicated POSTGRES_DATA_AUDIT_URL and exact expected database name. It returns aggregate counts only and does not expose row values or modify schema/data.
+
+For a metadata-only comparison between a freshly migrated disposable reference database and a restored legacy copy, use `backend/scripts/compare_postgres_schemas_readonly.py` with dedicated source/target URLs and exact expected database names. See `docs/database/SCHEMA_RECONCILIATION.md` for the isolated procedure.

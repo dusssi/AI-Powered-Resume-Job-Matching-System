@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react"
+import PageHeader from "../components/layout/PageHeader"
+import ContextInspector from "../components/ContextInspector"
 import { deleteCopilotConversation, getCopilotConversation, getCopilotConversations, sendCopilotMessage } from "../services/api"
 
 const starters = [
@@ -49,6 +51,7 @@ function CareerCopilot() {
         role: "assistant",
         content: result?.message || "I couldn't generate a response. Please try again.",
         toolCalls: result?.tool_calls_used ?? 0,
+        contextSources: result?.context_sources ?? [],
       }])
     } catch (err) {
       setMessages(current => current.filter(message => message.id !== pendingMessageId))
@@ -79,7 +82,7 @@ function CareerCopilot() {
       const data = await getCopilotConversation(id)
       setConversationId(data.id)
       setMessages((data.messages || []).map(item => ({
-        id: item.id, role: item.role, content: item.content, toolCalls: item.tool_calls_used || 0,
+        id: item.id, role: item.role, content: item.content, toolCalls: item.tool_calls_used || 0, contextSources: item.context_sources || [],
       })))
     } catch (err) {
       setError(err.message || "Could not open this conversation.")
@@ -108,16 +111,12 @@ function CareerCopilot() {
   return (
     <main className="min-h-[calc(100vh-72px)] bg-canvas px-4 py-8 sm:px-6 lg:py-10">
       <div className="mx-auto flex w-full max-w-7xl flex-col">
-        <header className="mb-7 flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-700">Career intelligence</p>
-            <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink-950 sm:text-4xl">Career Copilot</h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-ink-600 sm:text-base">A practical assistant for understanding your resume, job matches, and skill gaps.</p>
-          </div>
-          {messages.length > 0 && (
-            <button type="button" onClick={clearConversation} className="rounded-full border border-ink-200 bg-white px-4 py-2 text-sm font-medium text-ink-700 transition hover:bg-ink-50">New conversation</button>
-          )}
-        </header>
+        <PageHeader
+          eyebrow="Career intelligence"
+          title="Career Copilot"
+          description="A practical assistant for understanding your resume, job matches, and skill gaps."
+          actions={messages.length > 0 ? <button type="button" onClick={clearConversation} className="rounded-full border border-ink-200 bg-white px-4 py-2 text-sm font-medium text-ink-700 transition hover:bg-ink-50">New conversation</button> : null}
+        />
 
         <div className="grid gap-5 lg:grid-cols-[250px_minmax(0,1fr)]">
         <aside className="rounded-3xl border border-ink-200 bg-white p-4 shadow-sm">
@@ -157,7 +156,7 @@ function CareerCopilot() {
               <div key={message.id} className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}>
                 <article className={`max-w-[88%] rounded-2xl px-4 py-3 shadow-sm sm:max-w-[78%] ${message.role === "user" ? "rounded-br-md bg-brand-700 text-white" : "rounded-bl-md border border-ink-200 bg-white text-ink-900"}`}>
                   <p className="whitespace-pre-wrap text-sm leading-7">{message.content}</p>
-                  {message.role === "assistant" && message.toolCalls > 0 && <p className="mt-3 border-t border-ink-100 pt-2 text-[11px] text-ink-500">Used {message.toolCalls} read-only data {message.toolCalls === 1 ? "tool" : "tools"}</p>}
+                  {message.role === "assistant" && message.toolCalls > 0 && <ContextInspector sources={message.contextSources || []} toolCalls={message.toolCalls} />}
                 </article>
               </div>
             ))}

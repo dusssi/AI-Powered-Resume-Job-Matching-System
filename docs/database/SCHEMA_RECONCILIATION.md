@@ -98,3 +98,63 @@ The ledger does not exist and has zero rows. All 13 files therefore appear missi
 ## Decision
 
 **Database adoption: BLOCKED.** The restored snapshot is behind current models/migrations and has no ledger. Continue only with isolated reconciliation and rehearsal. Do not run the fresh-database migration runner against this populated snapshot.
+
+
+## Read-only reference-versus-restore schema comparison
+
+A catalog comparator is available at backend/scripts/compare_postgres_schemas_readonly.py. It compares tables, columns, PostgreSQL types, nullability, server defaults, identity/generated attributes, constraints and indexes. It reads no application rows and opens a read-only transaction on each connection.
+
+For the existing isolated audit container, first provide the audit-container password through a local environment variable (do not commit or share it), then create a new uniquely named reference database only after confirming that the name does not already exist:
+
+~~~powershell
+if ([string]::IsNullOrWhiteSpace($env:CAREERMATCH_AUDIT_DB_PASSWORD)) { throw "Set CAREERMATCH_AUDIT_DB_PASSWORD in this PowerShell session first." }
+$encodedAuditPassword = [System.Uri]::EscapeDataString($env:CAREERMATCH_AUDIT_DB_PASSWORD)
+~~~
+
+~~~powershell
+docker exec careermatch-audit-postgres createdb -U postgres careermatch_reference_20261110
+~~~
+
+Apply the current migration chain only to this newly created empty reference database. The command is explicitly scoped by the exact expected database name:
+
+~~~powershell
+$env:DATABASE_URL = "postgresql://postgres:$encodedAuditPassword@localhost:5545/careermatch_reference_20261110"
+$env:CAREERMATCH_MIGRATIONS_ALLOW_APPLY = "1"
+$env:CAREERMATCH_MIGRATIONS_EXPECTED_DATABASE = "careermatch_reference_20261110"
+
+try {
+    .\backend\.venv-py312\Scripts\python.exe backend\scripts\apply_migrations.py
+}
+finally {
+    Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue
+    Remove-Item Env:CAREERMATCH_MIGRATIONS_ALLOW_APPLY -ErrorAction SilentlyContinue
+    Remove-Item Env:CAREERMATCH_MIGRATIONS_EXPECTED_DATABASE -ErrorAction SilentlyContinue
+}
+~~~
+
+Then compare the migrated reference (source) against the restored legacy audit copy (target):
+
+~~~powershell
+$env:POSTGRES_SCHEMA_COMPARE_SOURCE_URL = "postgresql://postgres:$encodedAuditPassword@localhost:5545/careermatch_reference_20261110"
+$env:POSTGRES_SCHEMA_COMPARE_SOURCE_EXPECTED_DATABASE = "careermatch_reference_20261110"
+$env:POSTGRES_SCHEMA_COMPARE_TARGET_URL = "postgresql://postgres:$encodedAuditPassword@localhost:5545/careermatch_audit"
+$env:POSTGRES_SCHEMA_COMPARE_TARGET_EXPECTED_DATABASE = "careermatch_audit"
+
+try {
+    .\backend\.venv-py312\Scripts\python.exe backend\scripts\compare_postgres_schemas_readonly.py --output .\postgres-schema-comparison.json
+}
+finally {
+    Remove-Item Env:POSTGRES_SCHEMA_COMPARE_SOURCE_URL -ErrorAction SilentlyContinue
+    Remove-Item Env:POSTGRES_SCHEMA_COMPARE_SOURCE_EXPECTED_DATABASE -ErrorAction SilentlyContinue
+    Remove-Item Env:POSTGRES_SCHEMA_COMPARE_TARGET_URL -ErrorAction SilentlyContinue
+    Remove-Item Env:POSTGRES_SCHEMA_COMPARE_TARGET_EXPECTED_DATABASE -ErrorAction SilentlyContinue
+}
+~~~
+
+An exit code of 1 means schema differences were found and the JSON report was still written; it is not a migration failure. Review the report before proposing any legacy adoption steps. This process creates schema objects only in the new reference database; it does not modify careermatch_audit or the project database volume. Never use an existing populated database as the reference target.
+
+The comparator does not establish data compatibility or migration semantics. After schema differences are reviewed, row-level integrity and application behavior still require separate testing on disposable copies.
+
+## Migration-chain snapshot note
+
+The 13-file list and missing-ledger finding above describe the original audit snapshot. The implementation branch subsequently added 20261116_copilot_context_sources.sql and 20261117_auth_security_lifecycle.sql. The current migration chain contains 15 files; these two later migrations are not represented in the old restored audit copy and have not been applied to it. Use the new read-only comparator and a fresh disposable reference database to review the complete current chain.

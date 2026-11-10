@@ -141,3 +141,33 @@ Stacked PR dependency chain: #29 → #31 → #32 → #33 → #34 → #35 → #36
 ## Acceptance rule
 
 A feature is complete only when its UI, API, persistence, authorization, validation, error states, tests and documentation are all verified. Source-code presence alone is not an acceptance pass.
+
+## Follow-up implementation branch — 10 November 2026
+
+Draft PR: https://github.com/dusssi/AI-Powered-Resume-Job-Matching-System/pull/54
+
+Additional implementation delivered after this audit snapshot:
+
+- Shared candidate/recruiter workspace shell, navigation sidebars and reusable page header.
+- Extracted resume fact review and job skill-priority components.
+- Copilot context-source summaries, persisted on assistant messages without storing full resume text or skill names.
+- Candidate and recruiter activity feeds; recruiter activity is restricted to owned postings and pseudonymous candidate references.
+- One-time password recovery with hashed tokens, expiry, SMTP delivery, cooldown, single-use consumption and session revocation.
+- JWT token-version session invalidation on logout and successful password reset.
+- Process-local rate limits for authentication, resume upload and Copilot requests.
+- Tesseract-backed scanned-PDF integration test and CI runtime installation.
+- Read-only PostgreSQL reference-versus-target schema comparator.
+- Backend/frontend container build artifacts, Nginx configuration and deployment documentation.
+- Manual end-to-end acceptance checklist.
+
+These additions are implementation artifacts, not proof of production readiness. The final branch CI run, Docker image builds, browser acceptance and manual end-to-end journeys still need confirmation.
+
+### Remaining owner-gated work
+
+- Reconcile and rehearse adoption of the current 15-file migration chain against the restored legacy database. The audit snapshot itself predates the two new migrations and still has no migration ledger.
+- Approve account/resume retention, candidate deletion, recruiter-owned posting treatment, consent/audit retention and physical backup cleanup policies.
+- Configure and verify SMTP, live job provider and Copilot provider credentials in a non-production environment.
+- Configure shared gateway/WAF or Redis-backed rate limiting before multi-worker production.
+- Perform staging acceptance, backup/restore rehearsal and explicit production approval.
+
+No existing populated database was migrated, no PR was merged, and no production deployment was performed.

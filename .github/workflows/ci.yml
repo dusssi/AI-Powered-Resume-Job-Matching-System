@@ -26,6 +26,8 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: backend/requirements.txt
+      - name: Install Tesseract OCR runtime
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
       - name: Install backend dependencies
         run: python -m pip install -r backend/requirements.txt pytest
       - name: Cache pinned spaCy English model wheel
@@ -93,6 +95,15 @@ jobs:
         run: |
           python backend/scripts/audit_postgres_schema_readonly.py --output /tmp/careermatch-schema-audit.json
           python -c "import json; r=json.load(open('/tmp/careermatch-schema-audit.json')); assert r['database']['transaction_read_only'] == 'on'; assert r['migration_ledger']['exists']; assert len(r['tables']) > 0; assert len(r['constraints']) >= len(r['foreign_keys']); print('Read-only schema audit verified:', len(r['tables']), 'tables,', len(r['constraints']), 'constraints,', len(r['foreign_keys']), 'foreign keys')"
+      - name: Verify read-only schema comparison against identical CI catalog
+        env:
+          POSTGRES_SCHEMA_COMPARE_SOURCE_URL: postgresql://postgres:postgres@localhost:5432/careermatch_test
+          POSTGRES_SCHEMA_COMPARE_SOURCE_EXPECTED_DATABASE: careermatch_test
+          POSTGRES_SCHEMA_COMPARE_TARGET_URL: postgresql://postgres:postgres@localhost:5432/careermatch_test
+          POSTGRES_SCHEMA_COMPARE_TARGET_EXPECTED_DATABASE: careermatch_test
+        run: |
+          python backend/scripts/compare_postgres_schemas_readonly.py --output /tmp/careermatch-schema-comparison.json
+          python -c "import json; r=json.load(open('/tmp/careermatch-schema-comparison.json')); assert r['summary']['schema_equal']; assert r['transaction_read_only'] == {'source': 'on', 'target': 'on'}; print('Read-only schema comparison verified:', r['summary'])"
       - name: Run aggregate-only read-only PostgreSQL data-integrity audit
         env:
           POSTGRES_DATA_AUDIT_URL: postgresql://postgres:postgres@localhost:5432/careermatch_test
@@ -126,6 +137,36 @@ jobs:
         run: npm test -- --passWithNoTests
       - name: Build frontend
         run: npm run build
+
+
+  container-build:
+    name: Backend and frontend container builds
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Build backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          push: false
+          tags: careermatch-api:ci
+          cache-from: type=gha,scope=careermatch-api
+          cache-to: type=gha,mode=max,scope=careermatch-api
+      - name: Build frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: frontend/Dockerfile
+          push: false
+          build-args: |
+            VITE_API_BASE_URL=http://localhost:8000
+          tags: careermatch-web:ci
+          cache-from: type=gha,scope=careermatch-web
+          cache-to: type=gha,mode=max,scope=careermatch-web
 
   dependency-audit:
     name: Dependency security audit

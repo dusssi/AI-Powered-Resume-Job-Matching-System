@@ -24,10 +24,10 @@ function Navbar() {
       : location.pathname === path || location.pathname.startsWith(`${path}/`)
   const linkClass = (path) => `inline-flex min-h-10 items-center rounded-full px-4 py-2 text-sm font-medium transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 ${isActive(path) ? "bg-brand-50 text-brand-800 shadow-sm" : "text-ink-600 hover:bg-ink-50 hover:text-ink-950"}`
 
-  function handleLogout() {
+  async function handleLogout() {
     setMenuOpenForPath(null)
-    logout()
-    navigate("/login")
+    await logout()
+    navigate("/login", { replace: true })
   }
 
   function closeMenu() {

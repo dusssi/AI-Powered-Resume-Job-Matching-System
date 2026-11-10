@@ -113,7 +113,7 @@ class CopilotOrchestrator:
                     tool_result = {"status": "ok", "result": result}
                 except ToolRuntimeError as exc:
                     tool_result = {"status": "error", "code": exc.code, "message": exc.message}
-                results.append(tool_result)
+                results.append({"tool_name": call.name, **tool_result})
                 messages.append({
                     "role": "tool",
                     "name": call.name,

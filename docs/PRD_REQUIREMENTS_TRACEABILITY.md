@@ -105,10 +105,10 @@ The v4 named component inventory is also traced individually below; a feature pa
 
 | Component requirement | Actual source / test evidence | Status |
 |---|---|---|
-| `AppShell` | `frontend/src/routes.jsx`, `frontend/src/components/Navbar.jsx`; no shared shell component. | FAIL |
-| `CandidateSidebar` | Candidate pages and `Navbar.jsx`; no candidate sidebar component. | FAIL |
-| `RecruiterSidebar` | Recruiter pages and `Navbar.jsx`; no recruiter sidebar component. | FAIL |
-| `PageHeader` | Headers are local to pages; no shared component. | FAIL |
+| `AppShell` | `frontend/src/components/layout/AppShell.jsx`, integrated around protected routes in `frontend/src/routes.jsx`; `AppShell.test.jsx`. | PARTIAL |
+| `CandidateSidebar` | `frontend/src/components/layout/CandidateSidebar.jsx`, rendered by `AppShell`; `AppShell.test.jsx`. | PARTIAL |
+| `RecruiterSidebar` | `frontend/src/components/layout/RecruiterSidebar.jsx`, rendered by `AppShell`; `AppShell.test.jsx`. | PARTIAL |
+| `PageHeader` | `frontend/src/components/layout/PageHeader.jsx`, integrated in `CareerCopilot.jsx`; `PageHeader.test.jsx`. | PARTIAL |
 | `ResponsiveMobileNavigation` | `Navbar.jsx`; responsive navbar exists, but no separately named component or viewport test. | PARTIAL |
 | `MatchCard` | `CandidateDashboard.jsx`; job cards are page-local. | PARTIAL |
 | `MatchScoreBreakdown` | `JobDetail.jsx`, `utils/scores.js`, `scores.test.js`; no dedicated reusable breakdown component. | PARTIAL |
@@ -117,13 +117,13 @@ The v4 named component inventory is also traced individually below; a feature pa
 | `MatchEvidence` | `JobDetail.jsx`, matching snapshot API/tests; evidence is inline. | PARTIAL |
 | `ResumeUploader` | `pages/UploadResume.jsx`, `UploadResume.test.jsx`; upload UI is a page. | PARTIAL |
 | `ResumePreview` | `pages/ResumeAILab.jsx`; no separately named reusable preview component. | PARTIAL |
-| `ParsedFieldReview` | No source component/page flow; upload returns extracted text/skill count. | FAIL |
+| `ParsedFieldReview` | `frontend/src/components/ParsedFieldReview.jsx`, integrated in `ResumeEvidenceReview.jsx`; `ParsedFieldReview.test.jsx`. | PARTIAL |
 | `ResumeEditor` | `pages/ResumeAILab.jsx`, `ResumeAILab.test.jsx`; editor is page-local. | PARTIAL |
 | `ResumeVersionHistory` | `pages/ResumeAILab.jsx`, resume lifecycle tests; history is page-local. | PARTIAL |
 | `ResumeExport` | `pages/ResumeAILab.jsx`, `backend/app/services/resume_export.py`, export tests. | PARTIAL |
 | `SkillGapSummary` | `components/SkillGapPanel.jsx`, `pages/SkillGapPage.jsx`, respective tests. | PARTIAL |
 | `SkillEvidence` | `SkillGapPanel.jsx`; no explicit per-skill source evidence UI component. | PARTIAL |
-| `GapPriorityList` | `SkillGapPanel.jsx`; no prioritization component beyond matched/missing and explicit beginner proficiency. | FAIL |
+| `GapPriorityList` | `frontend/src/components/GapPriorityList.jsx`, integrated in `SkillGapPanel.jsx`; `GapPriorityList.test.jsx`. | PARTIAL |
 | `LearningResourceCard` | `SkillGapPanel.jsx`, `pages/Learning.jsx`; resource rendering exists page-locally. | PARTIAL |
 | `LearningProgressControl` | `pages/Learning.jsx`, learning progress APIs/tests. | PARTIAL |
 | `ApplicationTable` | `pages/ApplicationsPage.jsx`, application page tests; table/list is page-local. | PARTIAL |
@@ -132,12 +132,12 @@ The v4 named component inventory is also traced individually below; a feature pa
 | `ApplicationDetail` | `pages/ApplicationsPage.jsx`; details editor is inline. | PARTIAL |
 | `CopilotChat` | `pages/CareerCopilot.jsx`; chat is page-local. | PARTIAL |
 | `CopilotMessage` | `pages/CareerCopilot.jsx`; message rendering is page-local. | PARTIAL |
-| `ContextInspector` | No dedicated context inspector component found. | FAIL |
+| `ContextInspector` | `frontend/src/components/ContextInspector.jsx`, integrated in `CareerCopilot.jsx`; bounded context-source summaries are persisted by migration `20261116_copilot_context_sources.sql`; component and API tests added. | PARTIAL |
 | `ApprovalDialog` | Copilot page/tool flows; no shared approval dialog component identified. | PARTIAL |
 | `ToolActivity` | `pages/CareerCopilot.jsx`; tool activity is rendered in the page. | PARTIAL |
 | `CandidateDirectory` | `pages/recruiter/RecruiterCandidateDirectory.jsx` and tests; exists as page, not reusable component. | PARTIAL |
 | `CandidateFilters` | `components/recruiter/CandidateFilters.jsx`, recruiter tests. | PASS |
-| `CandidatePipeline` | `pages/recruiter/RecruiterJobWorkspace.jsx`; no dedicated pipeline component. | PARTIAL |
+| `CandidatePipeline` | `frontend/src/components/CandidatePipeline.jsx`, integrated in `RecruiterDashboard.jsx`; `CandidatePipeline.test.jsx`. | PARTIAL |
 | `RequisitionCard` | `components/recruiter/JobPostingCard.jsx`; equivalent persisted posting card. | PARTIAL |
 | `CandidateReview` | `pages/recruiter/RecruiterCandidateDetail.jsx`, `components/recruiter/CandidateProfileView.jsx`, tests. | PARTIAL |
 | `RecruiterMetrics` | `pages/recruiter/RecruiterDashboard.jsx`, recruiter analytics API/tests; metric cards are local. | PARTIAL |
@@ -148,6 +148,19 @@ The v4 named component inventory is also traced individually below; a feature pa
 | `ValidationMessage` | `components/ui/Field.jsx`, form tests; reusable field validation exists. | PARTIAL |
 | `SuccessNotice` | Screen-local notices and status messages; no shared named component. | PARTIAL |
 | `PermissionDenied` | `frontend/src/routes.jsx` redirects disallowed roles; no dedicated permission-denied state component. | PARTIAL |
+
+
+### Additional implementation after the original traceability snapshot
+
+| Workstream | New implementation evidence | Status | Remaining acceptance |
+|---|---|---|---|
+| Password recovery | One-time hashed reset tokens, SMTP delivery boundary, 30-minute expiry, single-use consumption, per-account cooldown, frontend request/confirm pages, backend tests. | PARTIAL | Configure a real SMTP provider and verify delivery in a non-production test account. |
+| Session revocation | JWT token-version claim, authenticated logout revokes previously issued sessions, password reset revokes existing sessions. | PARTIAL | Verify deployed schema migration and multi-device behavior in staging. |
+| Request throttling | Process-local sliding-window limits for auth, password reset, resume upload and Copilot endpoints. | PARTIAL | Configure shared gateway/WAF or Redis-backed limits before multi-worker production. |
+| Candidate activity | Candidate dashboard feed derived from persisted application status history. | PARTIAL | Verify with realistic candidate data and browser acceptance. |
+| Recruiter activity | Recruiter-owned, approved-application activity API returns pseudonymous candidate references only. | PARTIAL | Verify ownership/privacy cases in staging and browser acceptance. |
+| Resume OCR runtime | CI installs Tesseract and includes a synthetic scanned-PDF OCR integration test; backend container includes Tesseract English. | PARTIAL | Verify image build and OCR quality against representative real-world layouts. |
+| Container delivery | Backend and frontend Dockerfiles, Nginx SPA/security configuration, Docker ignore rules and safe build/run guide. | PARTIAL | Build both images and run complete staging smoke tests; no production deployment performed. |
 
 ### Cross-cutting interaction, responsible-AI, acceptance, and delivery phase criteria
 

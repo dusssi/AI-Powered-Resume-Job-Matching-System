@@ -55,6 +55,40 @@ def main() -> None:
         other_user_id = connection.execute(
             "INSERT INTO users(name,email,password_hash) VALUES ('Other','other@example.test','test') RETURNING id"
         ).fetchone()[0]
+        conversation_id = connection.execute(
+            "INSERT INTO copilot_conversations (user_id, title) VALUES (%s, %s) RETURNING id",
+            (user_id, "Migration context-source check"),
+        ).fetchone()[0]
+        context_payload = '[{"tool_name":"get_resume_summary","label":"Your resume","status":"available"}]'
+        connection.execute(
+            "INSERT INTO copilot_messages (conversation_id, role, content, context_sources) "
+            "VALUES (%s, 'assistant', 'Context summary test', %s::json)",
+            (conversation_id, context_payload),
+        )
+        stored_context = connection.execute(
+            "SELECT context_sources FROM copilot_messages WHERE conversation_id=%s",
+            (conversation_id,),
+        ).fetchone()[0]
+        assert stored_context == [{"tool_name": "get_resume_summary", "label": "Your resume", "status": "available"}]
+        print("PASS Copilot context-source summaries persist as JSON")
+
+        token_version = connection.execute(
+            "SELECT token_version FROM users WHERE id=%s", (user_id,)
+        ).fetchone()[0]
+        assert token_version == 0
+        reset_hash = "a" * 64
+        connection.execute(
+            "INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) "
+            "VALUES (%s, %s, CURRENT_TIMESTAMP + INTERVAL '30 minutes')",
+            (user_id, reset_hash),
+        )
+        stored_reset = connection.execute(
+            "SELECT user_id, token_hash, used_at FROM password_reset_tokens WHERE token_hash=%s",
+            (reset_hash,),
+        ).fetchone()
+        assert stored_reset == (user_id, reset_hash, None)
+        print("PASS auth token-version and password-reset token schema")
+
         resume_id = connection.execute(
             """
             INSERT INTO resumes(user_id, filename, file_path)

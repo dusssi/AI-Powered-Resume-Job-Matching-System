@@ -27,6 +27,8 @@ MIGRATION_FILES = (
     "20261113_skill_gap_analysis.sql",
     "20261114_job_preferred_skills.sql",
     "20261115_recruiter_profile_consent.sql",
+    "20261116_copilot_context_sources.sql",
+    "20261117_auth_security_lifecycle.sql",
 )
 
 
