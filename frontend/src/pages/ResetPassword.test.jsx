@@ -1,10 +1,15 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import ResetPassword from "./ResetPassword"
 import { confirmPasswordReset } from "../services/api"
 
 vi.mock("../services/api", () => ({ confirmPasswordReset: vi.fn() }))
+
+function LocationProbe() {
+  const location = useLocation()
+  return <output data-testid="current-location">{location.pathname}{location.search}</output>
+}
 
 function renderReset() {
   return render(<MemoryRouter initialEntries={["/reset-password?token=one-time-token-value-12345678901"]}>
@@ -12,6 +17,7 @@ function renderReset() {
       <Route path="/reset-password" element={<ResetPassword />} />
       <Route path="/login" element={<p>Password reset complete</p>} />
     </Routes>
+    <LocationProbe />
   </MemoryRouter>)
 }
 
@@ -19,6 +25,7 @@ describe("ResetPassword", () => {
   beforeEach(() => { vi.resetAllMocks() })
   it("rejects mismatched passwords before calling the API", async () => {
     renderReset()
+    await waitFor(() => expect(screen.getByTestId("current-location").textContent).toBe("/reset-password"))
     fireEvent.change(screen.getByLabelText("New password"), { target: { value: "New@Password123" } })
     fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "Different@Password123" } })
     fireEvent.click(screen.getByRole("button", { name: "Update password" }))
