@@ -4,7 +4,7 @@ import shutil
 import pytest
 import pymupdf
 
-from backend.app.api.resume import _extract_resume_pages
+from backend.app.api.resume import _extract_resume_pages, _page_has_raster_content
 
 
 pytestmark = pytest.mark.skipif(
@@ -38,6 +38,12 @@ def test_scanned_pdf_ocr_extracts_real_text_with_tesseract():
         "Python Engineer\nBuilt REST APIs with FastAPI and PostgreSQL\n"
         "Experience: January 2022 to December 2025"
     )
+    scanned_document = pymupdf.open(stream=pdf, filetype="pdf")
+    try:
+        assert _page_has_raster_content(scanned_document[0])
+    finally:
+        scanned_document.close()
+
     pages = _extract_resume_pages(pdf, "synthetic-scanned-resume.pdf")
     extracted = "\n".join(text for _page_number, text in pages)
     normalized = " ".join(extracted.lower().split())
