@@ -88,8 +88,3 @@ def limit_copilot_chat(request: Request) -> None:
 
 def limit_copilot_tool(request: Request) -> None:
     auth_rate_limiter.check(request, scope="copilot-tool", limit=30, window_seconds=60)
-
-
-def limit_resume_upload_id(request: Request) -> None:
-    """Compatibility-named limiter used by the resume upload API."""
-    auth_rate_limiter.check(request, scope="resume-upload", limit=10, window_seconds=3600)
