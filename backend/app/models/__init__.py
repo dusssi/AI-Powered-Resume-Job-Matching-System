@@ -17,6 +17,7 @@ from .resume_version import ResumeVersion
 from .resume_evidence import ResumeConflict, ResumeFact
 from .skill_gap_analysis import SkillGapAnalysis
 from .application import Application, ApplicationProfileConsentEvent
+from .password_reset import PasswordResetToken
 
 __all__ = [
     "User",
@@ -40,4 +41,5 @@ __all__ = [
     "SkillGapAnalysis",
     "Application",
     "ApplicationProfileConsentEvent",
+    "PasswordResetToken",
 ]
