@@ -79,3 +79,7 @@ Before reviewing an existing database, use the [read-only PostgreSQL schema
 audit](../../docs/READ_ONLY_POSTGRES_SCHEMA_AUDIT.md) against a separately
 restored copy. It reports catalog metadata and migration checksum differences;
 it does not apply or approve migrations.
+
+## Read-only data-integrity audit
+
+For aggregate row counts and foreign-key integrity checks on a separately restored copy, use the [read-only PostgreSQL data-integrity audit](../../docs/READ_ONLY_POSTGRES_DATA_INTEGRITY_AUDIT.md). It requires a dedicated POSTGRES_DATA_AUDIT_URL and exact expected database name. It returns aggregate counts only and does not expose row values or modify schema/data.
