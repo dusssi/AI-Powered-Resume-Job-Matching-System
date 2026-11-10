@@ -199,13 +199,12 @@ def _review_all_extracted_facts(resume_id: int, token: str) -> None:
 def test_candidate_can_apply_and_recruiter_can_review_in_a_real_browser():
     """Exercise registration-backed identities, resume review, application and recruiter status."""
     scenario = _create_test_accounts_and_job()
-    browser = None
-    candidate_page = None
-    recruiter_page = None
 
-    try:
-        with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(headless=True)
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        candidate_page = None
+        recruiter_page = None
+        try:
             candidate_page = browser.new_page()
             candidate_page.set_default_timeout(60_000)
 
@@ -338,19 +337,18 @@ def test_candidate_can_apply_and_recruiter_can_review_in_a_real_browser():
             expect(
                 candidate_page.get_by_text(re.compile("Interview", re.IGNORECASE))
             ).to_be_visible(timeout=60_000)
-    except Exception:
-        Path("test-results").mkdir(parents=True, exist_ok=True)
-        if candidate_page is not None:
-            candidate_page.screenshot(
-                path="test-results/candidate-browser-failure.png",
-                full_page=True,
-            )
-        if recruiter_page is not None:
-            recruiter_page.screenshot(
-                path="test-results/recruiter-browser-failure.png",
-                full_page=True,
-            )
-        raise
-    finally:
-        if browser is not None:
+        except Exception:
+            Path("test-results").mkdir(parents=True, exist_ok=True)
+            if candidate_page is not None and not candidate_page.is_closed():
+                candidate_page.screenshot(
+                    path="test-results/candidate-browser-failure.png",
+                    full_page=True,
+                )
+            if recruiter_page is not None and not recruiter_page.is_closed():
+                recruiter_page.screenshot(
+                    path="test-results/recruiter-browser-failure.png",
+                    full_page=True,
+                )
+            raise
+        finally:
             browser.close()
