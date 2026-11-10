@@ -33,7 +33,7 @@ based only on table names.
 The ordered chain includes the core schema, recruiter/learning tables,
 Copilot storage, ATS application/resume-version tables, application lifecycle,
 saved opportunities, blind-review references, role-change auditing, preferred
-job skills, candidate-controlled recruiter profile consent, and minimal Copilot context-source summaries for transparent saved responses.
+job skills, candidate-controlled recruiter profile consent, minimal Copilot context-source summaries, and token-version/password-reset lifecycle support. See [password recovery configuration](../../docs/PASSWORD_RECOVERY_CONFIGURATION.md) for required SMTP settings and security behavior.
 `002_greenhouse_mappings.sql` remains a separate optional draft and is not
 applied by the runner. `20261024_supabase_auth.sql` is historical only and is
 not applied or used by the local PostgreSQL/JWT implementation.
