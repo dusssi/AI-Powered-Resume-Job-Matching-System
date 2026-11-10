@@ -71,7 +71,7 @@ def logout(response: Response, user: User = Depends(get_current_user), db: Sessi
     user.token_version += 1
     db.add(user)
     db.commit()
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return Response(status_code=status.HTTP_204_NO_CONTENT, headers={"Cache-Control": "no-store"})
 
 
 @router.post("/password-reset/request", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(limit_password_reset_request)])
