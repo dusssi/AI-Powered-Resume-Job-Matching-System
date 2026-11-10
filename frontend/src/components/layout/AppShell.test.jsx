@@ -24,6 +24,6 @@ describe("AppShell", () => {
   it("does not render a workspace sidebar on public routes", () => {
     useAuth.mockReturnValue({ user: { role: "candidate" } })
     render(<MemoryRouter initialEntries={["/login"]}><AppShell><h1>Login</h1></AppShell></MemoryRouter>)
-    expect(screen.queryByRole("navigation", { name: "Candidate workspace" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("navigation", { name: "Candidate workspace" })).toBeNull()
   })
 })
