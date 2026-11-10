@@ -376,6 +376,7 @@ def test_logout_revokes_previously_issued_access_tokens(client):
 
     logout = client.post("/auth/logout", headers=headers)
     assert logout.status_code == 204
+    assert logout.headers.get("cache-control") == "no-store"
     assert client.get("/auth/me", headers=headers).status_code == 401
 
 
