@@ -90,6 +90,7 @@ function Navbar() {
                     <Link to="/recruiter" onClick={closeMenu} className={linkClass("/recruiter")} aria-current={isActive("/recruiter") ? "page" : undefined}>Workspace</Link>
                     <Link to="/recruiter/analytics" onClick={closeMenu} className={linkClass("/recruiter/analytics")} aria-current={isActive("/recruiter/analytics") ? "page" : undefined}>Analytics</Link>
                     <Link to="/recruiter/candidates" onClick={closeMenu} className={linkClass("/recruiter/candidates")} aria-current={isActive("/recruiter/candidates") ? "page" : undefined}>Candidates</Link>
+                    <Link to="/recruiter/integrations" onClick={closeMenu} className={linkClass("/recruiter/integrations")} aria-current={isActive("/recruiter/integrations") ? "page" : undefined}>Integrations</Link>
                   </>
                 )}
                 <span className="hidden max-w-40 truncate px-3 text-xs font-medium text-ink-500 xl:inline" title={user?.email}>{user?.name || (isCandidate ? "Candidate" : "Recruiter")}</span>
