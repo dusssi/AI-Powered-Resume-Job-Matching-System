@@ -31,7 +31,10 @@ def _make_user(role):
 def _app_client(user_id, role):
     app = FastAPI()
     app.include_router(router)
-    token = create_access_token({"sub": str(user_id), "role": role})
+    with SessionLocal() as db:
+        user = db.get(User, user_id)
+        assert user is not None
+        token = create_access_token(user.id, user.email, user.role)
     client = TestClient(app)
     client.headers.update({"Authorization": f"Bearer {token}"})
     return client
