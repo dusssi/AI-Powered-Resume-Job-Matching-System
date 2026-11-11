@@ -140,8 +140,16 @@ jobs:
 
 
   container-build:
-    name: Backend and frontend container builds
+    name: Container builds and Compose runtime smoke
     runs-on: ubuntu-latest
+    timeout-minutes: 35
+    needs: [backend, postgres-migrations, frontend, dependency-audit]
+    env:
+      POSTGRES_DB: careermatch_ci
+      POSTGRES_USER: careermatch
+      POSTGRES_PASSWORD: ci-compose-postgres-password
+      JWT_SECRET_KEY: ci-compose-runtime-secret-not-for-production-2026
+      APP_PORT: "18080"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -153,6 +161,7 @@ jobs:
           context: .
           file: backend/Dockerfile
           push: false
+          load: true
           tags: careermatch-api:ci
           cache-from: type=gha,scope=careermatch-api
           cache-to: type=gha,mode=max,scope=careermatch-api
@@ -162,11 +171,31 @@ jobs:
           context: .
           file: frontend/Dockerfile
           push: false
+          load: true
           build-args: |
             VITE_API_BASE_URL=/api
           tags: careermatch-web:ci
           cache-from: type=gha,scope=careermatch-web
           cache-to: type=gha,mode=max,scope=careermatch-web
+      - name: Validate Compose configuration
+        run: docker compose -f docker-compose.app.yml config --quiet
+      - name: Start the already-built images as an isolated Compose stack
+        run: docker compose --progress plain -p "careermatch-ci-${GITHUB_RUN_ID}" -f docker-compose.app.yml up -d --no-build --wait --wait-timeout 600
+      - name: Verify frontend, API reverse proxy and migration ledger
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error http://127.0.0.1:18080/ >/dev/null
+          api_status="$(curl --silent --output /tmp/careermatch-api-response.txt --write-out '%{http_code}' http://127.0.0.1:18080/api/)"
+          test "$api_status" = "200"
+          auth_status="$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:18080/api/auth/me)"
+          test "$auth_status" = "401"
+          docker compose -p "careermatch-ci-${GITHUB_RUN_ID}" -f docker-compose.app.yml exec -T api python -c 'import os; from sqlalchemy import create_engine, text; e=create_engine(os.environ["DATABASE_URL"]); c=e.connect(); n=c.execute(text("select count(*) from schema_migrations")).scalar_one(); print("Applied migration count:", n); assert n == 17, f"Expected 17 migrations, got {n}"; c.close(); e.dispose()'
+      - name: Capture Compose logs on failure
+        if: failure()
+        run: docker compose -p "careermatch-ci-${GITHUB_RUN_ID}" -f docker-compose.app.yml logs --no-color || true
+      - name: Stop and remove only this CI stack and its disposable volumes
+        if: always()
+        run: docker compose -p "careermatch-ci-${GITHUB_RUN_ID}" -f docker-compose.app.yml down --volumes --remove-orphans || true
 
   dependency-audit:
     name: Dependency security audit
@@ -348,7 +377,7 @@ jobs:
           test "$api_status" = "200"
           auth_status="$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:18080/api/auth/me)"
           test "$auth_status" = "401"
-          docker compose -p "careermatch-ci-${GITHUB_RUN_ID}" -f docker-compose.app.yml exec -T api python -c 'import os; from sqlalchemy import create_engine, text; e=create_engine(os.environ["DATABASE_URL"]); c=e.connect(); n=c.execute(text("select count(*) from schema_migrations")).scalar_one(); print("Applied migration count:", n); assert n == 17, f"Expected 17 migrations, got {n}"; c.close(); e.dispose()'
+          docker compose -p "careermatch-ci-${GITHUB_RUN_ID}" -f docker-compose.app.yml exec -T api python -c 'import os; from sqlalchemy import create_engine, text; e=create_engine(os.environ["DATABASE_URL"]); c=e.connect(); n=c.execute(text("select count(*) from schema_migrations")).scalar_one(); print("Applied migration count:", n); assert n == 15, f"Expected 15 migrations, got {n}"; c.close(); e.dispose()'
       - name: Capture Compose logs on failure
         if: failure()
         run: docker compose -p "careermatch-ci-${GITHUB_RUN_ID}" -f docker-compose.app.yml logs --no-color || true
