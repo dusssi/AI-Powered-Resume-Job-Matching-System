@@ -17,7 +17,6 @@ CareerMatch AI is a full-stack recruitment and career-matching application. Cand
 - Career Copilot with bounded, allowlisted, read-only tools.
 
 ### Recruiter experience
-- Greenhouse Harvest v3 Integration Center for read-only job, candidate-ID and application-status synchronization.
 - Recruiter-only job posting management and ownership checks.
 - Applications and eligible candidate discovery scoped to owned postings.
 - Candidate ranking with semantic/skill explanations.
@@ -27,7 +26,6 @@ CareerMatch AI is a full-stack recruitment and career-matching application. Cand
 - Recruiter activity derived from persisted application history.
 
 ### Security and data integrity
-- Greenhouse OAuth credentials and access tokens stay server-side; read-only sync stores external IDs/status metadata, not candidate profile payloads.
 - Argon2 password hashing and server-side role resolution.
 - JWT token-version invalidation, logout revocation and single-use password-reset tokens.
 - Process-local rate limits on selected sensitive endpoints; shared rate limiting is still required for multi-worker production.
@@ -173,10 +171,6 @@ Frontend: `http://localhost:5173`
 
 The Vite development server proxies same-origin `/api` requests to FastAPI at `http://127.0.0.1:8000` by default. Set `API_PROXY_TARGET` if your local API runs elsewhere.
 
-## Greenhouse ATS integration
-
-The recruiter Integration Center is available at `/recruiter/integrations`. It supports read-only Greenhouse Harvest v3 synchronization for public/live job posts, external candidate IDs and application status metadata. Configure `GREENHOUSE_CLIENT_ID`, `GREENHOUSE_CLIENT_SECRET` and (where required) `GREENHOUSE_AUTHORIZING_USER_ID` in the private backend environment. Candidate PII is not imported by the sync flow. External candidate export remains disabled until candidate-specific consent, recruiter confirmation, approved resume attachment handling and idempotent write reconciliation are implemented. See [Greenhouse Harvest v3 integration](docs/integrations/GREENHOUSE_HARVEST_V3.md).
-
 ## Full-stack Docker Compose
 
 For the full PostgreSQL + FastAPI + Nginx application stack, use the separate deployment file:
@@ -233,7 +227,6 @@ Do not run the fresh-database migration chain against the populated legacy snaps
 ## Release status
 
 **Not yet production-ready.** Remaining gates include:
-- Greenhouse live OAuth/scope verification and the separate candidate-consent + recruiter-confirmed external export workflow.
 - Current-head CI including Docker Compose runtime smoke.
 - Legacy database backup/restore reconciliation and isolated migration rehearsal.
 - Full negative authorization, consent and blind-review acceptance.
@@ -242,7 +235,7 @@ Do not run the fresh-database migration chain against the populated legacy snaps
 - Production secrets, TLS, shared rate limiting, monitoring, private storage and backup/restore controls.
 - Approved retention and deletion policy.
 
-See [requirements traceability](docs/implementation/REQUIREMENTS_TRACEABILITY.md), [acceptance evidence](docs/implementation/ACCEPTANCE_EVIDENCE.md), [security audit](docs/SECURITY_AUDIT.md), [production security checklist](docs/security/PRODUCTION_SECURITY_CHECKLIST.md) and [production readiness](docs/deployment/PRODUCTION_READINESS.md).
+See [acceptance evidence](docs/implementation/ACCEPTANCE_EVIDENCE.md), [security audit](docs/SECURITY_AUDIT.md), [production security checklist](docs/security/PRODUCTION_SECURITY_CHECKLIST.md) and [production readiness](docs/deployment/PRODUCTION_READINESS.md).
 
 ## Active implementation branch
 
@@ -251,3 +244,8 @@ See [requirements traceability](docs/implementation/REQUIREMENTS_TRACEABILITY.md
 Pull request: [#59 — Browser E2E and frontend integration](https://github.com/dusssi/AI-Powered-Resume-Job-Matching-System/pull/59)
 
 The stacked PR order remains #53 → #54 → #58 → #59. Keep the stack unmerged until all required checks and owner acceptance gates are reviewed.
+
+
+## Greenhouse ATS integration
+
+The recruiter Integration Center is available at `/recruiter/integrations`. It supports read-only Greenhouse Harvest v3 synchronization for public/live job posts, external candidate IDs and application status metadata. Configure `GREENHOUSE_CLIENT_ID`, `GREENHOUSE_CLIENT_SECRET` and (where required) `GREENHOUSE_AUTHORIZING_USER_ID` in the private backend environment. Candidate PII is not imported by the sync flow. External candidate export remains disabled until candidate-specific consent, recruiter confirmation, approved resume attachment handling and idempotent write reconciliation are implemented. See [Greenhouse Harvest v3 integration](docs/integrations/GREENHOUSE_HARVEST_V3.md) and [requirements traceability](docs/implementation/REQUIREMENTS_TRACEABILITY.md).
