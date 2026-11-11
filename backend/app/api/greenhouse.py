@@ -100,16 +100,16 @@ def _perform_sync(entity: str, user: User, db: Session):
             records = client.list_all(
                 "/v3/job_posts",
                 params={"per_page": 100, "internal": False, "live": True,
-                        "fields": "id,job_id,title,content,public_url,updated_at,live"},
+                        "fields": ["id", "job_id", "title", "content", "public_url", "updated_at", "live"]},
             )
             counts = sync_job_posts(db, records, user.id)
         elif entity == "candidates":
-            records = client.list_all("/v3/candidates", params={"per_page": 100, "fields": "id"})
+            records = client.list_all("/v3/candidates", params={"per_page": 100, "fields": ["id"]})
             counts = sync_candidate_ids(db, records)
         elif entity == "applications":
             records = client.list_all(
                 "/v3/applications",
-                params={"per_page": 100, "fields": "id,candidate_id,job_id,status"},
+                params={"per_page": 100, "fields": ["id", "candidate_id", "job_id", "status"]},
             )
             counts = sync_applications(db, records)
         else:
