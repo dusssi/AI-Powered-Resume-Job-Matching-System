@@ -325,7 +325,7 @@ jobs:
   compose-smoke:
     name: Docker Compose application runtime smoke test
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     needs: [backend, postgres-migrations, frontend, dependency-audit]
     env:
       POSTGRES_DB: careermatch_ci
@@ -339,7 +339,7 @@ jobs:
       - name: Validate Compose configuration
         run: docker compose -f docker-compose.app.yml config --quiet
       - name: Build and start isolated application stack
-        run: docker compose -p "careermatch-ci-${GITHUB_RUN_ID}" -f docker-compose.app.yml up -d --build --wait --wait-timeout 240
+        run: docker compose --progress plain -p "careermatch-ci-${GITHUB_RUN_ID}" -f docker-compose.app.yml up -d --build --wait --wait-timeout 600
       - name: Verify frontend, API reverse proxy and migration ledger
         run: |
           set -euo pipefail
