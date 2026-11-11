@@ -381,7 +381,7 @@ jobs:
           test "$api_status" = "200"
           auth_status="$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:18080/api/auth/me)"
           test "$auth_status" = "401"
-          docker compose -p "careermatch-ci-${GITHUB_RUN_ID}" -f docker-compose.app.yml exec -T api python -c 'import os; from sqlalchemy import create_engine, text; e=create_engine(os.environ["DATABASE_URL"]); c=e.connect(); n=c.execute(text("select count(*) from schema_migrations")).scalar_one(); print("Applied migration count:", n); assert n == 15, f"Expected 15 migrations, got {n}"; c.close(); e.dispose()'
+          docker compose -p "careermatch-ci-${GITHUB_RUN_ID}" -f docker-compose.app.yml exec -T api python -c 'import os; from sqlalchemy import create_engine, text; e=create_engine(os.environ["DATABASE_URL"]); c=e.connect(); n=c.execute(text("select count(*) from schema_migrations")).scalar_one(); print("Applied migration count:", n); assert n == 17, f"Expected 17 migrations, got {n}"; c.close(); e.dispose()'
       - name: Capture Compose logs on failure
         if: failure()
         run: docker compose -p "careermatch-ci-${GITHUB_RUN_ID}" -f docker-compose.app.yml logs --no-color || true
