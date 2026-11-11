@@ -72,3 +72,14 @@ The successful Playwright workflow in run #167 covers a synthetic candidate/recr
 ## Release decision
 
 **Security release gate: PARTIAL / NOT RELEASE READY.** Automated dependency audit and selected security regressions pass, but production security configuration, storage lifecycle, distributed rate limiting, complete negative authorization/consent review, live provider handling and independent assessment remain open.
+
+
+## Greenhouse integration security boundary (feature branch)
+
+- OAuth client ID/secret and access tokens are server-side only.
+- Read-only sync uses trusted Harvest v3 cursor pagination with bounded pages/items.
+- Public/live/non-internal job posts only are imported; description HTML is converted to bounded plain text.
+- Candidate sync persists external IDs only; application sync persists IDs/status metadata only.
+- Recruiter role is required for all integration routes.
+- External writes are disabled. Candidate export requires application-specific candidate consent, recruiter confirmation, approved resume attachment handling and idempotent reconciliation before it can be enabled.
+- Live OAuth/scope configuration and independent provider security verification remain untested until authorized credentials are supplied.
