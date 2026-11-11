@@ -43,8 +43,8 @@ export default function GreenhouseIntegration() {
       setNotice(`${entity[0].toUpperCase() + entity.slice(1)} sync ${result.status}. ${result.items_created} created, ${result.items_updated} updated, ${result.items_skipped} skipped.`)
       await loadStatus()
     } catch (err) {
-      setError(err.message || "Greenhouse sync failed.")
       await loadStatus()
+      setError(err.message || "Greenhouse sync failed.")
     } finally {
       setActiveSync(null)
     }
