@@ -9,9 +9,17 @@ from urllib.parse import urlsplit
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..ai.skill_extractor import extract_skills
 from ..models.greenhouse import GreenhouseApplicationMapping, GreenhouseRecordMapping
 from ..models.recruiter import JobPosting
+
+
+def extract_skills(text: str) -> list[str]:
+    """Load the NLP model only when a Greenhouse job sync actually needs it."""
+    try:
+        from ..ai.skill_extractor import extract_skills as extractor
+        return extractor(text)
+    except Exception:
+        return []
 
 
 class _PlainText(HTMLParser):
