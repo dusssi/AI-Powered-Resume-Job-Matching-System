@@ -2,6 +2,7 @@
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+import uuid
 from sqlalchemy import select
 
 from backend.app.api import greenhouse as greenhouse_api
@@ -17,8 +18,8 @@ def _make_user(role):
     with SessionLocal() as db:
         user = User(
             name=f"Greenhouse {role}",
-            email=f"greenhouse-{role}-{id(object())}@example.test",
-            hashed_password="test",
+            email=f"greenhouse-{role}-{uuid.uuid4().hex}@example.test",
+            password_hash="test",
             role=role,
         )
         db.add(user)
