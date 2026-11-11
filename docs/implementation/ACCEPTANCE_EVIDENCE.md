@@ -46,3 +46,17 @@ PASS applies only to the named automated check and tested commit. It must not be
 ## Release verdict
 
 **NOT RELEASE READY** based on the evidence currently recorded. The automated CI baseline is green, but legacy database adoption, runtime staging, manual acceptance, live integrations and policy decisions remain open.
+
+
+## Greenhouse integration evidence (feature branch pending CI)
+
+- Client credential handling and token caching exist in `backend/app/integrations/greenhouse.py`.
+- Cursor pagination now validates the next-link origin/path and enforces bounded page/item counts.
+- Recruiter-only API exposes status, sync-run history and read-only jobs/candidate-ID/application sync.
+- Job import strips HTML, imports only public/live/non-internal posts and upserts by Greenhouse job ID.
+- Candidate sync stores external IDs only; it does not persist names, emails or resume content.
+- Application sync stores external IDs and status metadata only.
+- A recruiter Integration Center UI is added at `/recruiter/integrations`.
+- New tests cover pagination validation, recruiter-only access, sync idempotency, HTML sanitization and PII minimization. **These tests are not marked PASS until the new feature branch CI completes.**
+- Live Greenhouse OAuth/scope verification is BLOCKED until authorized credentials are configured.
+- External candidate export is NOT IMPLEMENTED; candidate-specific consent and recruiter-confirmed idempotent writes remain release gaps.
