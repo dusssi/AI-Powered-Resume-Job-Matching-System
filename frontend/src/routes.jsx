@@ -18,6 +18,7 @@ import RecruiterCandidateDirectory from "./pages/recruiter/RecruiterCandidateDir
 import RecruiterJobWorkspace from "./pages/recruiter/RecruiterJobWorkspace"
 import RecruiterCandidateDetail from "./pages/recruiter/RecruiterCandidateDetail"
 import RecruiterAnalytics from "./pages/recruiter/RecruiterAnalytics"
+import GreenhouseIntegration from "./pages/recruiter/GreenhouseIntegration"
 import CareerCopilot from "./pages/CareerCopilot"
 import ResumeAILab from "./pages/ResumeAILab"
 import ApplicationsPage from "./pages/ApplicationsPage"
@@ -39,7 +40,7 @@ function AppRoutes() {
     <Route path="/resume-lab" element={<ProtectedRoute roles={["candidate"]}><ResumeAILab /></ProtectedRoute>} /><Route path="/applications" element={<ProtectedRoute roles={["candidate"]}><ApplicationsPage /></ProtectedRoute>} /><Route path="/openings" element={<ProtectedRoute roles={["candidate"]}><OpenJobs /></ProtectedRoute>} />
     <Route path="/resume-ai" element={<ProtectedRoute roles={["candidate"]}><ResumeAILab /></ProtectedRoute>} /><Route path="/skill-gap" element={<ProtectedRoute roles={["candidate"]}><SkillGapPage /></ProtectedRoute>} />
     <Route path="/resume-evidence/:resumeId" element={<ProtectedRoute roles={["candidate"]}><ResumeEvidenceReview /></ProtectedRoute>} />
-    <Route path="/recruiter" element={<ProtectedRoute roles={["recruiter"]}><RecruiterDashboard /></ProtectedRoute>} /><Route path="/recruiter/analytics" element={<ProtectedRoute roles={["recruiter"]}><RecruiterAnalytics /></ProtectedRoute>} /><Route path="/recruiter/candidates" element={<ProtectedRoute roles={["recruiter"]}><RecruiterCandidateDirectory /></ProtectedRoute>} /><Route path="/recruiter/jobs/:jobId" element={<ProtectedRoute roles={["recruiter"]}><RecruiterJobWorkspace /></ProtectedRoute>} /><Route path="/recruiter/jobs/:jobId/candidates/:candidateId" element={<ProtectedRoute roles={["recruiter"]}><RecruiterCandidateDetail /></ProtectedRoute>} />
+    <Route path="/recruiter" element={<ProtectedRoute roles={["recruiter"]}><RecruiterDashboard /></ProtectedRoute>} /><Route path="/recruiter/analytics" element={<ProtectedRoute roles={["recruiter"]}><RecruiterAnalytics /></ProtectedRoute>} /><Route path="/recruiter/integrations" element={<ProtectedRoute roles={["recruiter"]}><GreenhouseIntegration /></ProtectedRoute>} /><Route path="/recruiter/candidates" element={<ProtectedRoute roles={["recruiter"]}><RecruiterCandidateDirectory /></ProtectedRoute>} /><Route path="/recruiter/jobs/:jobId" element={<ProtectedRoute roles={["recruiter"]}><RecruiterJobWorkspace /></ProtectedRoute>} /><Route path="/recruiter/jobs/:jobId/candidates/:candidateId" element={<ProtectedRoute roles={["recruiter"]}><RecruiterCandidateDetail /></ProtectedRoute>} />
     <Route path="*" element={<Navigate to="/" replace />} />
   </Routes></AppShell></AuthProvider></BrowserRouter>
 }
