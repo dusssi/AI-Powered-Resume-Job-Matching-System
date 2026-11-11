@@ -34,6 +34,22 @@ services:
       RESUME_MAX_PDF_PAGES: ${RESUME_MAX_PDF_PAGES:-100}
       RESUME_MAX_EXTRACTED_CHARS: ${RESUME_MAX_EXTRACTED_CHARS:-100000}
       RESUME_MAX_OCR_PAGES: ${RESUME_MAX_OCR_PAGES:-10}
+      ADZUNA_APP_ID: ${ADZUNA_APP_ID:-}
+      ADZUNA_APP_KEY: ${ADZUNA_APP_KEY:-}
+      COPILOT_API_BASE_URL: ${COPILOT_API_BASE_URL:-https://api.openai.com/v1}
+      COPILOT_API_KEY: ${COPILOT_API_KEY:-}
+      COPILOT_MODEL: ${COPILOT_MODEL:-gpt-4o-mini}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:8080}
+      EMAIL_SMTP_HOST: ${EMAIL_SMTP_HOST:-}
+      EMAIL_SMTP_PORT: ${EMAIL_SMTP_PORT:-587}
+      EMAIL_SMTP_USERNAME: ${EMAIL_SMTP_USERNAME:-}
+      EMAIL_SMTP_PASSWORD: ${EMAIL_SMTP_PASSWORD:-}
+      EMAIL_SMTP_STARTTLS: ${EMAIL_SMTP_STARTTLS:-true}
+      EMAIL_SMTP_SSL: ${EMAIL_SMTP_SSL:-false}
+      EMAIL_FROM_ADDRESS: ${EMAIL_FROM_ADDRESS:-}
+      GREENHOUSE_CLIENT_ID: ${GREENHOUSE_CLIENT_ID:-}
+      GREENHOUSE_CLIENT_SECRET: ${GREENHOUSE_CLIENT_SECRET:-}
+      GREENHOUSE_AUTHORIZING_USER_ID: ${GREENHOUSE_AUTHORIZING_USER_ID:-}
     command:
       - /bin/sh
       - -ec
@@ -49,8 +65,8 @@ services:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=3)"]
       interval: 10s
       timeout: 5s
-      retries: 12
-      start_period: 120s
+      retries: 18
+      start_period: 180s
     networks:
       - careermatch_internal
 
