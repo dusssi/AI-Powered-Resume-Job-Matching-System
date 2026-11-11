@@ -8,3 +8,6 @@ frontend/.env.*.local
 backend/uploads/
 
 .freebuff/
+
+# Private full-stack Compose secrets
+.env.app

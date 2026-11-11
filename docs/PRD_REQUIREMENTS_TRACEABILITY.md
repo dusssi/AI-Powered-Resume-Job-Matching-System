@@ -6,6 +6,8 @@
 
 **Status definitions:** **PASS** = source and automated test evidence cover the stated requirement (not a production guarantee); **PARTIAL** = substantive implementation exists but an acceptance element is absent or incomplete; **FAIL** = implementation contradicts the requirement or required capability is absent; **BLOCKED** = dependent provider/configuration/environment/authorization prevents meaningful verification; **NOT TESTED** = source evidence is insufficient and the acceptance check has not been run. Test file references identify coverage location; the verification section records successful current executions separately. Browser E2E, accessibility/viewport review, live-provider and production checks remain pending or blocked as stated.
 
+> **Historical matrix warning (2026-11-11):** The detailed requirement matrix below was authored against an earlier implementation baseline (PR #40 / branch `implementation/careermatch-end-to-end-2026-11-08`). Its row-level statuses and verification counts have **not** yet been reconciled against the current PR #53 → #54 → #58 → #59 stack. Do not treat old PASS labels, test counts or "browser E2E pending" statements as current release evidence. The current automated evidence is recorded in [docs/implementation/ACCEPTANCE_EVIDENCE.md](./implementation/ACCEPTANCE_EVIDENCE.md), the current GitHub state in [docs/implementation/LATEST_GITHUB_STATE.md](./implementation/LATEST_GITHUB_STATE.md), and CI run #167 passed the synthetic browser journey. A full requirement-by-requirement re-audit against PRD v3/v4 and the original PSM108 SOP remains open.
+
 ## Baseline and addenda reviewed
 
 - PRD v3 addendum: `docs/PRD_v3_ATS_Resume_SkillGap_Fixes.md` (features, BUG-01–06, constraints and acceptance gates).
