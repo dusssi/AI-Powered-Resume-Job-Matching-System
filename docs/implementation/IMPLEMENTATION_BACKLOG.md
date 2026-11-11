@@ -13,7 +13,7 @@ This is a verification backlog, not a claim that every listed item is a code def
 | DB-01 | Reconcile the populated legacy PostgreSQL database against current models and migration chain | BLOCKED | Authorized backup provenance, isolated restore, full schema comparison, data-integrity audit and reviewed migration/adoption plan |
 | DB-02 | Rehearse the exact approved legacy adoption plan on a disposable restored copy | BLOCKED | Repeatable before/after schema and data invariants; no production or original database writes |
 | OPS-01 | Run backend and frontend images together in isolated Docker Compose staging | NOT TESTED | Container startup, health checks, database connectivity, frontend-to-API proxy, auth smoke test, restart behavior and secret-safe logs |
-| SEC-01 | Verify negative cross-user and cross-recruiter access cases against live APIs | PARTIAL | Evidence for candidate ownership, recruiter posting ownership, resume access, application access and non-disclosure behavior |
+| SEC-01 | Complete negative cross-user and cross-recruiter access review across all APIs, exports and files | PARTIAL | Existing backend tests cover recruiter role gates, owned-posting checks, foreign-posting rejection, resume-history/export ownership, blind-review redaction and recruiter privacy; complete route-by-route residual matrix and deployed storage checks |
 | CONSENT-01 | Verify consent-required and revoked-consent recruiter flows | NOT TESTED | Automated and manual evidence that prohibited candidate data is not returned or actionable |
 | RELEASE-01 | Complete owner-controlled manual acceptance | BLOCKED | Candidate and recruiter sign-off on the intended environment; no production deployment implied |
 
