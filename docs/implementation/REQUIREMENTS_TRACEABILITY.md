@@ -62,13 +62,18 @@ This matrix does not convert mocked tests into live-provider proof. It also does
 | PRD-V4-11 | Responsive and accessibility acceptance | **Implemented but unverified** | Responsive layouts, semantic controls and focus styles exist in the frontend. | Complete 1440/1280/768/390 viewport, keyboard, screen-reader and contrast acceptance is not recorded. |
 | PRD-V4-12 | Responsible AI and human control | **Partially implemented** | No fabricated skill claims, explicit candidate review/approval, blind-hiring controls and human-driven recruiter status/ranking decisions. | Fairness evaluation, broader extraction accuracy and live Copilot adversarial evaluation remain. |
 
+| OPS-DB-01 | Legacy populated database adoption | **Blocked** | Read-only audit found a populated restored database with no migration ledger and material schema drift. | Requires authorized backup provenance, full data audit, reviewed adoption design and repeatable isolated rehearsal. |
+| OPS-COMP-01 | Full Docker Compose runtime | **Implemented but unverified** | Compose stack and CI runtime smoke exist; first smoke attempt did not complete successfully and health/startup wait was extended. | Fresh CI run must prove migrations, API health, Nginx proxy, browser reachability and stack teardown. |
+| NFR-PERF-01 | Performance benchmarking | **Implemented but unverified** | Query, embedding, OCR and frontend paths exist with bounded inputs. | No reproducible load benchmark or measured latency baseline is recorded. |
+| NFR-SEC-01 | Production security configuration | **Partially implemented** | Argon2/JWT, owner scoping, consent, blind-review controls, dependency audit and read-only Copilot tools are implemented. | Shared rate limiting, production secret rotation, TLS/headers, storage lifecycle and independent security assessment remain. |
+
 ## Status counts
 
 - **Implemented and verified:** 17
-- **Partially implemented:** 18
-- **Implemented but unverified:** 6
+- **Partially implemented:** 19
+- **Implemented but unverified:** 8
 - **Missing:** 1
-- **Total traced requirements:** 42
+- **Total traced requirements:** 46
 
 ## Current automated evidence baseline
 
