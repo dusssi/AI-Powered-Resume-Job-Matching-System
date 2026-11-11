@@ -16,6 +16,7 @@ MIGRATIONS = ROOT / "backend" / "migrations"
 MIGRATION_FILES = (
     "000_core_schema.sql",
     "001_recruiter_learning_snapshots.sql",
+    "002_greenhouse_mappings.sql",
     "20261030_copilot_conversations.sql",
     "20261107_ats_resume_applications.sql",
     "20261107_resume_applications_lifecycle.sql",
@@ -29,6 +30,7 @@ MIGRATION_FILES = (
     "20261115_recruiter_profile_consent.sql",
     "20261116_copilot_context_sources.sql",
     "20261117_auth_security_lifecycle.sql",
+    "20261118_greenhouse_sync_metadata.sql",
 )
 
 
