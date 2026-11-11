@@ -30,7 +30,7 @@ MIGRATION_FILES = (
     "20261115_recruiter_profile_consent.sql",
     "20261116_copilot_context_sources.sql",
     "20261117_auth_security_lifecycle.sql",
-    "20261118_greenhouse_sync_metadata.sql",
+    "20261111_greenhouse_sync_metadata.sql",
 )
 
 
