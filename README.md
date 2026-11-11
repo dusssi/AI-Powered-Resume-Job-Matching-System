@@ -242,7 +242,7 @@ Do not run the fresh-database migration chain against the populated legacy snaps
 - Production secrets, TLS, shared rate limiting, monitoring, private storage and backup/restore controls.
 - Approved retention and deletion policy.
 
-See [acceptance evidence](docs/implementation/ACCEPTANCE_EVIDENCE.md), [security audit](docs/SECURITY_AUDIT.md), [production security checklist](docs/security/PRODUCTION_SECURITY_CHECKLIST.md) and [production readiness](docs/deployment/PRODUCTION_READINESS.md).
+See [requirements traceability](docs/implementation/REQUIREMENTS_TRACEABILITY.md), [acceptance evidence](docs/implementation/ACCEPTANCE_EVIDENCE.md), [security audit](docs/SECURITY_AUDIT.md), [production security checklist](docs/security/PRODUCTION_SECURITY_CHECKLIST.md) and [production readiness](docs/deployment/PRODUCTION_READINESS.md).
 
 ## Active implementation branch
 
