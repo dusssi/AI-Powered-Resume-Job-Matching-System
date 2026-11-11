@@ -21,6 +21,9 @@
 | Backend Docker image | CI run #167, container build job | PASS | Image build only; runtime Compose staging not established |
 | Frontend Docker image | CI run #167, container build job | PASS | Image build only; runtime Compose staging not established |
 | Candidate/recruiter browser happy path | CI run #167, browser E2E job | PASS | Synthetic accounts and disposable database; does not cover every negative scenario |
+| Ownership, consent and blind-review API regressions | Backend tests including recruiter ownership, foreign posting rejection, consent audit/revocation, blind response redaction, resume-history/export owner scoping | PARTIAL | These API tests are included in the passing backend suite; the complete route/export/file negative matrix and deployed-environment acceptance remain open |
+| Password reset and session revocation | Backend tests for hashed reset tokens, single-use reset, session revocation and SMTP-not-configured behavior | PASS | Automated unit/API coverage; live SMTP delivery remains unverified |
+| Scanned-PDF OCR smoke test | Backend Tesseract integration test in CI run #167 | PASS | Synthetic scanned PDF only; broad OCR quality corpus and layout accuracy remain PARTIAL |
 | Legacy database adoption | `docs/database/MIGRATION_READINESS.md` | BLOCKED | Existing restored database is documented NOT READY; no adoption rehearsal evidenced |
 | Docker Compose runtime | No evidence recorded | NOT TESTED | Requires isolated staging runtime |
 | Live Copilot provider | No live provider evidence recorded | BLOCKED | Requires real provider configuration |
