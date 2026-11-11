@@ -26,9 +26,9 @@ describe("GreenhouseIntegration", () => {
 
   it("shows connection state, mapping counts and required permissions", async () => {
     render(<GreenhouseIntegration />)
-    expect(await screen.findByText(/credentials configured/i)).toBeInTheDocument()
-    expect(screen.getByText("4")).toBeInTheDocument()
-    expect(screen.getByText("Site Admin authorizing user")).toBeInTheDocument()
+    expect(await screen.findByText(/credentials configured/i)).toBeTruthy()
+    expect(screen.getByText("4")).toBeTruthy()
+    expect(screen.getByText("Site Admin authorizing user")).toBeTruthy()
   })
 
   it("runs a selected read-only sync and refreshes status", async () => {
@@ -38,7 +38,7 @@ describe("GreenhouseIntegration", () => {
     render(<GreenhouseIntegration />)
     fireEvent.click(await screen.findByRole("button", { name: "Sync jobs" }))
     await waitFor(() => expect(syncGreenhouseEntity).toHaveBeenCalledWith("jobs"))
-    expect(await screen.findByRole("status")).toHaveTextContent(/1 created, 2 updated/i)
+    expect((await screen.findByRole("status")).textContent).toMatch(/1 created, 2 updated/i)
     expect(getGreenhouseStatus).toHaveBeenCalledTimes(2)
   })
 
@@ -47,12 +47,12 @@ describe("GreenhouseIntegration", () => {
       ...configuredStatus, configured: false, connection_state: "not_configured",
     })
     render(<GreenhouseIntegration />)
-    expect(await screen.findByRole("button", { name: "Sync jobs" })).toBeDisabled()
+    expect((await screen.findByRole("button", { name: "Sync jobs" })).disabled).toBe(true)
   })
 
   it("does not expose an external-write action", async () => {
     render(<GreenhouseIntegration />)
     await screen.findByText(/external candidate export/i)
-    expect(screen.queryByRole("button", { name: /export/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /export/i })).toBeNull()
   })
 })
