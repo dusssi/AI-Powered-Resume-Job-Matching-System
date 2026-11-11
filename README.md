@@ -244,3 +244,8 @@ See [acceptance evidence](docs/implementation/ACCEPTANCE_EVIDENCE.md), [security
 Pull request: [#59 — Browser E2E and frontend integration](https://github.com/dusssi/AI-Powered-Resume-Job-Matching-System/pull/59)
 
 The stacked PR order remains #53 → #54 → #58 → #59. Keep the stack unmerged until all required checks and owner acceptance gates are reviewed.
+
+
+## Greenhouse ATS integration
+
+The recruiter Integration Center is available at `/recruiter/integrations`. It supports read-only Greenhouse Harvest v3 synchronization for public/live job posts, external candidate IDs and application status metadata. Configure `GREENHOUSE_CLIENT_ID`, `GREENHOUSE_CLIENT_SECRET` and (where required) `GREENHOUSE_AUTHORIZING_USER_ID` in the private backend environment. Candidate PII is not imported by the sync flow. External candidate export remains disabled until candidate-specific consent, recruiter confirmation, approved resume attachment handling and idempotent write reconciliation are implemented. See [Greenhouse Harvest v3 integration](docs/integrations/GREENHOUSE_HARVEST_V3.md) and [requirements traceability](docs/implementation/REQUIREMENTS_TRACEABILITY.md).

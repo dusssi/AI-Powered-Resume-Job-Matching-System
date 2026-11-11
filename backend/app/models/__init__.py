@@ -42,4 +42,9 @@ __all__ = [
     "Application",
     "ApplicationProfileConsentEvent",
     "PasswordResetToken",
+    "GreenhouseRecordMapping",
+    "GreenhouseApplicationMapping",
+    "GreenhouseSyncRun",
 ]
+
+from .greenhouse import GreenhouseRecordMapping, GreenhouseApplicationMapping, GreenhouseSyncRun

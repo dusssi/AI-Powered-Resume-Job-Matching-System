@@ -50,3 +50,16 @@ CI run #167 passed backend tests, frontend lint/tests/build, disposable PostgreS
 - Do not enable irreversible account/resume/application deletion without approved retention policy.
 - Do not merge or deploy without explicit owner authorization.
 - Do not skip failing tests or weaken assertions to obtain a green workflow.
+
+
+## Greenhouse ATS integration — premium addendum scope
+
+| ID | Work item | Status | Required evidence / exit condition |
+|---|---|---|---|
+| GH-01 | Greenhouse Harvest v3 OAuth client, trusted cursor pagination and read-only job/candidate/application sync | IMPLEMENTED — CURRENT BRANCH CI PENDING | Mocked client/API tests, unique external-ID mappings, sanitized sync-run audit, recruiter-only Integration Center; current branch CI must pass |
+| GH-02 | Live Greenhouse authorization and read-scope verification | BLOCKED | Authorized OAuth client, Site Admin authorizing user and live sandbox sync for jobs, candidates and applications |
+| GH-03 | Candidate-specific consent for Greenhouse export | NOT IMPLEMENTED | Separate application-scoped consent and append-only consent events; ordinary recruiter profile-sharing consent is not sufficient |
+| GH-04 | Recruiter-confirmed export of approved resume/application to Greenhouse | NOT IMPLEMENTED | Explicit recruiter confirmation, approved resume version, mapped Greenhouse job, attachment upload and external write audit |
+| GH-05 | Export idempotency and uncertain-outcome reconciliation | NOT IMPLEMENTED | Unique local-application export attempt, no blind POST retries, duplicate/existing-application handling and needs-reconciliation state |
+
+The Greenhouse sync flow deliberately performs GET requests only. It does not import candidate names/emails/resumes and does not write to Greenhouse. See [Greenhouse Harvest v3 integration](../integrations/GREENHOUSE_HARVEST_V3.md).

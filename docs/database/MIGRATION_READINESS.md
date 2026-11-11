@@ -94,6 +94,13 @@ The original restored-database audit snapshot was taken against the 13-file migr
 - 20261116_copilot_context_sources.sql
 - 20261117_auth_security_lifecycle.sql
 
-The current chain therefore contains 15 migration files. Neither new migration has been applied to the restored legacy audit database. The new reference-versus-target comparator in backend/scripts/compare_postgres_schemas_readonly.py can compare a freshly migrated disposable reference database with that restored copy without modifying either database.
+The chain at that historical checkpoint contained 15 migration files. Neither new migration has been applied to the restored legacy audit database. The new reference-versus-target comparator in backend/scripts/compare_postgres_schemas_readonly.py can compare a freshly migrated disposable reference database with that restored copy without modifying either database.
 
 The presence of these new migration files does not make the restored legacy database ready. Continue to treat its missing migration ledger and schema drift as blockers until the isolated comparison, data review, rehearsal and explicit adoption approval are complete.
+
+
+## Greenhouse migration additions (2026-11-11)
+
+The guarded fresh-database chain now includes `002_greenhouse_mappings.sql` and `20261118_greenhouse_sync_metadata.sql`, bringing the expected ledger to 17 entries. These create external-ID mapping tables and sanitized sync-run audit metadata. They do not store OAuth tokens or candidate profile payloads.
+
+This does not change the legacy adoption verdict: the restored legacy database remains blocked until an authorized restored copy has been fully audited and a reviewed adoption rehearsal is completed. The new mappings migration must not be run against an untracked populated schema.

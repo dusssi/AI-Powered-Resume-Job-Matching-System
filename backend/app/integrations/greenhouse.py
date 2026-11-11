@@ -9,7 +9,8 @@ import os
 import time
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import unquote, urljoin
+from urllib.parse import parse_qs, unquote, urljoin, urlsplit
+import re
 
 import requests
 
@@ -135,15 +136,15 @@ class GreenhouseClient:
             raise GreenhouseError("Greenhouse API path must not contain traversal segments.")
         return path
 
-    def request(
+    def _request_response(
         self,
         method: str,
         path: str,
         *,
         params: dict[str, Any] | None = None,
         json: Any | None = None,
-    ) -> Any:
-        """Call a Harvest v3 path; errors are sanitized and never expose URLs."""
+    ):
+        """Return a validated response; never expose provider response bodies."""
         relative_path = self._validate_path(path)
         method = method.upper()
         if method not in {"GET", "POST", "PUT", "PATCH", "DELETE"}:
@@ -156,10 +157,7 @@ class GreenhouseClient:
                 response = self.session.request(
                     method,
                     url,
-                    headers={
-                        "Authorization": f"Bearer {token}",
-                        "Accept": "application/json",
-                    },
+                    headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
                     params=params,
                     json=json,
                     timeout=self.config.timeout_seconds,
@@ -171,15 +169,14 @@ class GreenhouseClient:
                 self._access_token = None
                 self._token_expires_at = 0.0
                 continue
-
             if response.status_code == 403:
                 raise GreenhouseError(
-                    "Greenhouse denied this request. Verify the authorizing user's "
-                    "access and the OAuth scopes assigned to this integration."
+                    "Greenhouse denied this request. Verify the authorizing user's access "
+                    "and the OAuth scopes assigned to this integration."
                 )
             if response.status_code == 429:
                 raise GreenhouseError(
-                    "Greenhouse rate limit reached. Retry the request after a delay."
+                    "Greenhouse rate limit reached. Retry the read-only sync after a delay."
                 )
             try:
                 response.raise_for_status()
@@ -187,12 +184,111 @@ class GreenhouseClient:
                 raise GreenhouseError(
                     f"Greenhouse API request failed with HTTP {response.status_code}."
                 ) from None
-
-            if response.status_code == 204:
-                return None
-            try:
-                return response.json()
-            except (ValueError, TypeError):
-                raise GreenhouseError("Greenhouse API returned an invalid JSON response.") from None
+            return response
 
         raise GreenhouseError("Greenhouse authorization failed after renewing the access token.")
+
+    def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        json: Any | None = None,
+    ) -> Any:
+        """Call a Harvest v3 path; errors are sanitized and never expose URLs."""
+        response = self._request_response(method, path, params=params, json=json)
+        if response.status_code == 204:
+            return None
+        try:
+            return response.json()
+        except (ValueError, TypeError):
+            raise GreenhouseError("Greenhouse API returned an invalid JSON response.") from None
+
+    @staticmethod
+    def _next_cursor(link_header: str | None, expected_path: str) -> str | None:
+        """Accept only same-origin Harvest v3 next links."""
+        if not link_header:
+            return None
+        for part in link_header.split(","):
+            if "rel=next" not in part.replace('"', "").replace(" ", "").lower():
+                continue
+            match = re.search(r"<([^>]+)>", part)
+            if not match:
+                raise GreenhouseError("Greenhouse pagination response was malformed.")
+            parsed = urlsplit(match.group(1))
+            try:
+                port = parsed.port
+            except ValueError:
+                raise GreenhouseError("Greenhouse pagination link was malformed.") from None
+            if (
+                parsed.scheme != "https"
+                or parsed.hostname != "harvest.greenhouse.io"
+                or port not in {None, 443}
+                or parsed.path != expected_path
+                or parsed.username
+                or parsed.password
+                or parsed.fragment
+            ):
+                raise GreenhouseError("Greenhouse pagination link was not a trusted Harvest v3 URL.")
+            cursor = parse_qs(parsed.query).get("cursor", [None])[0]
+            if not cursor:
+                raise GreenhouseError("Greenhouse pagination link did not contain a cursor.")
+            return cursor
+        return None
+
+    def list_all(
+        self,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        max_pages: int = 50,
+        max_items: int = 5000,
+    ) -> list[dict[str, Any]]:
+        """Fetch a bounded cursor-paginated list using the official Link header.
+
+        Repeating a read-only sync is safe because callers upsert by Greenhouse IDs.
+        """
+        relative_path = self._validate_path(path)
+        if params is None:
+            params = {}
+        if not isinstance(params, dict):
+            raise GreenhouseError("Greenhouse list parameters must be an object.")
+        if not 1 <= max_pages <= 100 or not 1 <= max_items <= 10000:
+            raise GreenhouseError("Greenhouse pagination limits are outside the safe range.")
+        if "cursor" in params:
+            raise GreenhouseError("Initial Greenhouse list parameters must not include a cursor.")
+        page_params = dict(params)
+        per_page = page_params.setdefault("per_page", 100)
+        try:
+            per_page_value = int(per_page)
+        except (TypeError, ValueError):
+            raise GreenhouseError("Greenhouse per_page must be an integer.") from None
+        if not 1 <= per_page_value <= 500:
+            raise GreenhouseError("Greenhouse per_page must be between 1 and 500.")
+
+        results: list[dict[str, Any]] = []
+        seen_cursors: set[str] = set()
+        for _ in range(max_pages):
+            response = self._request_response("GET", relative_path, params=page_params)
+            if response.status_code == 204:
+                payload = []
+            else:
+                try:
+                    payload = response.json()
+                except (ValueError, TypeError):
+                    raise GreenhouseError("Greenhouse list response was not valid JSON.") from None
+            if not isinstance(payload, list) or any(not isinstance(item, dict) for item in payload):
+                raise GreenhouseError("Greenhouse list response had an unexpected data shape.")
+            if len(results) + len(payload) > max_items:
+                raise GreenhouseError("Greenhouse sync exceeded its configured record limit.")
+            results.extend(payload)
+            headers = getattr(response, "headers", {}) or {}
+            cursor = self._next_cursor(headers.get("Link"), relative_path)
+            if cursor is None:
+                return results
+            if cursor in seen_cursors:
+                raise GreenhouseError("Greenhouse pagination returned a repeated cursor.")
+            seen_cursors.add(cursor)
+            page_params = {"cursor": cursor}
+        raise GreenhouseError("Greenhouse sync exceeded its configured page limit.")

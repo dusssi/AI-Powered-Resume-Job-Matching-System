@@ -11,7 +11,7 @@ This deployment file is separate from the existing `docker-compose.yml`, which r
 - Persistent resume-upload volume.
 - Database/API/frontend health checks and startup ordering.
 
-The backend runs the guarded migration runner before starting Uvicorn. On a new empty database it applies the ordered migration chain. On a database with a valid migration ledger it verifies checksums and applies only unapplied migrations. If the volume contains legacy tables without a ledger, the migration runner intentionally refuses to initialize it. Do not bypass this protection.
+The backend runs the guarded migration runner before starting Uvicorn. On a new empty database it applies the ordered migration chain, including Greenhouse mapping and sync-audit tables. On a database with a valid migration ledger it verifies checksums and applies only unapplied migrations. If the volume contains legacy tables without a ledger, the migration runner intentionally refuses to initialize it. Do not bypass this protection.
 
 ## Prepare secrets
 
@@ -23,7 +23,7 @@ $postgresSecret = [Convert]::ToHexString([Security.Cryptography.RandomNumberGene
 $jwtSecret = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLower()
 ```
 
-Edit `.env.app` and replace the two placeholder values with the generated secrets. Keep `.env.app` private and never commit it. The hex format avoids special-character parsing problems in the PostgreSQL connection URL. Use different secrets for PostgreSQL and JWT signing.
+Edit `.env.app` and replace the two placeholder values with the generated secrets. Keep `.env.app` private and never commit it. The hex format avoids special-character parsing problems in the PostgreSQL connection URL. Use different secrets for PostgreSQL and JWT signing. Optional provider settings are available for Adzuna, Career Copilot, SMTP password reset and Greenhouse Harvest v3. Leave them blank until each provider is configured; never place provider secrets in frontend variables.
 
 ## Start the stack
 
@@ -58,3 +58,5 @@ The migration runner requires an exact expected database name and refuses a popu
 ## Production caveats
 
 This file provides an isolated container topology, not a complete internet-facing production platform. Before public exposure, configure TLS at a trusted reverse proxy/load balancer, production domain and allowed origins as appropriate, secrets management, shared rate limiting for multi-worker deployments, monitoring/alerts, encrypted backup/restore, private file-storage lifecycle and approved retention/deletion policy. Do not expose the PostgreSQL port publicly.
+
+For Greenhouse setup and the read-only sync boundaries, see [Greenhouse Harvest v3 integration](../integrations/GREENHOUSE_HARVEST_V3.md).

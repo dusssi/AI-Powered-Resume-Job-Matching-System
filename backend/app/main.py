@@ -16,6 +16,7 @@ from .api.resume_versions import router as resume_versions_router
 from .api.resume_evidence import router as resume_evidence_router
 from .api.applications import candidate_router as applications_router
 from .api.applications import recruiter_router as recruiter_applications_router
+from .api.greenhouse import router as greenhouse_router
 
 # Validate deployment origins before the application starts.
 CORS_ORIGINS = cors_allowed_origins()
@@ -41,3 +42,4 @@ app.include_router(resume_versions_router)
 app.include_router(resume_evidence_router)
 app.include_router(applications_router)
 app.include_router(recruiter_applications_router)
+app.include_router(greenhouse_router)

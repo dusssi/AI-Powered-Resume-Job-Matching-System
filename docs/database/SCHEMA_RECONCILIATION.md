@@ -157,4 +157,14 @@ The comparator does not establish data compatibility or migration semantics. Aft
 
 ## Migration-chain snapshot note
 
-The 13-file list and missing-ledger finding above describe the original audit snapshot. The implementation branch subsequently added 20261116_copilot_context_sources.sql and 20261117_auth_security_lifecycle.sql. The current migration chain contains 15 files; these two later migrations are not represented in the old restored audit copy and have not been applied to it. Use the new read-only comparator and a fresh disposable reference database to review the complete current chain.
+The 13-file list and missing-ledger finding above describe the original audit snapshot. The implementation branch subsequently added 20261116_copilot_context_sources.sql and 20261117_auth_security_lifecycle.sql. The chain at that historical checkpoint contained 15 files. The current fresh-install chain now contains 17 files after adding the Greenhouse mapping and sync-metadata migrations; none of those Greenhouse migrations has been applied to the restored legacy audit copy. Use the new read-only comparator and a fresh disposable reference database to review the complete current chain.
+
+
+## Greenhouse tables added to the current fresh-install chain
+
+- `greenhouse_record_mappings`: unique external candidate/job identifiers with optional local target references.
+- `greenhouse_application_mappings`: unique external application identifiers and status metadata.
+- `greenhouse_sync_runs`: actor, entity, direction, outcome and aggregate item counts.
+- `source_url` and `external_updated_at` on record mappings.
+
+The sync layer does not automatically link candidates by name/email and does not store Greenhouse candidate profile payloads. Candidate export remains disabled until a separate consent and recruiter-confirmation workflow is implemented.

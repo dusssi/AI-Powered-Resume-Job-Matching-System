@@ -4,6 +4,7 @@ const links = [
   { to: "/recruiter", label: "Workspace", end: true },
   { to: "/recruiter/candidates", label: "Candidate directory" },
   { to: "/recruiter/analytics", label: "Analytics" },
+  { to: "/recruiter/integrations", label: "Integrations" },
 ]
 
 export default function RecruiterSidebar() {
