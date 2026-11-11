@@ -11,6 +11,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -37,7 +38,7 @@ class GreenhouseRecordMapping(Base):
             "uq_greenhouse_record_local_user",
             "local_user_id",
             unique=True,
-            postgresql_where=__import__("sqlalchemy").text("object_type = 'candidate' AND local_user_id IS NOT NULL"),
+            postgresql_where=text("object_type = 'candidate' AND local_user_id IS NOT NULL"),
             sqlite_where=__import__("sqlalchemy").text("object_type = 'candidate' AND local_user_id IS NOT NULL"),
         ),
         Index(
