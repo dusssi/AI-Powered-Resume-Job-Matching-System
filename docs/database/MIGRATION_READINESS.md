@@ -94,7 +94,7 @@ The original restored-database audit snapshot was taken against the 13-file migr
 - 20261116_copilot_context_sources.sql
 - 20261117_auth_security_lifecycle.sql
 
-The current chain therefore contains 17 migrations files. Neither new migration has been applied to the restored legacy audit database. The new reference-versus-target comparator in backend/scripts/compare_postgres_schemas_readonly.py can compare a freshly migrated disposable reference database with that restored copy without modifying either database.
+The chain at that historical checkpoint contained 15 migration files. Neither new migration has been applied to the restored legacy audit database. The new reference-versus-target comparator in backend/scripts/compare_postgres_schemas_readonly.py can compare a freshly migrated disposable reference database with that restored copy without modifying either database.
 
 The presence of these new migration files does not make the restored legacy database ready. Continue to treat its missing migration ledger and schema drift as blockers until the isolated comparison, data review, rehearsal and explicit adoption approval are complete.
 
