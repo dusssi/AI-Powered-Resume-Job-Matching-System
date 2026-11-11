@@ -32,7 +32,14 @@ export default function GreenhouseIntegration() {
     }
   }, [])
 
-  useEffect(() => { loadStatus() }, [loadStatus])
+  useEffect(() => {
+    let active = true
+    getGreenhouseStatus()
+      .then((next) => { if (active) setStatus(next) })
+      .catch((err) => { if (active) setError(err.message || "Unable to load Greenhouse integration status.") })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [])
 
   async function handleSync(entity) {
     setActiveSync(entity)
