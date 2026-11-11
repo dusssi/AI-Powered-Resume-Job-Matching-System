@@ -47,3 +47,8 @@ Before a production deployment:
 ## Safety boundary
 
 No production deployment is performed by this document. Do not merge the stacked PRs, modify the populated database, delete volumes or enable irreversible data deletion without explicit authorization and approved policy.
+
+
+## Greenhouse release gate
+
+Read-only Greenhouse Harvest v3 sync and the recruiter Integration Center are implemented in the current feature branch, but its automated tests are pending CI and live OAuth/scope verification is blocked without authorized credentials. External candidate export is not implemented; it remains a release gap until candidate-specific consent, recruiter confirmation, approved resume attachment and idempotent reconciliation are complete.
