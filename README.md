@@ -151,11 +151,11 @@ try {
 }
 finally {
     Remove-Item Env:CAREERMATCH_MIGRATIONS_ALLOW_APPLY -ErrorAction SilentlyContinue
-    Remove-Item Env:CAREERMIGRATIONS_EXPECTED_DATABASE -ErrorAction SilentlyContinue
+    Remove-Item Env:CAREERMATCH_MIGRATIONS_EXPECTED_DATABASE -ErrorAction SilentlyContinue
 }
 ```
 
-The database name must match the name in `DATABASE_URL`. This command is only for a newly created empty database or a database with a valid existing migration ledger. Do not use it to adopt the older restored audit database or any production database.
+The database name must match the name in `DATABASE_URL`. The example assumes `resume_match` is a newly created empty database. If that local database already contains tables without a valid migration ledger, stop: do not try to repair it by running migrations. Create a separate empty development database and point `DATABASE_URL` to it, or follow the isolated legacy-adoption process. This command is only for a newly created empty database or a database with a valid existing migration ledger. Do not use it to adopt the older restored audit database or any production database.
 
 ### 5. Install and start the frontend
 
