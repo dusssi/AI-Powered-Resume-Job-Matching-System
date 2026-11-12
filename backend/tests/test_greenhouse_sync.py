@@ -134,3 +134,87 @@ def test_missing_greenhouse_credentials_return_service_unavailable(monkeypatch):
     recruiter_id = _make_user(ROLE_RECRUITER)
     response = _app_client(recruiter_id, ROLE_RECRUITER).post("/integrations/greenhouse/sync/jobs")
     assert response.status_code == 503
+
+
+def test_greenhouse_status_and_run_history_are_scoped_to_each_recruiter(monkeypatch):
+    from datetime import datetime
+    from backend.app.api import greenhouse as greenhouse_api
+    from backend.app.models.greenhouse import (
+        GreenhouseApplicationMapping,
+        GreenhouseRecordMapping,
+        GreenhouseSyncRun,
+    )
+
+    monkeypatch.delenv("GREENHOUSE_CLIENT_ID", raising=False)
+    monkeypatch.delenv("GREENHOUSE_CLIENT_SECRET", raising=False)
+    recruiter_a = _make_user(ROLE_RECRUITER)
+    recruiter_b = _make_user(ROLE_RECRUITER)
+    suffix = uuid.uuid4().hex
+
+    with SessionLocal() as db:
+        job_a = JobPosting(
+            recruiter_id=recruiter_a, title="Recruiter A job", description="A",
+            required_skills=[], preferred_skills=[], is_blind=False, is_active=True,
+        )
+        job_b = JobPosting(
+            recruiter_id=recruiter_b, title="Recruiter B job", description="B",
+            required_skills=[], preferred_skills=[], is_blind=False, is_active=True,
+        )
+        db.add_all([job_a, job_b])
+        db.flush()
+        db.add_all([
+            GreenhouseRecordMapping(
+                object_type="job", greenhouse_id=f"job-a-{suffix}",
+                local_job_posting_id=job_a.id, sync_status="synced",
+            ),
+            GreenhouseRecordMapping(
+                object_type="job", greenhouse_id=f"job-b-{suffix}",
+                local_job_posting_id=job_b.id, sync_status="synced",
+            ),
+            GreenhouseRecordMapping(
+                object_type="candidate", greenhouse_id=f"candidate-a-{suffix}",
+                sync_status="synced",
+            ),
+            GreenhouseRecordMapping(
+                object_type="candidate", greenhouse_id=f"candidate-b-{suffix}",
+                sync_status="synced",
+            ),
+            GreenhouseApplicationMapping(
+                greenhouse_application_id=f"application-a-{suffix}",
+                greenhouse_candidate_id=f"candidate-a-{suffix}",
+                greenhouse_job_id=f"job-a-{suffix}",
+                local_job_posting_id=job_a.id,
+                sync_status="synced",
+            ),
+            GreenhouseApplicationMapping(
+                greenhouse_application_id=f"application-b-{suffix}",
+                greenhouse_candidate_id=f"candidate-b-{suffix}",
+                greenhouse_job_id=f"job-b-{suffix}",
+                local_job_posting_id=job_b.id,
+                sync_status="synced",
+            ),
+            GreenhouseSyncRun(
+                actor_user_id=recruiter_a, entity_type="jobs", direction="import",
+                status="succeeded", started_at=datetime.utcnow(),
+            ),
+            GreenhouseSyncRun(
+                actor_user_id=recruiter_b, entity_type="applications", direction="import",
+                status="succeeded", started_at=datetime.utcnow(),
+            ),
+        ])
+        db.commit()
+
+    client_a = _app_client(recruiter_a, ROLE_RECRUITER)
+    client_b = _app_client(recruiter_b, ROLE_RECRUITER)
+    status_a = client_a.get("/integrations/greenhouse/status")
+    status_b = client_b.get("/integrations/greenhouse/status")
+    assert status_a.status_code == status_b.status_code == 200
+    assert status_a.json()["mapping_counts"] == {"jobs": 1, "candidates": 1, "applications": 1}
+    assert status_b.json()["mapping_counts"] == {"jobs": 1, "candidates": 1, "applications": 1}
+    assert set(status_a.json()["last_syncs"]) == {"jobs"}
+    assert set(status_b.json()["last_syncs"]) == {"applications"}
+
+    runs_a = client_a.get("/integrations/greenhouse/runs").json()
+    runs_b = client_b.get("/integrations/greenhouse/runs").json()
+    assert all(run["entity_type"] == "jobs" for run in runs_a)
+    assert all(run["entity_type"] == "applications" for run in runs_b)
