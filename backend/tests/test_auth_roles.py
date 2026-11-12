@@ -502,3 +502,22 @@ def test_password_reset_token_is_committed_before_delivery_and_removed_on_failur
             select(PasswordResetToken).where(PasswordResetToken.user_id == user.id)
         )
         assert remaining is None
+
+
+def test_register_rejects_seven_character_password(client):
+    response = _register(client, password="Abc1234")
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Password must contain at least 8 characters."
+
+
+def test_register_rejects_password_over_128_characters(client):
+    response = _register(client, password="A" * 129)
+    assert response.status_code == 422
+
+
+def test_login_rejects_password_over_128_characters_before_authentication(client):
+    response = client.post(
+        "/auth/login",
+        json={"email": _unique_email(), "password": "A" * 129},
+    )
+    assert response.status_code == 422
