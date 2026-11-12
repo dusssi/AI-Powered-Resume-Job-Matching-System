@@ -103,20 +103,31 @@ def request_password_reset(data: PasswordResetRequest, response: Response, db: S
                     PasswordResetToken.used_at.is_(None),
                 )
             )
-            db.add(PasswordResetToken(
+            reset_record = PasswordResetToken(
                 user_id=user.id,
                 token_hash=token_hash,
                 expires_at=now + timedelta(minutes=30),
-            ))
+            )
+            db.add(reset_record)
+            # Commit the hashed token before delivery. Sending first could
+            # deliver a link whose database transaction later rolls back.
+            db.commit()
             try:
-                db.flush()
                 send_password_reset_email(email, raw_token)
-                db.commit()
             except PasswordResetDeliveryError as exc:
-                db.rollback()
-                raise HTTPException(status_code=503, detail=str(exc)) from exc
+                # Do not leave a usable reset token behind when delivery fails.
+                try:
+                    db.delete(reset_record)
+                    db.commit()
+                except Exception:
+                    db.rollback()
+                raise HTTPException(status_code=503, detail=str(exc)) from None
             except Exception:
-                db.rollback()
+                try:
+                    db.delete(reset_record)
+                    db.commit()
+                except Exception:
+                    db.rollback()
                 raise
 
     return {"message": "If an account exists for that email, a password reset link will be sent."}
