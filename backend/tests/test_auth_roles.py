@@ -142,7 +142,7 @@ def test_register_rejects_duplicate_email(client):
 def test_register_rejects_short_password(client):
     response = _register(client, password="123")
     assert response.status_code == 400
-    assert "at least 6 characters" in response.json()["detail"]
+    assert "at least 8 characters" in response.json()["detail"]
 
 
 def test_register_rejects_blank_name(client):
