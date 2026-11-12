@@ -556,3 +556,58 @@ def test_password_reset_rejects_expired_token(client):
         "/auth/login",
         json={"email": email, "password": "Test@123"},
     ).status_code == 200
+
+def test_registration_rate_limit_returns_retry_after(client):
+    for _ in range(5):
+        response = _register(client, email=_unique_email())
+        assert response.status_code == 201
+    limited = _register(client, email=_unique_email())
+    assert limited.status_code == 429
+    assert limited.headers["retry-after"] == "3600"
+
+
+def test_password_reset_request_rate_limit_returns_retry_after(client):
+    payload = {"email": _unique_email()}
+    for _ in range(5):
+        response = client.post("/auth/password-reset/request", json=payload)
+        assert response.status_code == 202
+    limited = client.post("/auth/password-reset/request", json=payload)
+    assert limited.status_code == 429
+    assert limited.headers["retry-after"] == "900"
+
+
+def test_password_reset_rejects_short_new_password_without_consuming_token(client):
+    import hashlib
+    import secrets
+    from backend.app.models.password_reset import PasswordResetToken
+
+    email = _unique_email()
+    user_id = _seed_user(email=email, role="candidate")
+    raw_token = secrets.token_urlsafe(32)
+    session = SessionLocal()
+    try:
+        session.add(
+            PasswordResetToken(
+                user_id=user_id,
+                token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
+                expires_at=datetime.utcnow() + timedelta(minutes=30),
+            )
+        )
+        session.commit()
+    finally:
+        session.close()
+
+    response = client.post(
+        "/auth/password-reset/confirm",
+        json={"token": raw_token, "new_password": "short"},
+    )
+    assert response.status_code == 422
+    with SessionLocal() as db:
+        record = db.scalar(
+            select(PasswordResetToken).where(
+                PasswordResetToken.token_hash
+                == hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+            )
+        )
+        assert record is not None
+        assert record.used_at is None
