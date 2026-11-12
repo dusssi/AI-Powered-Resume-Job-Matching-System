@@ -1,6 +1,6 @@
 # Greenhouse Harvest v3 integration
 
-**Implementation status:** Read-only synchronization and recruiter Integration Center are implemented in this feature branch. Live Greenhouse verification is blocked until an authorized Greenhouse OAuth integration is configured. External candidate export is not yet enabled.
+**Implementation status:** Read-only synchronization and recruiter Integration Center are implemented. One organization-shared OAuth client is configured by the platform operator. Imported local jobs belong to the recruiter who first imports them; recruiter-visible sync history and mapping counts are scoped to that recruiter. Live verification requires an authorized Greenhouse OAuth integration. External candidate export is not enabled.
 
 ## Architecture and security
 
@@ -16,7 +16,7 @@
 - A Greenhouse mapping is not automatically linked to a local user by matching email or name.
 - Sync performs GET requests only. No Greenhouse record is created, updated or deleted by the sync buttons.
 
-## Configure the integration
+## Organization-shared account and recruiter isolation\n\nThe current configuration is one organization-shared Greenhouse integration, not a separate OAuth connection per recruiter. Use it only when the platform operator has authority to connect that organization's ATS. Do not reuse one company's credentials across unrelated customer organizations. A multi-organization SaaS deployment needs a tenant ID on every mapping and an explicit organization integration model before multiple customer ATS accounts are enabled. Sync history is filtered by the requesting recruiter, and mapping counts are scoped through that recruiter's local job postings.\n\n## Configure the integration
 
 Set these backend environment variables in a secret manager or private `.env.app` file:
 
