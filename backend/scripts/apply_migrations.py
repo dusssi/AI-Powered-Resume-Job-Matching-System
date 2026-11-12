@@ -70,6 +70,25 @@ def _strip_transaction_wrappers(sql: str) -> str:
     return re.sub(r"(?im)^\s*(?:BEGIN|COMMIT)\s*;\s*$", "", sql)
 
 
+def validate_migration_history(recorded_names: list[str]) -> None:
+    """Accept only a contiguous prefix of the configured migration chain."""
+    if len(recorded_names) != len(set(recorded_names)):
+        raise RuntimeError("Migration history contains duplicate migration names.")
+    if recorded_names != list(MIGRATION_FILES[: len(recorded_names)]):
+        unknown = sorted(set(recorded_names) - set(MIGRATION_FILES))
+        if unknown:
+            raise RuntimeError(
+                "Migration history contains unknown migrations: "
+                + ", ".join(unknown[:5])
+                + "."
+            )
+        raise RuntimeError(
+            "Migration history is incomplete or out of order. Expected a contiguous "
+            "prefix of the configured migration chain; stop and prepare a reviewed "
+            "schema-adoption/reconciliation plan."
+        )
+
+
 def validate_untracked_schema(
     existing_tables: list[tuple[str, str]],
     recorded_migrations: list[tuple[str]],
@@ -110,15 +129,16 @@ def _existing_application_tables(connection: psycopg.Connection) -> list[tuple[s
     return [(str(row[0]), str(row[1])) for row in rows]
 
 
-def _recorded_migrations(connection: psycopg.Connection) -> list[tuple[str]]:
-    """Read migration names only when the public ledger already exists."""
+def _recorded_migrations(connection: psycopg.Connection) -> list[tuple[str, str]]:
+    """Read migration names and checksums in their recorded application order."""
     exists = connection.execute(
         "SELECT to_regclass('public.schema_migrations') IS NOT NULL"
     ).fetchone()[0]
     if not exists:
         return []
     return connection.execute(
-        "SELECT migration_name FROM public.schema_migrations ORDER BY migration_name"
+        "SELECT migration_name, checksum FROM public.schema_migrations "
+        "ORDER BY applied_at ASC, migration_name ASC"
     ).fetchall()
 
 
@@ -133,7 +153,17 @@ def apply_migrations(connection: psycopg.Connection) -> None:
     # legacy database must never be mistaken for a fresh installation.
     existing_tables = _existing_application_tables(connection)
     recorded_migrations = _recorded_migrations(connection)
-    validate_untracked_schema(existing_tables, recorded_migrations)
+    validate_untracked_schema(existing_tables, [(row[0],) for row in recorded_migrations])
+    validate_migration_history([row[0] for row in recorded_migrations])
+
+    # Validate every previously applied checksum before applying anything new.
+    for filename, recorded_checksum in recorded_migrations:
+        sql = (MIGRATIONS / filename).read_text(encoding="utf-8")
+        current_checksum = hashlib.sha256(sql.encode("utf-8")).hexdigest()
+        if recorded_checksum != current_checksum:
+            raise RuntimeError(
+                f"Applied migration {filename} differs from its recorded checksum."
+            )
 
     with connection.transaction():
         connection.execute(
