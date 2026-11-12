@@ -1,4 +1,5 @@
 """Local JWT registration, login, logout and password recovery endpoints."""
+import logging
 from datetime import datetime, timedelta
 import hashlib
 import secrets
@@ -23,6 +24,7 @@ from ..services.password_reset import (
 from ..services.security import create_access_token, hash_password, verify_password
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+logger = logging.getLogger(__name__)
 
 
 def _user_out(user: User) -> AuthUserOut:
@@ -114,21 +116,26 @@ def request_password_reset(data: PasswordResetRequest, response: Response, db: S
             db.commit()
             try:
                 send_password_reset_email(email, raw_token)
-            except PasswordResetDeliveryError as exc:
-                # Do not leave a usable reset token behind when delivery fails.
+            except PasswordResetDeliveryError:
+                # Delivery failures must not reveal whether the account exists.
+                # Remove the committed token so an undelivered link cannot be used.
                 try:
                     db.delete(reset_record)
                     db.commit()
                 except Exception:
                     db.rollback()
-                raise HTTPException(status_code=503, detail=str(exc)) from None
+                    logger.error("Unable to remove a password-reset token after delivery failure.")
+                logger.warning("Password-reset email delivery failed.")
             except Exception:
+                # Unexpected provider errors must have the same public response;
+                # otherwise they create an account-enumeration side channel.
                 try:
                     db.delete(reset_record)
                     db.commit()
                 except Exception:
                     db.rollback()
-                raise
+                    logger.error("Unable to remove a password-reset token after unexpected delivery failure.")
+                logger.error("Unexpected password-reset email delivery failure.")
 
     return {"message": "If an account exists for that email, a password reset link will be sent."}
 
