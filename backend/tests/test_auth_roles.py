@@ -461,7 +461,10 @@ def test_login_rate_limit_returns_retry_after(client):
     assert limited.headers["retry-after"] == "300"
 
 
-def test_password_reset_token_is_committed_before_delivery_and_removed_on_failure(client, monkeypatch):
+@pytest.mark.parametrize("unexpected_failure", [False, True])
+def test_password_reset_token_is_committed_before_delivery_and_removed_on_failure(
+    client, monkeypatch, unexpected_failure
+):
     from backend.app.api import auth as auth_api
     from backend.app.models.password_reset import PasswordResetToken
     from backend.app.services.password_reset import PasswordResetDeliveryError
@@ -479,6 +482,8 @@ def test_password_reset_token_is_committed_before_delivery_and_removed_on_failur
                 select(PasswordResetToken).where(PasswordResetToken.user_id == user.id)
             )
             observed.append(record is not None)
+        if unexpected_failure:
+            raise RuntimeError("provider-private-error")
         raise PasswordResetDeliveryError("Password recovery email could not be delivered.")
 
     monkeypatch.setattr(auth_api, "send_password_reset_email", fail_after_check)
