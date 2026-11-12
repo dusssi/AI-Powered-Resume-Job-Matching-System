@@ -1,8 +1,8 @@
 """OpenAI-compatible chat-completions adapter for Career Copilot.
 
 Configuration is read only from server environment. No credentials or endpoint
-can be supplied by a user or model tool call. The adapter is opt-in and fails
-closed when its API key is absent.
+can be supplied by a user or model tool call. OpenRouter is the default provider;
+its API remains compatible with the existing bounded tool-calling loop.
 """
 from __future__ import annotations
 
@@ -15,6 +15,9 @@ import requests
 from .copilot_orchestrator import ModelToolCall, ModelTurn
 
 
+DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+
+
 class ProviderNotConfigured(Exception):
     """Raised when the deployment has not configured a chat provider."""
 
@@ -23,7 +26,9 @@ class OpenAICompatibleAdapter:
     def __init__(self) -> None:
         self.api_key = os.getenv("COPILOT_API_KEY", "").strip()
         self.model = os.getenv("COPILOT_MODEL", "").strip()
-        self.base_url = os.getenv("COPILOT_API_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+        self.base_url = os.getenv("COPILOT_API_BASE_URL", DEFAULT_OPENROUTER_BASE_URL).strip().rstrip("/")
+        self.openrouter_http_referer = os.getenv("OPENROUTER_HTTP_REFERER", "").strip()
+        self.openrouter_app_title = os.getenv("OPENROUTER_APP_TITLE", "CareerMatch AI").strip()
         if not self.api_key or not self.model:
             raise ProviderNotConfigured("Career Copilot model provider is not configured.")
         if not self.base_url.startswith("https://"):
@@ -108,14 +113,24 @@ class OpenAICompatibleAdapter:
                     "content": json.dumps(message["content"], ensure_ascii=False),
                 })
 
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+        if self.openrouter_http_referer:
+            headers["HTTP-Referer"] = self.openrouter_http_referer
+        if self.openrouter_app_title:
+            headers["X-OpenRouter-Title"] = self.openrouter_app_title
+
         response = requests.post(
             f"{self.base_url}/chat/completions",
-            headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
+            headers=headers,
             json={
                 "model": self.model,
                 "messages": payload_messages,
                 "tools": [self._tool_schema(tool) for tool in tools],
                 "tool_choice": "auto",
+                "parallel_tool_calls": False,
                 "temperature": 0.2,
             },
             timeout=(5, 45),
