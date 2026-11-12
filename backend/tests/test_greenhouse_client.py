@@ -139,11 +139,15 @@ def test_from_env_rejects_non_numeric_authorizing_user_id(monkeypatch):
         GreenhouseConfig.from_env()
 
 
-def test_empty_body_response_returns_none():
-    session = FakeSession(api_responses=[FakeResponse(status_code=204, payload={})])
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+def test_greenhouse_client_rejects_external_write_methods(method):
+    session = FakeSession()
     client = GreenhouseClient(config(), session=session)
 
-    assert client.request("DELETE", "/v3/some_resource/1") is None
+    with pytest.raises(GreenhouseError, match="read-only"):
+        client.request(method, "/v3/some_resource/1")
+
+    assert session.request_calls == []
 
 
 def test_list_all_follows_only_trusted_cursor_links():
