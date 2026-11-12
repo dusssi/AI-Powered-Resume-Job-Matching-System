@@ -8,11 +8,11 @@ vi.mock("../services/api", () => ({ confirmPasswordReset: vi.fn() }))
 
 function LocationProbe() {
   const location = useLocation()
-  return <output data-testid="current-location">{location.pathname}{location.search}</output>
+  return <output data-testid="current-location">{location.pathname}{location.search}{location.hash}</output>
 }
 
-function renderReset() {
-  return render(<MemoryRouter initialEntries={["/reset-password?token=one-time-token-value-12345678901"]}>
+function renderReset(initialEntry = "/reset-password#token=one-time-token-value-12345678901") {
+  return render(<MemoryRouter initialEntries={[initialEntry]}>
     <Routes>
       <Route path="/reset-password" element={<ResetPassword />} />
       <Route path="/login" element={<p>Password reset complete</p>} />
@@ -31,6 +31,17 @@ describe("ResetPassword", () => {
     fireEvent.click(screen.getByRole("button", { name: "Update password" }))
     expect((await screen.findByRole("alert")).textContent).toMatch(/do not match/i)
     expect(confirmPasswordReset).not.toHaveBeenCalled()
+  })
+
+  it("continues to accept previously issued query-string reset links", async () => {
+    confirmPasswordReset.mockResolvedValue({ message: "Password updated." })
+    renderReset("/reset-password?token=legacy-token-value-12345678901")
+    await waitFor(() => expect(screen.getByTestId("current-location").textContent).toBe("/reset-password"))
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "New@Password123" } })
+    fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "New@Password123" } })
+    fireEvent.click(screen.getByRole("button", { name: "Update password" }))
+    await waitFor(() => expect(screen.getByText("Password reset complete")).toBeTruthy())
+    expect(confirmPasswordReset).toHaveBeenCalledWith("legacy-token-value-12345678901", "New@Password123")
   })
   it("submits the one-time token and routes to login after success", async () => {
     confirmPasswordReset.mockResolvedValue({ message: "Password updated." })
