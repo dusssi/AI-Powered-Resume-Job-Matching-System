@@ -14,6 +14,15 @@ def test_provider_requires_server_side_key_and_model(monkeypatch):
         OpenAICompatibleAdapter()
 
 
+def test_provider_defaults_to_openrouter(monkeypatch):
+    monkeypatch.setenv("COPILOT_API_KEY", "test-key")
+    monkeypatch.setenv("COPILOT_MODEL", "deepseek/deepseek-v4.1-flash-1017")
+    monkeypatch.delenv("COPILOT_API_BASE_URL", raising=False)
+    adapter = OpenAICompatibleAdapter()
+    assert adapter.base_url == "https://openrouter.ai/api/v1"
+    assert adapter.model == "deepseek/deepseek-v4.1-flash-1017"
+
+
 def test_provider_rejects_non_https_endpoint(monkeypatch):
     monkeypatch.setenv("COPILOT_API_KEY", "test-key")
     monkeypatch.setenv("COPILOT_MODEL", "test-model")
@@ -26,6 +35,8 @@ def test_provider_converts_tool_calls_and_preserves_call_id(monkeypatch):
     monkeypatch.setenv("COPILOT_API_KEY", "test-key")
     monkeypatch.setenv("COPILOT_MODEL", "test-model")
     monkeypatch.setenv("COPILOT_API_BASE_URL", "https://provider.example/v1")
+    monkeypatch.setenv("OPENROUTER_HTTP_REFERER", "https://careermatch.example")
+    monkeypatch.setenv("OPENROUTER_APP_TITLE", "CareerMatch AI Test")
     adapter = OpenAICompatibleAdapter()
 
     class Response:
@@ -46,6 +57,9 @@ def test_provider_converts_tool_calls_and_preserves_call_id(monkeypatch):
     def fake_post(url, **kwargs):
         assert url == "https://provider.example/v1/chat/completions"
         assert kwargs["headers"]["Authorization"] == "Bearer test-key"
+        assert kwargs["headers"]["HTTP-Referer"] == "https://careermatch.example"
+        assert kwargs["headers"]["X-OpenRouter-Title"] == "CareerMatch AI Test"
+        assert kwargs["json"]["parallel_tool_calls"] is False
         assert kwargs["timeout"] == (5, 45)
         return Response()
 
