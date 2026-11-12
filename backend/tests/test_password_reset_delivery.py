@@ -86,6 +86,8 @@ def test_smtp_starttls_delivery_sends_one_time_reset_link(monkeypatch):
     sent = next(call for call in calls if call[0] == "send")
     assert sent[1] == "candidate@example.test"
     assert "one-time-token" in sent[3]
+    assert "#token=one-time-token" in sent[3]
+    assert "reset-password?token=" not in sent[3]
     assert "within 30 minutes" in sent[3]
 
 
