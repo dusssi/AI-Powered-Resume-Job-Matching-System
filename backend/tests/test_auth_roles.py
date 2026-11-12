@@ -566,7 +566,10 @@ def test_registration_rate_limit_returns_retry_after(client):
     assert limited.headers["retry-after"] == "3600"
 
 
-def test_password_reset_request_rate_limit_returns_retry_after(client):
+def test_password_reset_request_rate_limit_returns_retry_after(client, monkeypatch):
+    from backend.app.api import auth as auth_api
+
+    monkeypatch.setattr(auth_api, "validate_password_reset_delivery", lambda: None)
     payload = {"email": _unique_email()}
     for _ in range(5):
         response = client.post("/auth/password-reset/request", json=payload)
