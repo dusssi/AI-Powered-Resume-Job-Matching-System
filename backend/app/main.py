@@ -22,7 +22,13 @@ from .api.greenhouse import router as greenhouse_router
 CORS_ORIGINS = cors_allowed_origins()
 
 app = FastAPI(title="AI-Powered Resume & Job Matching System", version="1.1.0")
-app.add_middleware(\n    CORSMiddleware,\n    allow_origins=CORS_ORIGINS,\n    allow_credentials=False,\n    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],\n    allow_headers=["Authorization", "Content-Type", "Accept"],\n)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=CORS_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type", "Accept"],
+)
 
 @app.get("/")
 def root():
