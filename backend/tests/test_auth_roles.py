@@ -459,3 +459,36 @@ def test_login_rate_limit_returns_retry_after(client):
     limited = client.post("/auth/login", json=payload)
     assert limited.status_code == 429
     assert limited.headers["retry-after"] == "300"
+
+
+def test_password_reset_token_is_committed_before_delivery_and_removed_on_failure(client, monkeypatch):
+    from backend.app.api import auth as auth_api
+    from backend.app.models.password_reset import PasswordResetToken
+    from backend.app.services.password_reset import PasswordResetDeliveryError
+
+    email = _unique_email()
+    assert _register(client, email=email).status_code == 201
+    observed = []
+
+    monkeypatch.setattr(auth_api, "validate_password_reset_delivery", lambda: None)
+
+    def fail_after_check(recipient, raw_token):
+        with SessionLocal() as independent_session:
+            user = independent_session.scalar(select(User).where(User.email == recipient))
+            record = independent_session.scalar(
+                select(PasswordResetToken).where(PasswordResetToken.user_id == user.id)
+            )
+            observed.append(record is not None)
+        raise PasswordResetDeliveryError("Password recovery email could not be delivered.")
+
+    monkeypatch.setattr(auth_api, "send_password_reset_email", fail_after_check)
+    response = client.post("/auth/password-reset/request", json={"email": email})
+    assert response.status_code == 503
+    assert observed == [True]
+
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.email == email))
+        remaining = db.scalar(
+            select(PasswordResetToken).where(PasswordResetToken.user_id == user.id)
+        )
+        assert remaining is None
