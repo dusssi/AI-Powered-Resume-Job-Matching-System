@@ -37,8 +37,8 @@ def register_user(data: RegisterRequest, db: Session = Depends(get_db)):
     email = str(data.email).strip().lower()
     if not name:
         raise HTTPException(status_code=400, detail="Name is required.")
-    if len(data.password) < 6:
-        raise HTTPException(status_code=400, detail="Password must contain at least 6 characters.")
+    if len(data.password) < 8:
+        raise HTTPException(status_code=400, detail="Password must contain at least 8 characters.")
     if db.scalar(select(User).where(User.email == email)) is not None:
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
     user = User(name=name, email=email, password_hash=hash_password(data.password), role=ROLE_CANDIDATE)
