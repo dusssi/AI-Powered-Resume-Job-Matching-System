@@ -521,3 +521,38 @@ def test_login_rejects_password_over_128_characters_before_authentication(client
         json={"email": _unique_email(), "password": "A" * 129},
     )
     assert response.status_code == 422
+
+
+def test_password_reset_rejects_expired_token(client):
+    import hashlib
+    import secrets
+    from backend.app.models.password_reset import PasswordResetToken
+
+    email = _unique_email()
+    user_id = _seed_user(email=email, role="candidate")
+    raw_token = secrets.token_urlsafe(32)
+    session = SessionLocal()
+    try:
+        session.add(
+            PasswordResetToken(
+                user_id=user_id,
+                token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
+                expires_at=datetime.utcnow() - timedelta(seconds=1),
+            )
+        )
+        session.commit()
+    finally:
+        session.close()
+
+    response = client.post(
+        "/auth/password-reset/confirm",
+        json={"token": raw_token, "new_password": "New@Password123"},
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        "This password reset link is invalid or expired."
+    )
+    assert client.post(
+        "/auth/login",
+        json={"email": email, "password": "Test@123"},
+    ).status_code == 200
