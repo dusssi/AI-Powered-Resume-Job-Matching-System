@@ -483,7 +483,12 @@ def test_password_reset_token_is_committed_before_delivery_and_removed_on_failur
 
     monkeypatch.setattr(auth_api, "send_password_reset_email", fail_after_check)
     response = client.post("/auth/password-reset/request", json={"email": email})
-    assert response.status_code == 503
+    unknown_response = client.post(
+        "/auth/password-reset/request",
+        json={"email": _unique_email()},
+    )
+    assert response.status_code == unknown_response.status_code == 202
+    assert response.json() == unknown_response.json()
     assert observed == [True]
 
     with SessionLocal() as db:
