@@ -58,7 +58,7 @@ def validate_password_reset_delivery() -> None:
 
 def send_password_reset_email(recipient: str, raw_token: str) -> None:
     config = _configuration()
-    link = f"{config['frontend']}/reset-password?{urlencode({'token': raw_token})}"
+    link = f"{config['frontend']}/reset-password#{urlencode({'token': raw_token})}"
     message = EmailMessage()
     message["Subject"] = "Reset your CareerMatch AI password"
     message["From"] = str(config["sender"])
