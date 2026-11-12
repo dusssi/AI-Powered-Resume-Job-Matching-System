@@ -142,7 +142,7 @@ def test_register_rejects_duplicate_email(client):
 def test_register_rejects_short_password(client):
     response = _register(client, password="123")
     assert response.status_code == 400
-    assert "at least 6 characters" in response.json()["detail"]
+    assert "at least 8 characters" in response.json()["detail"]
 
 
 def test_register_rejects_blank_name(client):
@@ -459,3 +459,158 @@ def test_login_rate_limit_returns_retry_after(client):
     limited = client.post("/auth/login", json=payload)
     assert limited.status_code == 429
     assert limited.headers["retry-after"] == "300"
+
+
+@pytest.mark.parametrize("unexpected_failure", [False, True])
+def test_password_reset_token_is_committed_before_delivery_and_removed_on_failure(
+    client, monkeypatch, unexpected_failure
+):
+    from backend.app.api import auth as auth_api
+    from backend.app.models.password_reset import PasswordResetToken
+    from backend.app.services.password_reset import PasswordResetDeliveryError
+
+    email = _unique_email()
+    assert _register(client, email=email).status_code == 201
+    observed = []
+
+    monkeypatch.setattr(auth_api, "validate_password_reset_delivery", lambda: None)
+
+    def fail_after_check(recipient, raw_token):
+        with SessionLocal() as independent_session:
+            user = independent_session.scalar(select(User).where(User.email == recipient))
+            record = independent_session.scalar(
+                select(PasswordResetToken).where(PasswordResetToken.user_id == user.id)
+            )
+            observed.append(record is not None)
+        if unexpected_failure:
+            raise RuntimeError("provider-private-error")
+        raise PasswordResetDeliveryError("Password recovery email could not be delivered.")
+
+    monkeypatch.setattr(auth_api, "send_password_reset_email", fail_after_check)
+    response = client.post("/auth/password-reset/request", json={"email": email})
+    unknown_response = client.post(
+        "/auth/password-reset/request",
+        json={"email": _unique_email()},
+    )
+    assert response.status_code == unknown_response.status_code == 202
+    assert response.json() == unknown_response.json()
+    assert observed == [True]
+
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.email == email))
+        remaining = db.scalar(
+            select(PasswordResetToken).where(PasswordResetToken.user_id == user.id)
+        )
+        assert remaining is None
+
+
+def test_register_rejects_seven_character_password(client):
+    response = _register(client, password="Abc1234")
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Password must contain at least 8 characters."
+
+
+def test_register_rejects_password_over_128_characters(client):
+    response = _register(client, password="A" * 129)
+    assert response.status_code == 422
+
+
+def test_login_rejects_password_over_128_characters_before_authentication(client):
+    response = client.post(
+        "/auth/login",
+        json={"email": _unique_email(), "password": "A" * 129},
+    )
+    assert response.status_code == 422
+
+
+def test_password_reset_rejects_expired_token(client):
+    import hashlib
+    import secrets
+    from backend.app.models.password_reset import PasswordResetToken
+
+    email = _unique_email()
+    user_id = _seed_user(email=email, role="candidate")
+    raw_token = secrets.token_urlsafe(32)
+    session = SessionLocal()
+    try:
+        session.add(
+            PasswordResetToken(
+                user_id=user_id,
+                token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
+                expires_at=datetime.utcnow() - timedelta(seconds=1),
+            )
+        )
+        session.commit()
+    finally:
+        session.close()
+
+    response = client.post(
+        "/auth/password-reset/confirm",
+        json={"token": raw_token, "new_password": "New@Password123"},
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        "This password reset link is invalid or expired."
+    )
+    assert client.post(
+        "/auth/login",
+        json={"email": email, "password": "Test@123"},
+    ).status_code == 200
+
+def test_registration_rate_limit_returns_retry_after(client):
+    for _ in range(5):
+        response = _register(client, email=_unique_email())
+        assert response.status_code == 201
+    limited = _register(client, email=_unique_email())
+    assert limited.status_code == 429
+    assert limited.headers["retry-after"] == "3600"
+
+
+def test_password_reset_request_rate_limit_returns_retry_after(client, monkeypatch):
+    from backend.app.api import auth as auth_api
+
+    monkeypatch.setattr(auth_api, "validate_password_reset_delivery", lambda: None)
+    payload = {"email": _unique_email()}
+    for _ in range(5):
+        response = client.post("/auth/password-reset/request", json=payload)
+        assert response.status_code == 202
+    limited = client.post("/auth/password-reset/request", json=payload)
+    assert limited.status_code == 429
+    assert limited.headers["retry-after"] == "900"
+
+
+def test_password_reset_rejects_short_new_password_without_consuming_token(client):
+    import hashlib
+    import secrets
+    from backend.app.models.password_reset import PasswordResetToken
+
+    email = _unique_email()
+    user_id = _seed_user(email=email, role="candidate")
+    raw_token = secrets.token_urlsafe(32)
+    session = SessionLocal()
+    try:
+        session.add(
+            PasswordResetToken(
+                user_id=user_id,
+                token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
+                expires_at=datetime.utcnow() + timedelta(minutes=30),
+            )
+        )
+        session.commit()
+    finally:
+        session.close()
+
+    response = client.post(
+        "/auth/password-reset/confirm",
+        json={"token": raw_token, "new_password": "short"},
+    )
+    assert response.status_code == 422
+    with SessionLocal() as db:
+        record = db.scalar(
+            select(PasswordResetToken).where(
+                PasswordResetToken.token_hash
+                == hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+            )
+        )
+        assert record is not None
+        assert record.used_at is None

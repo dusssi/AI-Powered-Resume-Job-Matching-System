@@ -147,8 +147,10 @@ class GreenhouseClient:
         """Return a validated response; never expose provider response bodies."""
         relative_path = self._validate_path(path)
         method = method.upper()
-        if method not in {"GET", "POST", "PUT", "PATCH", "DELETE"}:
-            raise GreenhouseError("Unsupported HTTP method for Greenhouse API request.")
+        if method != "GET":
+            raise GreenhouseError(
+                "Greenhouse integration is read-only; only GET requests are allowed."
+            )
 
         url = urljoin(API_BASE_URL + "/", relative_path.lstrip("/"))
         for attempt in range(2):

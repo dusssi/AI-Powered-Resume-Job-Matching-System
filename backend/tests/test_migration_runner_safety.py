@@ -106,3 +106,38 @@ def test_existing_table_discovery_uses_postgres_catalogs():
     ]
     assert "pg_catalog.pg_class" in connection.query
     assert "information_schema.tables" not in connection.query
+
+
+def test_migration_history_accepts_empty_and_valid_prefix():
+    from apply_migrations import MIGRATION_FILES, validate_migration_history
+
+    validate_migration_history([])
+    validate_migration_history(list(MIGRATION_FILES[:3]))
+
+
+def test_migration_history_rejects_missing_middle_migration():
+    from apply_migrations import MIGRATION_FILES, validate_migration_history
+
+    with pytest.raises(RuntimeError, match="incomplete or out of order"):
+        validate_migration_history([MIGRATION_FILES[0], MIGRATION_FILES[2]])
+
+
+def test_migration_history_rejects_unknown_migration():
+    from apply_migrations import MIGRATION_FILES, validate_migration_history
+
+    with pytest.raises(RuntimeError, match="unknown migrations"):
+        validate_migration_history([MIGRATION_FILES[0], "99999999_manual.sql"])
+
+
+def test_migration_history_rejects_out_of_order_records():
+    from apply_migrations import MIGRATION_FILES, validate_migration_history
+
+    with pytest.raises(RuntimeError, match="incomplete or out of order"):
+        validate_migration_history([MIGRATION_FILES[1], MIGRATION_FILES[0]])
+
+
+def test_migration_history_rejects_duplicate_records():
+    from apply_migrations import MIGRATION_FILES, validate_migration_history
+
+    with pytest.raises(RuntimeError, match="duplicate migration names"):
+        validate_migration_history([MIGRATION_FILES[0], MIGRATION_FILES[0]])

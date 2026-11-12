@@ -5,13 +5,18 @@ import { confirmPasswordReset } from "../services/api"
 export default function ResetPassword() {
   const location = useLocation()
   const navigate = useNavigate()
-  const [token] = useState(() => new URLSearchParams(location.search).get("token") || "")
+  const [token] = useState(() => {
+    // New links use a fragment so the token is not sent in HTTP requests or
+    // referrer headers. Keep query parsing for already-issued links.
+    const fragmentToken = new URLSearchParams(location.hash.replace(/^#/, "")).get("token")
+    return fragmentToken || new URLSearchParams(location.search).get("token") || ""
+  })
 
   useEffect(() => {
-    if (location.search) {
-      navigate({ pathname: location.pathname, search: "" }, { replace: true })
+    if (location.search || location.hash) {
+      navigate({ pathname: location.pathname, search: "", hash: "" }, { replace: true })
     }
-  }, [location.pathname, location.search, navigate])
+  }, [location.pathname, location.search, location.hash, navigate])
   const [password, setPassword] = useState("")
   const [confirmation, setConfirmation] = useState("")
   const [loading, setLoading] = useState(false)

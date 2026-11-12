@@ -75,7 +75,7 @@ This is operational friction, not remote-host authorization. It does not make de
 
 ## Prohibited shortcuts
 
-- Do not run all 13 migrations against this restored database.
+- Do not run the current 17-migration fresh-database chain against this restored database.
 - Do not create a fake ledger with all migrations marked applied.
 - Do not mark migrations applied because tables exist.
 - Do not use Base.metadata.create_all() as a production migration tool.
@@ -98,9 +98,8 @@ The chain at that historical checkpoint contained 15 migration files. Neither ne
 
 The presence of these new migration files does not make the restored legacy database ready. Continue to treat its missing migration ledger and schema drift as blockers until the isolated comparison, data review, rehearsal and explicit adoption approval are complete.
 
-
 ## Greenhouse migration additions (2026-11-11)
 
-The guarded fresh-database chain now includes `002_greenhouse_mappings.sql` and `20261118_greenhouse_sync_metadata.sql`, bringing the expected ledger to 17 entries. These create external-ID mapping tables and sanitized sync-run audit metadata. They do not store OAuth tokens or candidate profile payloads.
+The current guarded fresh-database chain contains 17 ordered entries, including `002_greenhouse_mappings.sql` and `20261111_greenhouse_sync_metadata.sql`. The latter is appended after the authentication lifecycle migration in the runner's explicit order; do not infer execution order from its filename. These migrations create external-ID mapping tables and sanitized sync-run audit metadata. They do not store OAuth tokens or candidate profile payloads.
 
-This does not change the legacy adoption verdict: the restored legacy database remains blocked until an authorized restored copy has been fully audited and a reviewed adoption rehearsal is completed. The new mappings migration must not be run against an untracked populated schema.
+This does not change the legacy adoption verdict: the restored legacy database remains blocked until an authorized restored copy has been fully audited and a reviewed adoption rehearsal is completed. The Greenhouse migrations must not be run against an untracked populated schema.

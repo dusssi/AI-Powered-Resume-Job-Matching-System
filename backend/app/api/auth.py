@@ -1,4 +1,5 @@
 """Local JWT registration, login, logout and password recovery endpoints."""
+import logging
 from datetime import datetime, timedelta
 import hashlib
 import secrets
@@ -23,6 +24,7 @@ from ..services.password_reset import (
 from ..services.security import create_access_token, hash_password, verify_password
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+logger = logging.getLogger(__name__)
 
 
 def _user_out(user: User) -> AuthUserOut:
@@ -35,8 +37,8 @@ def register_user(data: RegisterRequest, db: Session = Depends(get_db)):
     email = str(data.email).strip().lower()
     if not name:
         raise HTTPException(status_code=400, detail="Name is required.")
-    if len(data.password) < 6:
-        raise HTTPException(status_code=400, detail="Password must contain at least 6 characters.")
+    if len(data.password) < 8:
+        raise HTTPException(status_code=400, detail="Password must contain at least 8 characters.")
     if db.scalar(select(User).where(User.email == email)) is not None:
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
     user = User(name=name, email=email, password_hash=hash_password(data.password), role=ROLE_CANDIDATE)
@@ -103,21 +105,37 @@ def request_password_reset(data: PasswordResetRequest, response: Response, db: S
                     PasswordResetToken.used_at.is_(None),
                 )
             )
-            db.add(PasswordResetToken(
+            reset_record = PasswordResetToken(
                 user_id=user.id,
                 token_hash=token_hash,
                 expires_at=now + timedelta(minutes=30),
-            ))
+            )
+            db.add(reset_record)
+            # Commit the hashed token before delivery. Sending first could
+            # deliver a link whose database transaction later rolls back.
+            db.commit()
             try:
-                db.flush()
                 send_password_reset_email(email, raw_token)
-                db.commit()
-            except PasswordResetDeliveryError as exc:
-                db.rollback()
-                raise HTTPException(status_code=503, detail=str(exc)) from exc
+            except PasswordResetDeliveryError:
+                # Delivery failures must not reveal whether the account exists.
+                # Remove the committed token so an undelivered link cannot be used.
+                try:
+                    db.delete(reset_record)
+                    db.commit()
+                except Exception:
+                    db.rollback()
+                    logger.error("Unable to remove a password-reset token after delivery failure.")
+                logger.warning("Password-reset email delivery failed.")
             except Exception:
-                db.rollback()
-                raise
+                # Unexpected provider errors must have the same public response;
+                # otherwise they create an account-enumeration side channel.
+                try:
+                    db.delete(reset_record)
+                    db.commit()
+                except Exception:
+                    db.rollback()
+                    logger.error("Unable to remove a password-reset token after unexpected delivery failure.")
+                logger.error("Unexpected password-reset email delivery failure.")
 
     return {"message": "If an account exists for that email, a password reset link will be sent."}
 

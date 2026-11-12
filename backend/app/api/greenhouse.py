@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from ..database.connection import get_db
 from ..integrations.greenhouse import GreenhouseClient, GreenhouseConfig, GreenhouseError
 from ..models.greenhouse import GreenhouseApplicationMapping, GreenhouseRecordMapping, GreenhouseSyncRun
+from ..models.recruiter import JobPosting
 from ..models.user import User
 from ..services.auth import require_recruiter
 from ..services.greenhouse_sync import sync_applications, sync_candidate_ids, sync_job_posts
@@ -48,29 +49,57 @@ def _run_payload(run: GreenhouseSyncRun) -> dict:
     }
 
 
+def _recruiter_mapping_counts(db: Session, recruiter_id: int) -> dict[str, int]:
+    """Count only records linked to local jobs owned by the requesting recruiter."""
+    jobs = db.scalar(
+        select(func.count(GreenhouseRecordMapping.id))
+        .join(JobPosting, JobPosting.id == GreenhouseRecordMapping.local_job_posting_id)
+        .where(
+            GreenhouseRecordMapping.object_type == "job",
+            JobPosting.recruiter_id == recruiter_id,
+        )
+    ) or 0
+    applications = db.scalar(
+        select(func.count(GreenhouseApplicationMapping.id))
+        .join(JobPosting, JobPosting.id == GreenhouseApplicationMapping.local_job_posting_id)
+        .where(JobPosting.recruiter_id == recruiter_id)
+    ) or 0
+    candidates = db.scalar(
+        select(func.count(func.distinct(GreenhouseRecordMapping.id)))
+        .join(
+            GreenhouseApplicationMapping,
+            GreenhouseApplicationMapping.greenhouse_candidate_id == GreenhouseRecordMapping.greenhouse_id,
+        )
+        .join(JobPosting, JobPosting.id == GreenhouseApplicationMapping.local_job_posting_id)
+        .where(
+            GreenhouseRecordMapping.object_type == "candidate",
+            JobPosting.recruiter_id == recruiter_id,
+        )
+    ) or 0
+    return {"jobs": int(jobs), "candidates": int(candidates), "applications": int(applications)}
+
+
 @router.get("/status")
 def greenhouse_status(user: User = Depends(require_recruiter), db: Session = Depends(get_db)):
+    # OAuth credentials are shared at organization level; audit visibility is not.
     last_runs = db.scalars(
-        select(GreenhouseSyncRun).order_by(GreenhouseSyncRun.started_at.desc(), GreenhouseSyncRun.id.desc()).limit(12)
+        select(GreenhouseSyncRun)
+        .where(GreenhouseSyncRun.actor_user_id == user.id)
+        .order_by(GreenhouseSyncRun.started_at.desc(), GreenhouseSyncRun.id.desc())
+        .limit(12)
     ).all()
     latest_by_entity = {}
     for run in last_runs:
         latest_by_entity.setdefault(run.entity_type, _run_payload(run))
-    job_count = db.scalar(
-        select(func.count()).select_from(GreenhouseRecordMapping).where(GreenhouseRecordMapping.object_type == "job")
-    ) or 0
-    candidate_count = db.scalar(
-        select(func.count()).select_from(GreenhouseRecordMapping).where(GreenhouseRecordMapping.object_type == "candidate")
-    ) or 0
-    application_count = db.scalar(select(func.count()).select_from(GreenhouseApplicationMapping)) or 0
     verified = any(run.status in {"succeeded", "partial"} for run in last_runs)
     configured = _configured()
     return {
         "configured": configured,
         "connection_state": "not_configured" if not configured else ("verified" if verified else "configured_unverified"),
         "authorizing_user_configured": bool(os.getenv("GREENHOUSE_AUTHORIZING_USER_ID", "").strip()),
-        "mapping_counts": {"jobs": int(job_count), "candidates": int(candidate_count), "applications": int(application_count)},
+        "mapping_counts": _recruiter_mapping_counts(db, user.id),
         "last_syncs": latest_by_entity,
+        "integration_scope": "organization_shared_recruiter_workspace_scoped",
         "required_permissions": [
             "Greenhouse Harvest v3 OAuth client credentials",
             "A Site Admin authorizing user for list endpoints",
@@ -169,6 +198,9 @@ def sync_greenhouse_applications(user: User = Depends(require_recruiter), db: Se
 @router.get("/runs")
 def list_greenhouse_sync_runs(user: User = Depends(require_recruiter), db: Session = Depends(get_db)):
     runs = db.scalars(
-        select(GreenhouseSyncRun).order_by(GreenhouseSyncRun.started_at.desc(), GreenhouseSyncRun.id.desc()).limit(20)
+        select(GreenhouseSyncRun)
+        .where(GreenhouseSyncRun.actor_user_id == user.id)
+        .order_by(GreenhouseSyncRun.started_at.desc(), GreenhouseSyncRun.id.desc())
+        .limit(20)
     ).all()
     return [_run_payload(run) for run in runs]
