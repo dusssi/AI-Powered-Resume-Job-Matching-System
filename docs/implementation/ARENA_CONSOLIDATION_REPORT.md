@@ -141,7 +141,16 @@ change visible to candidate, Greenhouse status `not_configured`, recruiter
 analytics, logout and token revocation (401), password reset failing closed
 without SMTP (503), Copilot failing closed without a provider (503).
 
-### Not verified in this run
+### GitHub Actions on the consolidation PR (#63, commit `3135e0c`)
+
+All seven jobs passed: Backend tests (with the real spaCy model and Tesseract),
+PostgreSQL migration integration, Frontend lint/tests/build, Dependency security
+audit, Container builds and Compose runtime smoke, Docker Compose application
+runtime smoke test, and the real-browser candidate and recruiter E2E workflow.
+This closes the first four rows of the table below, which could not be run in
+the sandbox itself.
+
+### Not verified in the sandbox run
 
 | Item | Reason |
 |---|---|
@@ -182,8 +191,7 @@ the running API on PostgreSQL in this run.
 
 ## 9. Remaining blockers
 
-1. CI must run on the consolidation PR (browser E2E, container build, Compose
-   smoke, Tesseract OCR) before merge.
+1. CI is green on PR #63; a maintainer review and manual merge are still required.
 2. After merge, the stacked PRs #40-#62 become redundant and should be closed
    by a maintainer; #23 is ported; #24, #26-#39 should be closed as superseded.
    Branches were intentionally left in place.
