@@ -266,6 +266,49 @@ def test_ats_analysis_uses_only_owned_resume_and_job_snapshot(client):
     assert client.post("/ats/analyze", headers=_headers(stranger), json=payload).status_code == 404
 
 
+def test_ats_analysis_supports_pasted_description_and_role_only_targets(client):
+    """Schema-valid custom targets must be analysed, not reported as a missing job."""
+    owner = _make_user()
+    stranger = _make_user()
+    resume_id, _external_id, _source, _snapshot_id = _make_candidate_data(owner)
+    headers = _headers(owner)
+    description = (
+        "Required: Python and PostgreSQL experience building REST APIs. "
+        "Preferred: Kubernetes exposure."
+    )
+    payload = {
+        "source_resume_id": resume_id,
+        "target_mode": "description",
+        "target_role": "Backend Engineer",
+        "job_description": description,
+    }
+
+    response = client.post("/ats/analyze", headers=headers, json=payload)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["job"]["title"] == "Backend Engineer"
+    assert body["job"]["target_mode"] == "description"
+    assert body["job"]["job_posting_id"] is None
+    assert body["job"]["external_job_id"] is None
+    assert body["analysis"]["overall_score"] is not None
+    assert "python" in body["analysis"]["dimensions"]["required_skills"]["matched"]
+
+    role_only = client.post(
+        "/ats/analyze",
+        headers=headers,
+        json={"source_resume_id": resume_id, "target_mode": "role", "target_role": "Backend Engineer"},
+    )
+    assert role_only.status_code == 200, role_only.text
+    assert role_only.json()["job"]["target_mode"] == "role"
+    # No job text was supplied, so no job requirement may be invented.
+    required = role_only.json()["analysis"]["dimensions"].get("required_skills") or {}
+    assert not required.get("matched") and not required.get("missing")
+
+    # Ownership still applies to custom targets.
+    assert client.post("/ats/analyze", headers=_headers(stranger), json=payload).status_code == 404
+
+
 def test_candidate_can_preview_save_version_approve_and_export(client):
     owner = _make_user()
     stranger = _make_user()

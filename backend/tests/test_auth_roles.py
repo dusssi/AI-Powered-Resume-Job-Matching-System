@@ -38,6 +38,19 @@ def _unique_email():
     return f"{uuid.uuid4().hex}@example.com"
 
 
+@pytest.fixture
+def frozen_rate_limit_clock(monkeypatch):
+    """Freeze the limiter clock so exact Retry-After values are deterministic.
+
+    Retry-After is ``ceil(window - elapsed)``. Without a frozen clock, the
+    exact-value assertions below fail whenever the preceding requests (Argon2
+    hashing) take one second or longer on a slow or loaded machine.
+    """
+    import backend.app.services.rate_limit as rate_limit
+
+    monkeypatch.setattr(rate_limit, "monotonic", lambda: 1_000.0)
+
+
 def _register(client, **overrides):
     payload = {
         "name": "Dushyant Kumar",
@@ -451,7 +464,7 @@ def test_password_reset_is_unavailable_when_smtp_is_not_configured(client, monke
     assert "not configured" in response.json()["detail"]
 
 
-def test_login_rate_limit_returns_retry_after(client):
+def test_login_rate_limit_returns_retry_after(client, frozen_rate_limit_clock):
     payload = {"email": "unknown@example.com", "password": "incorrect"}
     for _ in range(10):
         response = client.post("/auth/login", json=payload)
@@ -557,7 +570,7 @@ def test_password_reset_rejects_expired_token(client):
         json={"email": email, "password": "Test@123"},
     ).status_code == 200
 
-def test_registration_rate_limit_returns_retry_after(client):
+def test_registration_rate_limit_returns_retry_after(client, frozen_rate_limit_clock):
     for _ in range(5):
         response = _register(client, email=_unique_email())
         assert response.status_code == 201
@@ -566,7 +579,7 @@ def test_registration_rate_limit_returns_retry_after(client):
     assert limited.headers["retry-after"] == "3600"
 
 
-def test_password_reset_request_rate_limit_returns_retry_after(client, monkeypatch):
+def test_password_reset_request_rate_limit_returns_retry_after(client, monkeypatch, frozen_rate_limit_clock):
     from backend.app.api import auth as auth_api
 
     monkeypatch.setattr(auth_api, "validate_password_reset_delivery", lambda: None)

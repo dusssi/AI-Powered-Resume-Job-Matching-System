@@ -41,6 +41,9 @@ def analyze_selected_job(
         source_resume_id=resume.id,
         external_job_id=payload.external_job_id,
         job_posting_id=payload.job_posting_id,
+        target_mode=payload.target_mode,
+        target_role=payload.target_role,
+        job_description=payload.job_description,
     )
     if job is None:
         raise HTTPException(status_code=404, detail="Selected job not found.")
@@ -55,6 +58,7 @@ def analyze_selected_job(
             "external_job_id": job["external_job_id"],
             "title": job["title"],
             "company": job["company"],
+            "target_mode": job.get("target_mode"),
         },
         "analysis": build_analysis(resume, profile, job),
     }

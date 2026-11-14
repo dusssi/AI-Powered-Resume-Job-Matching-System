@@ -103,6 +103,8 @@ function CandidateDashboard() {
 
         setResumes(data.resumes || [])
       } catch (err) {
+        // Never leave previously loaded history visible as if it were current.
+        setResumes([])
         setHistoryError(
           err.message || "Failed to load resume history."
         )

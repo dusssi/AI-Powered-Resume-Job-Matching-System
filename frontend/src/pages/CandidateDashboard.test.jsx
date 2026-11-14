@@ -126,6 +126,7 @@ describe("candidate dashboard with skill gap (Phase 4)", () => {
 
     expect(await screen.findByText("History service unavailable")).toBeTruthy()
     expect(screen.queryByText("No resumes uploaded yet")).toBeNull()
+    expect(screen.queryByText("Resume #9")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     expect(await screen.findByText("Resume #9")).toBeTruthy()
     expect(api.getMyResumes).toHaveBeenCalledTimes(2)

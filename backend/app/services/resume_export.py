@@ -299,10 +299,10 @@ def export_resume(version, export_format: str) -> tuple[bytes, str, str, dict]:
 def inspect_export_layout(payload: bytes, export_format: str) -> dict:
     """Report measurable PDF geometry or DOCX structure; not a visual verdict."""
     if export_format == "pdf":
-        import fitz
+        import pymupdf
 
         try:
-            document = fitz.open(stream=payload, filetype="pdf")
+            document = pymupdf.open(stream=payload, filetype="pdf")
         except Exception as exc:
             raise ValueError("Could not inspect the generated PDF layout.") from exc
         with document:
@@ -392,11 +392,11 @@ def render_export_diagnostics(payload: bytes, export_format: str, dpi: int = 72)
     if export_format != "pdf":
         raise ValueError("Unsupported export format. Choose pdf or docx.")
 
-    import fitz
+    import pymupdf
     import numpy as np
 
     try:
-        document = fitz.open(stream=payload, filetype="pdf")
+        document = pymupdf.open(stream=payload, filetype="pdf")
     except Exception as exc:
         raise ValueError("Could not render the generated PDF for diagnostics.") from exc
 

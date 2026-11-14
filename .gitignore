@@ -11,3 +11,8 @@ backend/uploads/
 
 # Private full-stack Compose secrets
 .env.app
+
+# Local pytest diagnostics
+.pytest-tmp/
+.pytest_cache/
+ci-test.db
