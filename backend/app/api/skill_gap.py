@@ -43,13 +43,18 @@ from ..jobs.job_text import create_job_text
 from ..jobs.query_builder import build_job_query
 from ..models.profile import CandidateProfile
 from ..models.resume import Resume
-from ..schemas.skill_gap import SkillGapOut
+from ..schemas.skill_gap import SkillGapAnalyzeIn, SkillGapOut
 from ..services.auth import get_current_user_id
 from ..services.match_snapshot import (
     find_job_snapshot,
     snapshot_as_job,
 )
 from ..services.skill_gap import build_skill_gap
+from ..services.skill_gap_persistence import (
+    save_skill_gap_analysis,
+    skill_gap_analysis_as_dict,
+)
+from ..models.skill_gap_analysis import SkillGapAnalysis
 
 logger = logging.getLogger(__name__)
 
@@ -96,14 +101,13 @@ def _job_skills(job: dict | None):
     return extract_skills(create_job_text(job)) if job is not None else None
 
 
-@router.get("/skill-gap/{resume_id}", response_model=SkillGapOut)
-def analyze_skill_gap(
+def _analyze_skill_gap(
     resume_id: int,
-    job_external_id: str = Query(
-        ..., min_length=1, max_length=200, description="Job id from a match result"
-    ),
-    user_id: int = Depends(get_current_user_id),
-    db: Session = Depends(get_db),
+    job_external_id: str,
+    user_id: int,
+    db: Session,
+    *,
+    persist: bool,
 ):
     """Analyse the skill gap between the caller's profile and one of
     their matched jobs (see module docstring for grounding rules)."""
@@ -138,7 +142,7 @@ def analyze_skill_gap(
     )
 
     profile_skills = [
-        (skill.name, skill.normalized_name)
+        (skill.name, skill.normalized_name, skill.proficiency)
         for skill in (profile.skills if profile is not None else [])
     ]
 
@@ -149,7 +153,7 @@ def analyze_skill_gap(
 
         resume_skills = resume.skills or extract_skills(resume.extracted_text)
         candidate_skills = [
-            (skill, normalize_skill_name(skill))
+            (skill, normalize_skill_name(skill), None)
             for skill in resume_skills
             if isinstance(skill, str) and skill.strip()
         ]
@@ -200,7 +204,7 @@ def analyze_skill_gap(
 
     job_skills = _job_skills(job)
 
-    return build_skill_gap(
+    result = build_skill_gap(
         resume_id=resume_id,
         user_id=user_id,
         requested_external_id=job_external_id,
@@ -208,3 +212,63 @@ def analyze_skill_gap(
         job_skills=job_skills,
         candidate_skills=candidate_skills,
     )
+    # A provider miss is not a new analysis and must not replace a previously
+    # grounded snapshot. Successful and explicit no-requirements results are.
+    if persist and result["status"] in {"ok", "no_requirements"}:
+        row = save_skill_gap_analysis(db, result)
+        result["analysis_id"] = row.id
+        result["analyzed_at"] = row.updated_at
+    return result
+
+
+@router.get("/skill-gap/{resume_id}", response_model=SkillGapOut)
+def analyze_skill_gap(
+    resume_id: int,
+    job_external_id: str = Query(
+        ..., min_length=1, max_length=200, description="Job id from a match result"
+    ),
+    user_id: int = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    """Compute a read-only analysis for backward compatibility."""
+    return _analyze_skill_gap(
+        resume_id, job_external_id, user_id, db, persist=False
+    )
+
+
+@router.post("/skill-gap/{resume_id}", response_model=SkillGapOut)
+def create_skill_gap_analysis(
+    resume_id: int,
+    body: SkillGapAnalyzeIn,
+    user_id: int = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    """Compute and persist the latest analysis for this resume/job pair."""
+    return _analyze_skill_gap(
+        resume_id, body.job_external_id, user_id, db, persist=True
+    )
+
+
+@router.get("/skill-gap/{resume_id}/history", response_model=list[SkillGapOut])
+def get_skill_gap_history(
+    resume_id: int,
+    limit: int = Query(20, ge=1, le=100),
+    user_id: int = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    """Return the caller's persisted latest analyses for an owned resume."""
+    resume = db.scalar(
+        select(Resume).where(Resume.id == resume_id, Resume.user_id == user_id)
+    )
+    if resume is None:
+        raise HTTPException(status_code=404, detail="Resume not found for this user.")
+    rows = db.scalars(
+        select(SkillGapAnalysis)
+        .where(
+            SkillGapAnalysis.resume_id == resume_id,
+            SkillGapAnalysis.user_id == user_id,
+        )
+        .order_by(SkillGapAnalysis.updated_at.desc(), SkillGapAnalysis.id.desc())
+        .limit(limit)
+    ).all()
+    return [skill_gap_analysis_as_dict(row) for row in rows]

@@ -91,9 +91,12 @@ async function request(path, { method = "GET", body, signal } = {}) {
 // resumeId + jobExternalId come from the job-matching result (external_id).
 export const getSkillGap = (resumeId, jobExternalId, { signal } = {}) =>
   request(
-    `/jobs/skill-gap/${encodeURIComponent(resumeId)}?job_external_id=${encodeURIComponent(jobExternalId)}`,
-    { signal },
+    `/jobs/skill-gap/${encodeURIComponent(resumeId)}`,
+    { method: "POST", body: { job_external_id: jobExternalId }, signal },
   )
+
+export const getSkillGapHistory = (resumeId, { limit = 20, signal } = {}) =>
+  request(`/jobs/skill-gap/${encodeURIComponent(resumeId)}/history?limit=${encodeURIComponent(limit)}`, { signal })
 
 // Learning recommendations for a list of missing skills
 // (the skill-gap response's missing_skills).

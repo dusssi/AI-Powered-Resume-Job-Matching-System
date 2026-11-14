@@ -1,8 +1,8 @@
--- Migration 002: Greenhouse record/application mappings (DRAFT).
+-- Migration 002: Greenhouse record/application mappings.
 --
--- Review-only additive migration. Do not run against a production database until
--- reviewed, backed up, and explicitly approved.
---
+-- Additive mapping tables for the approved Greenhouse integration scope.
+-- The guarded migration runner still requires exact target confirmation.
+
 -- Greenhouse remains the source of truth for imported jobs. These tables track
 -- identity/synchronization only; they do not overwrite job_postings or shortlist
 -- decisions. OAuth tokens and candidate payloads are deliberately not stored.
@@ -17,7 +17,7 @@
 --   DROP TABLE IF EXISTS greenhouse_application_mappings;
 --   DROP TABLE IF EXISTS greenhouse_record_mappings;
 --
--- This migration is intentionally separate from migration 001.
+-- This migration follows migration 001 and precedes the sync metadata migration.
 
 BEGIN;
 

@@ -123,10 +123,15 @@ EXPECTED_KEYS = {
     "methodology",
     "matched_skills",
     "missing_skills",
+    "underrepresented_skills",
+    "skill_assessments",
+    "priority_methodology",
     "candidate_skills",
     "candidate_skill_count",
     "job_skill_count",
     "summary",
+    "analysis_id",
+    "analyzed_at",
 }
 
 
@@ -150,11 +155,62 @@ def test_ok_partial_match_payload_shape_and_values():
     assert result["methodology"] == METHODOLOGY_NOTE
     assert result["matched_skills"] == ["python", "sql"]
     assert result["missing_skills"] == ["docker", "kubernetes"]
+    assert result["underrepresented_skills"] == []
     # Display names, stored order, from the profile.
     assert result["candidate_skills"] == ["Python", "SQL", "Git"]
     assert result["candidate_skill_count"] == 3
     assert result["job_skill_count"] == 4
     assert "3" in result["summary"] and "4" in result["summary"]
+
+
+def test_beginner_profile_skill_is_reported_as_underrepresented_only_when_job_requires_it():
+    result = build_skill_gap(
+        resume_id=7,
+        user_id=3,
+        requested_external_id="IN-PY-1",
+        job=JOB,
+        job_skills=JOB_SKILLS,
+        candidate_skills=[("Python", "python", "beginner"), ("Git", "git", "beginner")],
+    )
+
+    assert result["matched_skills"] == ["python"]
+    assert result["underrepresented_skills"] == ["python"]
+    assert "git" not in result["underrepresented_skills"]
+    assessment = next(item for item in result["skill_assessments"] if item["skill"] == "python")
+    assert assessment["status"] == "underrepresented"
+
+
+def test_priority_signals_use_explicit_job_wording_and_expose_evidence():
+    result = build_skill_gap(
+        resume_id=7,
+        user_id=3,
+        requested_external_id="IN-PY-1",
+        job={**JOB, "description": "Python is required. Docker is preferred. Kubernetes matters. We use Kubernetes daily."},
+        job_skills=["python", "docker", "kubernetes", "sql"],
+        candidate_skills=[],
+    )
+    by_skill = {item["skill"]: item for item in result["skill_assessments"]}
+    assert by_skill["python"]["priority"] == "high"
+    assert by_skill["python"]["status"] == "missing"
+    assert "required" in by_skill["python"]["job_evidence"].lower()
+    assert by_skill["docker"]["priority"] == "low"
+    assert by_skill["kubernetes"]["priority"] == "medium"
+    assert by_skill["sql"]["priority"] == "standard"
+    assert "not an employer's formal ranking" in result["priority_methodology"]
+
+
+def test_priority_wording_does_not_transfer_to_a_different_skill_in_same_sentence():
+    result = build_skill_gap(
+        resume_id=7,
+        user_id=3,
+        requested_external_id="IN-PY-1",
+        job={**JOB, "description": "Python is required; Docker is preferred."},
+        job_skills=["python", "docker"],
+        candidate_skills=[],
+    )
+    by_skill = {item["skill"]: item for item in result["skill_assessments"]}
+    assert by_skill["python"]["priority"] == "high"
+    assert by_skill["docker"]["priority"] == "low"
 
 
 def test_ok_all_skills_present():

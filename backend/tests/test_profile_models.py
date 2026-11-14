@@ -1,4 +1,3 @@
-import os
 import subprocess
 import sys
 from datetime import date
@@ -22,6 +21,7 @@ from backend.app.models import (
     Resume,
     User,
 )
+from backend.tests.process_helpers import python_subprocess_env
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -95,7 +95,9 @@ def test_existing_tables_are_unchanged():
     }
 
     for table, columns in expected.items():
-        assert set(Base.metadata.tables[table].columns.keys()) == columns
+        # Additive migrations may introduce new columns, but must preserve
+        # every pre-existing column.
+        assert columns <= set(Base.metadata.tables[table].columns.keys())
 
     # Models are untouched too: no relationship back to the profile.
     assert not hasattr(User, "profile")
@@ -392,7 +394,13 @@ def test_profile_modules_do_not_import_ml_libraries():
         capture_output=True,
         text=True,
         cwd=REPO_ROOT,
-        env={**os.environ, "PYTHONPATH": str(REPO_ROOT)},
+        env=python_subprocess_env(
+            REPO_ROOT,
+            overrides={
+                "DATABASE_URL": "sqlite:///:memory:",
+                "JWT_SECRET_KEY": "profile-import-test-secret-with-more-than-32-chars",
+            },
+        ),
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
@@ -404,7 +412,7 @@ def test_schemas_import_without_database_configuration():
         "import backend.app.schemas.profile;"
         "sys.exit(1 if 'backend.app.database.connection' in sys.modules else 0)"
     )
-    env = {"PATH": os.environ.get("PATH", ""), "PYTHONPATH": str(REPO_ROOT)}
+    env = python_subprocess_env(REPO_ROOT, unset=("DATABASE_URL",))
     result = subprocess.run(
         [sys.executable, "-c", code],
         capture_output=True,

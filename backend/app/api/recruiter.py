@@ -9,35 +9,35 @@ Blind hiring
 ------------
 A job posting's ``is_blind`` flag masks candidate direct
 identifiers (name, contact details, location and profile
-links) in every candidate-facing response for that job.
-Job-relevant qualifications -- headline, skills, experience,
-education, projects and certifications -- remain visible.
-Raw resume text is withheld in blind mode because it usually
-contains the candidate's name and contact details; the parsed
-skills and structured profile remain available. Turning the
-flag off is the explicit, auditable action that reveals
-identifiers.
+links) in every candidate-facing response for that job. Candidate
+discovery is limited to candidates with an approved application for
+the exact posting and uses only the resume version submitted for it.
+Blind review exposes extracted skills, but withholds submitted resume
+content. Name and location searches are rejected for blind postings.
 """
 
 import logging
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..ai.embedding_service import generate_embedding
+from ..ai.skill_extractor import extract_skills
 from ..database.connection import get_db
+from ..models.application import (
+    APPLICATION_RECRUITER_VISIBLE_STATUSES,
+    Application,
+)
 from ..models.profile import CandidateProfile
 from ..models.recruiter import (
     JobPosting,
-    SHORTLIST_NEW,
-    SHORTLIST_STATUSES,
     Shortlist,
 )
-from ..models.resume import Resume
+from ..models.resume_version import ResumeVersion
 from ..models.user import ROLE_CANDIDATE, User
 from ..schemas.recruiter import (
-    CandidateDetailOut,
     CandidateSummaryOut,
     JobPostingIn,
     JobPostingOut,
@@ -45,11 +45,13 @@ from ..schemas.recruiter import (
     RankedCandidateOut,
     ShortlistIn,
     ShortlistOut,
+    RecruiterActivityOut,
 )
 from ..services.auth import (
     get_current_user,
     require_recruiter,
 )
+from ..services.resume_export import resume_content_text
 from ..services.recruiter import (
     build_ranking_explanation,
     filter_candidates,
@@ -67,6 +69,10 @@ router = APIRouter(
 )
 
 _NO_STORE_FIELDS = (
+    "user_id",
+    "candidate_user_id",
+    "resume_id",
+    "latest_resume_id",
     "name",
     "email",
     "phone",
@@ -79,115 +85,84 @@ _NO_STORE_FIELDS = (
     # Ranked results flatten the location into one field, so it needs
     # the same treatment as the structured city/state/country values.
     "current_location",
+    "professional_summary",
+    "experience_level",
+    "total_experience_years",
 )
-
-
-def _no_store(response: Response) -> None:
-    response.headers["Cache-Control"] = "no-store"
 
 
 # ---------------------------------------------------------------------
 # Candidate assembly (shared by directory, ranking and detail)
 # ---------------------------------------------------------------------
 
-def _candidate_summaries(db: Session) -> list[dict]:
-    """Load every candidate with their profile and resumes."""
+def _eligible_application_rows(db: Session, posting_id: int):
+    """Return exact-posting applications with an approved version."""
 
-    users = db.scalars(
-        select(User).where(User.role == ROLE_CANDIDATE)
+    return db.execute(
+        select(Application, User, ResumeVersion)
+        .join(User, User.id == Application.user_id)
+        .join(
+            ResumeVersion,
+            (ResumeVersion.id == Application.resume_version_id)
+            & (ResumeVersion.user_id == Application.user_id)
+            & (ResumeVersion.job_target_key == Application.job_target_key),
+        )
+        .where(
+            Application.job_posting_id == posting_id,
+            Application.status.in_(APPLICATION_RECRUITER_VISIBLE_STATUSES),
+            ResumeVersion.approval_status == "approved",
+            ResumeVersion.approved_at.is_not(None),
+            User.role == ROLE_CANDIDATE,
+        )
+        .order_by(Application.submitted_at.desc(), Application.id.desc())
     ).all()
+
+
+def _candidate_summaries(db: Session, posting_id: int) -> list[dict]:
+    """Build summaries only from versions submitted for this posting."""
 
     summaries: list[dict] = []
 
-    for user in users:
-        profile = db.scalar(
-            select(CandidateProfile).where(
-                CandidateProfile.user_id == user.id
-            )
-        )
-        resumes = db.scalars(
-            select(Resume)
-            .where(Resume.user_id == user.id)
-            .order_by(Resume.uploaded_at.desc())
-        ).all()
-        latest = resumes[0] if resumes else None
-
-        skills: set[str] = set()
-
-        if profile is not None:
-            for skill in profile.skills:
-                skills.add(skill.name)
-
-        for resume in resumes:
-            for skill in (resume.skills or []):
-                skills.add(skill)
+    for application, user, version in _eligible_application_rows(
+        db, posting_id
+    ):
+        resume_text = resume_content_text(version.content or {})
 
         summaries.append(
             {
                 "user_id": user.id,
                 "name": user.name,
-                "email": user.email,
-                "phone": profile.phone if profile else None,
-                "headline": profile.headline if profile else None,
-                "professional_summary": (
-                    profile.professional_summary if profile else None
-                ),
-                "current_city": profile.current_city if profile else None,
-                "current_state": profile.current_state if profile else None,
-                "current_country": (
-                    profile.current_country if profile else None
-                ),
-                "linkedin_url": profile.linkedin_url if profile else None,
-                "portfolio_url": profile.portfolio_url if profile else None,
-                "github_url": profile.github_url if profile else None,
-                "experience_level": (
-                    profile.experience_level if profile else None
-                ),
-                "total_experience_years": (
-                    float(profile.total_experience_years)
-                    if profile is not None
-                    and profile.total_experience_years is not None
-                    else None
-                ),
-                "preferred_domains_text": ",".join(
-                    profile.preferred_domains or []
-                )
-                if profile
-                else "",
-                "skills": sorted(skills),
-                "resume_text": (
-                    latest.extracted_text if latest else ""
-                ),
-                "resume_id": latest.id if latest else None,
-                "resume_count": len(resumes),
-                # Structured collections for the detail view.
-                "education": _collection(profile, "education"),
-                "experience": _collection(profile, "experience"),
-                "projects": _collection(profile, "projects"),
-                "certifications": _collection(profile, "certifications"),
+                "headline": None,
+                "professional_summary": None,
+                "phone": None,
+                "current_city": None,
+                "current_state": None,
+                "current_country": None,
+                "linkedin_url": None,
+                "portfolio_url": None,
+                "github_url": None,
+                "experience_level": None,
+                "total_experience_years": None,
+                "preferred_domains_text": "",
+                "skills": extract_skills(resume_text),
+                "resume_text": resume_text,
+                "resume_id": version.id,
+                "resume_count": 1,
+                "education": [],
+                "experience": [],
+                "projects": [],
+                "certifications": [],
+                "application": application,
+                "resume_version": version,
+                "candidate_ref": application.blind_reference,
             }
         )
 
     return summaries
 
 
-def _collection(profile, name):
-    if profile is None:
-        return []
-    return [
-        _public_child(row)
-        for row in getattr(profile, name)
-    ]
-
-
-def _public_child(row) -> dict:
-    """A profile sub-record as a plain dict."""
-
-    return {
-        column: getattr(row, column)
-        for column in row.__table__.columns.keys()
-        if column not in ("profile_id",)
-    }
+def _no_store(response: Response) -> None:
+    response.headers["Cache-Control"] = "no-store"
 
 
 def _apply_blind(data: dict, blind: bool) -> dict:
@@ -214,11 +189,27 @@ def _apply_blind(data: dict, blind: bool) -> dict:
     resumes = masked.get("resumes")
     if isinstance(resumes, list):
         masked["resumes"] = [
-            {**resume, "filename": None}
+            {
+                **resume,
+                "filename": None,
+                "resume_id": None,
+                "id": None,
+                "user_id": None,
+            }
             if isinstance(resume, dict)
             else resume
             for resume in resumes
         ]
+
+    submitted_resume = masked.get("submitted_resume")
+    if isinstance(submitted_resume, dict):
+        masked["submitted_resume"] = {
+            **submitted_resume,
+            "content": {
+                "redacted": True,
+                "message": "Resume content is withheld during blind review.",
+            },
+        }
 
     return masked
 
@@ -238,6 +229,116 @@ def _get_owned_posting(db: Session, recruiter_id: int, posting_id: int):
         )
 
     return posting
+
+
+# ---------------------------------------------------------------------
+# Recruiter operational analytics (owned persisted records only)
+# ---------------------------------------------------------------------
+
+@router.get("/analytics")
+def recruiter_analytics(
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return aggregate counts for this recruiter's own persisted records.
+
+    This is an operational snapshot, not a predictive hiring score. Saved-only
+    opportunities are excluded from recruiter-visible application totals.
+    No candidate identifiers or resume content are returned.
+    """
+    _no_store(response)
+    total_jobs = db.scalar(
+        select(func.count(JobPosting.id)).where(JobPosting.recruiter_id == user.id)
+    ) or 0
+    active_jobs = db.scalar(
+        select(func.count(JobPosting.id)).where(
+            JobPosting.recruiter_id == user.id,
+            JobPosting.is_active.is_(True),
+        )
+    ) or 0
+
+    application_rows = db.execute(
+        select(Application.status, func.count(Application.id))
+        .join(JobPosting, Application.job_posting_id == JobPosting.id)
+        .where(
+            JobPosting.recruiter_id == user.id,
+            Application.status.in_(APPLICATION_RECRUITER_VISIBLE_STATUSES),
+        )
+        .group_by(Application.status)
+    ).all()
+    applications_by_status = {status: count for status, count in application_rows}
+    applications_total = sum(applications_by_status.values())
+
+    shortlist_rows = db.execute(
+        select(Shortlist.status, func.count(Shortlist.id))
+        .join(JobPosting, Shortlist.job_posting_id == JobPosting.id)
+        .where(JobPosting.recruiter_id == user.id)
+        .group_by(Shortlist.status)
+    ).all()
+    shortlist_by_status = {status: count for status, count in shortlist_rows}
+    shortlist_total = sum(shortlist_by_status.values())
+
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "jobs": {"total": int(total_jobs), "active": int(active_jobs)},
+        "applications": {
+            "total": int(applications_total),
+            "by_status": applications_by_status,
+        },
+        "shortlist": {
+            "total": int(shortlist_total),
+            "by_status": shortlist_by_status,
+        },
+        "definitions": {
+            "applications": "Persisted applications on this recruiter's postings in recruiter-visible statuses; saved-only and withdrawn records are excluded.",
+            "shortlist": "Persisted shortlist review records on this recruiter's postings.",
+            "jobs": "Job postings owned by the authenticated recruiter.",
+        },
+    }
+
+
+@router.get("/activity", response_model=list[RecruiterActivityOut])
+def recruiter_activity(
+    response: Response,
+    limit: int = Query(default=10, ge=1, le=50),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return recent owned-posting application activity without candidate PII."""
+    _no_store(response)
+    rows = db.execute(
+        select(Application, JobPosting)
+        .join(JobPosting, Application.job_posting_id == JobPosting.id)
+        .join(
+            ResumeVersion,
+            (ResumeVersion.id == Application.resume_version_id)
+            & (ResumeVersion.user_id == Application.user_id)
+            & (ResumeVersion.job_target_key == Application.job_target_key),
+        )
+        .where(
+            JobPosting.recruiter_id == user.id,
+            Application.status.in_(APPLICATION_RECRUITER_VISIBLE_STATUSES),
+            ResumeVersion.approval_status == "approved",
+            ResumeVersion.approved_at.is_not(None),
+        )
+        .order_by(Application.last_activity_at.desc(), Application.id.desc())
+        .limit(limit)
+    ).all()
+
+    return [
+        {
+            "application_id": application.id,
+            "job_posting_id": posting.id,
+            "job_title": application.job_title,
+            # Use only the per-application pseudonymous reference. Never expose
+            # candidate names, emails, account IDs or resume content in this feed.
+            "candidate_reference": str(application.blind_reference),
+            "status": application.status,
+            "activity_at": application.last_activity_at,
+        }
+        for application, posting in rows
+    ]
 
 
 # ---------------------------------------------------------------------
@@ -286,9 +387,7 @@ def get_job_posting(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return _posting_out(
-        _get_owned_posting(db, user.id, posting_id)
-    )
+    return _posting_out(_get_owned_posting(db, user.id, posting_id))
 
 
 @router.patch("/jobs/{posting_id}", response_model=JobPostingOut)
@@ -319,6 +418,18 @@ def delete_job_posting(
 ):
     posting = _get_owned_posting(db, user.id, posting_id)
 
+    # Preserve job snapshots referenced by saved resume versions or
+    # applications; callers can deactivate the posting instead.
+    if db.scalar(
+        select(ResumeVersion.id)
+        .where(ResumeVersion.job_posting_id == posting.id)
+        .limit(1)
+    ) is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="This job has saved resume versions or applications and cannot be deleted. Deactivate it instead.",
+        )
+
     db.delete(posting)
     db.commit()
 
@@ -332,6 +443,7 @@ def _posting_out(posting: JobPosting) -> dict:
         "title": posting.title,
         "description": posting.description,
         "required_skills": posting.required_skills or [],
+        "preferred_skills": posting.preferred_skills or [],
         "company": posting.company,
         "location": posting.location,
         "work_mode": posting.work_mode,
@@ -349,27 +461,36 @@ def _posting_out(posting: JobPosting) -> dict:
 
 @router.get("/candidates", response_model=list[CandidateSummaryOut])
 def search_candidates(
+    response: Response,
     q: str | None = Query(default=None, max_length=200),
     skill: str | None = Query(default=None, max_length=80),
     location: str | None = Query(default=None, max_length=200),
     experience_level: str | None = Query(default=None, max_length=30),
     domain: str | None = Query(default=None, max_length=80),
-    job_id: int | None = Query(default=None, ge=1),
+    job_id: int = Query(..., ge=1),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    # The directory is job-agnostic by default, but when the caller
-    # supplies an owned posting its blind-hiring flag applies to the
-    # results. Ownership is enforced by _get_owned_posting, so a
-    # recruiter cannot learn another recruiter's posting mode.
-    posting = (
-        _get_owned_posting(db, user.id, job_id)
-        if job_id is not None
-        else None
-    )
-    blind = bool(posting is not None and posting.is_blind)
+    _no_store(response)
+    posting = _get_owned_posting(db, user.id, job_id)
+    blind = posting.is_blind
 
-    summaries = _candidate_summaries(db)
+    if location or experience_level or domain:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Location, experience, and domain filters require candidate "
+                "profile sharing that is not currently configured."
+            ),
+        )
+
+    if blind and q:
+        raise HTTPException(
+            status_code=422,
+            detail="Text search is unavailable during blind review.",
+        )
+
+    summaries = _candidate_summaries(db, posting.id)
 
     filtered = filter_candidates(
         summaries,
@@ -389,6 +510,7 @@ def search_candidates(
 def _candidate_summary_out(item: dict, *, blind: bool) -> dict:
     data = {
         "user_id": item["user_id"],
+        "candidate_ref": item["candidate_ref"] if blind else None,
         "name": item["name"],
         "headline": item["headline"],
         "current_city": item["current_city"],
@@ -411,12 +533,14 @@ def _candidate_summary_out(item: dict, *, blind: bool) -> dict:
 @router.get("/jobs/{posting_id}/candidates")
 def rank_candidates_for_job(
     posting_id: int,
+    response: Response,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _no_store(response)
     posting = _get_owned_posting(db, user.id, posting_id)
 
-    summaries = _candidate_summaries(db)
+    summaries = _candidate_summaries(db, posting.id)
 
     if not summaries:
         return {
@@ -432,6 +556,7 @@ def rank_candidates_for_job(
             "title": posting.title,
             "description": posting.description,
             "required_skills": posting.required_skills or [],
+            "preferred_skills": posting.preferred_skills or [],
         },
         candidates=summaries,
         embed=generate_embedding,
@@ -486,10 +611,13 @@ def _ranked_candidate_out(
         matched_skills=entry["matched_skills"],
         missing_skills=entry["missing_skills"],
         job_skill_count=job_skill_count,
+        matched_preferred_skills=entry["matched_preferred_skills"],
+        missing_preferred_skills=entry["missing_preferred_skills"],
     )
 
     data = {
         "user_id": summary["user_id"],
+        "candidate_ref": summary["candidate_ref"] if blind else None,
         "name": summary["name"],
         "headline": summary["headline"],
         "match_score": entry["hybrid_score"],
@@ -497,6 +625,8 @@ def _ranked_candidate_out(
         "skill_match": entry["skill_match"],
         "matched_skills": entry["matched_skills"],
         "missing_skills": entry["missing_skills"],
+        "matched_preferred_skills": entry["matched_preferred_skills"],
+        "missing_preferred_skills": entry["missing_preferred_skills"],
         "explanation": explanation,
         "skills": summary["skills"],
         "experience_level": summary["experience_level"],
@@ -522,7 +652,22 @@ def _location_label(summary) -> str | None:
 def _shortlist_states(db: Session, posting_id: int) -> dict[int, str]:
     rows = db.scalars(
         select(Shortlist).where(
-            Shortlist.job_posting_id == posting_id
+            Shortlist.job_posting_id == posting_id,
+            Shortlist.candidate_user_id.in_(
+                select(Application.user_id)
+                .join(
+                    ResumeVersion,
+                    (ResumeVersion.id == Application.resume_version_id)
+                    & (ResumeVersion.user_id == Application.user_id)
+                    & (ResumeVersion.job_target_key == Application.job_target_key),
+                )
+                .where(
+                    Application.job_posting_id == posting_id,
+                    Application.status.in_(APPLICATION_RECRUITER_VISIBLE_STATUSES),
+                    ResumeVersion.approval_status == "approved",
+                    ResumeVersion.approved_at.is_not(None),
+                )
+            ),
         )
     ).all()
 
@@ -533,24 +678,32 @@ def _shortlist_states(db: Session, posting_id: int) -> dict[int, str]:
 # Candidate detail (job-scoped so blind hiring applies)
 # ---------------------------------------------------------------------
 
-@router.get("/candidates/{candidate_user_id}")
+@router.get("/candidates/{candidate_identifier}")
 def get_candidate_detail(
-    candidate_user_id: int,
+    candidate_identifier: str,
+    response: Response,
     job_id: int = Query(..., ge=1),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _no_store(response)
     posting = _get_owned_posting(db, user.id, job_id)
 
-    summaries = _candidate_summaries(db)
-    summary = next(
-        (
-            item
-            for item in summaries
-            if item["user_id"] == candidate_user_id
-        ),
-        None,
-    )
+    summaries = _candidate_summaries(db, posting.id)
+    if posting.is_blind:
+        summary = next(
+            (item for item in summaries if item["candidate_ref"] == candidate_identifier),
+            None,
+        )
+    else:
+        try:
+            candidate_user_id = int(candidate_identifier)
+        except ValueError:
+            candidate_user_id = -1
+        summary = next(
+            (item for item in summaries if item["user_id"] == candidate_user_id),
+            None,
+        )
 
     if summary is None:
         raise HTTPException(
@@ -558,52 +711,78 @@ def get_candidate_detail(
             detail="Candidate not found.",
         )
 
+    version = summary["resume_version"]
     detail = {
-        "user_id": summary["user_id"],
+        "candidate_ref": summary["candidate_ref"] if posting.is_blind else None,
         "name": summary["name"],
-        "headline": summary["headline"],
-        "professional_summary": summary["professional_summary"],
-        "current_city": summary["current_city"],
-        "current_state": summary["current_state"],
-        "current_country": summary["current_country"],
-        "phone": summary["phone"],
-        "linkedin_url": summary["linkedin_url"],
-        "portfolio_url": summary["portfolio_url"],
-        "github_url": summary["github_url"],
-        "experience_level": summary["experience_level"],
-        "total_experience_years": summary["total_experience_years"],
         "skills": summary["skills"],
-        "education": summary["education"],
-        "experience": summary["experience"],
-        "projects": summary["projects"],
-        "certifications": summary["certifications"],
-        "resumes": _resume_metadata(db, candidate_user_id),
+        "headline": None,
+        "professional_summary": None,
+        "current_city": None,
+        "current_state": None,
+        "current_country": None,
+        "phone": None,
+        "linkedin_url": None,
+        "portfolio_url": None,
+        "github_url": None,
+        "experience_level": None,
+        "total_experience_years": None,
+        "education": [],
+        "experience": [],
+        "projects": [],
+        "certifications": [],
+        "resumes": [
+            {
+                "resume_id": None if posting.is_blind else version.id,
+                "filename": None,
+                "skills": summary["skills"],
+                "uploaded_at": summary["application"].submitted_at,
+                # Candidate-controlled labels can contain identifying details.
+                "variant_name": (
+                    "Blind review resume" if posting.is_blind else version.variant_name
+                ),
+                "version_number": version.version_number,
+            }
+        ],
+        "submitted_resume": {
+            # Never expose candidate-authored resume labels in blind review.
+            "variant_name": (
+                "Blind review resume" if posting.is_blind else version.variant_name
+            ),
+            "version_number": version.version_number,
+            "content": version.content,
+        },
+        "profile_sharing_enabled": (
+            summary["application"].profile_sharing_enabled
+            if not posting.is_blind
+            else False
+        ),
     }
+
+    if detail["profile_sharing_enabled"]:
+        profile = db.scalar(
+            select(CandidateProfile).where(
+                CandidateProfile.user_id == summary["user_id"]
+            )
+        )
+        if profile is not None:
+            detail.update(
+                {
+                    "headline": profile.headline,
+                    "professional_summary": profile.professional_summary,
+                    "current_city": profile.current_city,
+                    "current_state": profile.current_state,
+                    "current_country": profile.current_country,
+                    "phone": profile.phone,
+                    "linkedin_url": profile.linkedin_url,
+                    "portfolio_url": profile.portfolio_url,
+                    "github_url": profile.github_url,
+                }
+            )
 
     detail = _apply_blind(detail, posting.is_blind)
 
     return detail
-
-
-def _resume_metadata(db: Session, user_id: int) -> list[dict]:
-    resumes = db.scalars(
-        select(Resume)
-        .where(Resume.user_id == user_id)
-        .order_by(Resume.uploaded_at.desc())
-    ).all()
-
-    return [
-        {
-            "resume_id": resume.id,
-            "filename": resume.filename,
-            "skills": resume.skills or [],
-            "extracted_characters": len(
-                resume.extracted_text or ""
-            ),
-            "uploaded_at": resume.uploaded_at,
-        }
-        for resume in resumes
-    ]
 
 
 # ---------------------------------------------------------------------
@@ -613,60 +792,91 @@ def _resume_metadata(db: Session, user_id: int) -> list[dict]:
 @router.get("/jobs/{posting_id}/shortlist", response_model=list[ShortlistOut])
 def list_shortlist(
     posting_id: int,
+    response: Response,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _no_store(response)
     posting = _get_owned_posting(db, user.id, posting_id)
 
-    rows = db.scalars(
-        select(Shortlist)
+    rows = db.execute(
+        select(Shortlist, User.name, Application.blind_reference)
+        .join(User, User.id == Shortlist.candidate_user_id)
+        .join(
+            Application,
+            (Application.user_id == Shortlist.candidate_user_id)
+            & (Application.job_posting_id == Shortlist.job_posting_id),
+        )
         .where(Shortlist.job_posting_id == posting_id)
+        .where(
+            Shortlist.candidate_user_id.in_(
+                select(Application.user_id)
+                .join(
+                    ResumeVersion,
+                    (ResumeVersion.id == Application.resume_version_id)
+                    & (ResumeVersion.user_id == Application.user_id)
+                    & (ResumeVersion.job_target_key == Application.job_target_key),
+                )
+                .where(
+                    Application.job_posting_id == posting.id,
+                    Application.status.in_(APPLICATION_RECRUITER_VISIBLE_STATUSES),
+                    ResumeVersion.approval_status == "approved",
+                    ResumeVersion.approved_at.is_not(None),
+                )
+            )
+        )
         .order_by(Shortlist.updated_at.desc())
     ).all()
-
-    names = {
-        row.id: row.name
-        for row in db.scalars(
-            select(User).where(User.role == ROLE_CANDIDATE)
-        )
-    }
 
     return [
         _shortlist_out(
             row,
-            names.get(row.candidate_user_id, "Candidate"),
+            candidate_name,
+            candidate_ref=candidate_ref,
             blind=posting.is_blind,
         )
-        for row in rows
+        for row, candidate_name, candidate_ref in rows
     ]
 
 
 @router.post(
-    "/jobs/{posting_id}/shortlist/{candidate_user_id}",
+    "/jobs/{posting_id}/shortlist/{candidate_identifier}",
     response_model=ShortlistOut,
     status_code=status.HTTP_201_CREATED,
 )
 def upsert_shortlist(
     posting_id: int,
-    candidate_user_id: int,
+    candidate_identifier: str,
     body: ShortlistIn,
+    response: Response,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _no_store(response)
     posting = _get_owned_posting(db, user.id, posting_id)
 
-    candidate = db.scalar(
-        select(User).where(
-            User.id == candidate_user_id,
-            User.role == ROLE_CANDIDATE,
+    summaries = _candidate_summaries(db, posting.id)
+    if posting.is_blind:
+        candidate = next(
+            (item for item in summaries if item["candidate_ref"] == candidate_identifier),
+            None,
         )
-    )
+    else:
+        try:
+            candidate_user_id = int(candidate_identifier)
+        except ValueError:
+            candidate_user_id = -1
+        candidate = next(
+            (item for item in summaries if item["user_id"] == candidate_user_id),
+            None,
+        )
 
     if candidate is None:
         raise HTTPException(
             status_code=404,
-            detail="Candidate not found.",
+            detail="Candidate not found for an eligible application.",
         )
+    candidate_user_id = candidate["user_id"]
 
     row = db.scalar(
         select(Shortlist).where(
@@ -692,27 +902,51 @@ def upsert_shortlist(
 
     return _shortlist_out(
         row,
-        candidate.name,
+        candidate["name"],
+        candidate_ref=candidate["candidate_ref"],
         blind=posting.is_blind,
     )
 
 
 @router.delete(
-    "/jobs/{posting_id}/shortlist/{candidate_user_id}",
+    "/jobs/{posting_id}/shortlist/{candidate_identifier}",
     status_code=status.HTTP_204_NO_CONTENT,
 )
 def remove_shortlist(
     posting_id: int,
-    candidate_user_id: int,
+    candidate_identifier: str,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    _get_owned_posting(db, user.id, posting_id)
+    posting = _get_owned_posting(db, user.id, posting_id)
+
+    # A shortlist can only be changed while the candidate still has an
+    # eligible, approved application for this exact posting. Resolve both
+    # blind and non-blind identifiers through the same server-side source
+    # used by directory, ranking, detail, and shortlist creation.
+    summaries = _candidate_summaries(db, posting.id)
+    if posting.is_blind:
+        candidate = next(
+            (item for item in summaries if item["candidate_ref"] == candidate_identifier),
+            None,
+        )
+    else:
+        try:
+            candidate_user_id = int(candidate_identifier)
+        except ValueError:
+            candidate_user_id = -1
+        candidate = next(
+            (item for item in summaries if item["user_id"] == candidate_user_id),
+            None,
+        )
+
+    if candidate is None:
+        return None
 
     row = db.scalar(
         select(Shortlist).where(
             Shortlist.job_posting_id == posting_id,
-            Shortlist.candidate_user_id == candidate_user_id,
+            Shortlist.candidate_user_id == candidate["user_id"],
         )
     )
 
@@ -727,6 +961,7 @@ def _shortlist_out(
     row: Shortlist,
     candidate_name: str,
     *,
+    candidate_ref: str | None = None,
     blind: bool = False,
 ) -> dict:
     # Blind hiring is job-scoped and must cover the review list too:
@@ -735,7 +970,8 @@ def _shortlist_out(
     return {
         "id": row.id,
         "job_posting_id": row.job_posting_id,
-        "candidate_user_id": row.candidate_user_id,
+        "candidate_user_id": None if blind else row.candidate_user_id,
+        "candidate_ref": candidate_ref if blind else None,
         "candidate_name": "Hidden candidate" if blind else candidate_name,
         "status": row.status,
         "note": row.note,

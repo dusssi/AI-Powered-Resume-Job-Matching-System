@@ -1,0 +1,104 @@
+# Full application stack. This is intentionally separate from docker-compose.yml,
+# which remains the existing local PostgreSQL-only development setup.
+# Never point this stack at a populated legacy database without a reviewed adoption plan.
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-careermatch}
+      POSTGRES_USER: ${POSTGRES_USER:-careermatch}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your environment}
+    volumes:
+      - careermatch_app_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+    networks:
+      - careermatch_internal
+
+  api:
+    image: careermatch-api:ci
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-careermatch}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your environment}@db:5432/${POSTGRES_DB:-careermatch}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY (at least 32 characters)}
+      CAREERMATCH_MIGRATIONS_ALLOW_APPLY: "1"
+      CAREERMATCH_MIGRATIONS_EXPECTED_DATABASE: ${POSTGRES_DB:-careermatch}
+      RESUME_MAX_UPLOAD_BYTES: ${RESUME_MAX_UPLOAD_BYTES:-5242880}
+      RESUME_MAX_PDF_PAGES: ${RESUME_MAX_PDF_PAGES:-100}
+      RESUME_MAX_EXTRACTED_CHARS: ${RESUME_MAX_EXTRACTED_CHARS:-100000}
+      RESUME_MAX_OCR_PAGES: ${RESUME_MAX_OCR_PAGES:-10}
+      ADZUNA_APP_ID: ${ADZUNA_APP_ID:-}
+      ADZUNA_APP_KEY: ${ADZUNA_APP_KEY:-}
+      COPILOT_API_BASE_URL: ${COPILOT_API_BASE_URL:-https://openrouter.ai/api/v1}
+      COPILOT_API_KEY: ${COPILOT_API_KEY:-}
+      COPILOT_MODEL: ${COPILOT_MODEL:-deepseek/deepseek-v4.1-flash-1017}
+      OPENROUTER_HTTP_REFERER: ${OPENROUTER_HTTP_REFERER:-}
+      OPENROUTER_APP_TITLE: ${OPENROUTER_APP_TITLE:-CareerMatch AI}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:8080}
+      EMAIL_SMTP_HOST: ${EMAIL_SMTP_HOST:-smtp-relay.brevo.com}
+      EMAIL_SMTP_PORT: ${EMAIL_SMTP_PORT:-587}
+      EMAIL_SMTP_USERNAME: ${EMAIL_SMTP_USERNAME:-}
+      EMAIL_SMTP_PASSWORD: ${EMAIL_SMTP_PASSWORD:-}
+      EMAIL_SMTP_STARTTLS: ${EMAIL_SMTP_STARTTLS:-true}
+      EMAIL_SMTP_SSL: ${EMAIL_SMTP_SSL:-false}
+      EMAIL_FROM_ADDRESS: ${EMAIL_FROM_ADDRESS:-}
+      GREENHOUSE_CLIENT_ID: ${GREENHOUSE_CLIENT_ID:-}
+      GREENHOUSE_CLIENT_SECRET: ${GREENHOUSE_CLIENT_SECRET:-}
+      GREENHOUSE_AUTHORIZING_USER_ID: ${GREENHOUSE_AUTHORIZING_USER_ID:-}
+    command:
+      - /bin/sh
+      - -ec
+      - python /app/backend/scripts/apply_migrations.py && exec uvicorn app.main:app --host 0.0.0.0 --port 8000
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - careermatch_resume_uploads:/app/backend/uploads/resumes
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 180s
+    networks:
+      - careermatch_internal
+
+  web:
+    image: careermatch-web:ci
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: /api
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ && wget -q -O /dev/null http://127.0.0.1/api/"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks:
+      - careermatch_internal
+
+networks:
+  careermatch_internal:
+    driver: bridge
+
+volumes:
+  careermatch_app_postgres_data:
+  careermatch_resume_uploads:

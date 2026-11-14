@@ -1,15 +1,26 @@
-# Development / test-only dependencies. Not needed to run the app.
+# Development and backend test dependencies. These keep the suite self-contained
+# in a project virtual environment; requirements are mirrored from the runtime
+# packages in requirements.txt. The ML model stack remains optional in tests.
 #
-#   pip install -r backend/requirements-dev.txt
+#   python -m venv .venv
+#   .venv/Scripts/python -m pip install -r backend/requirements-dev.txt
+#   .venv/Scripts/python -m pytest -q
 #
-# The scoped test suite (backend/tests) also needs these runtime
-# packages from requirements.txt: sqlalchemy, pydantic, python-dotenv
-# (and fastapi, python-jose, pwdlib once API tests are added). It does
-# NOT need spacy, sentence-transformers, faiss-cpu or a PostgreSQL
-# server: tests use a temporary SQLite database and stub the ML modules.
+# The suite uses a temporary SQLite database and stubs optional ML modules;
+# it does NOT require spacy, sentence-transformers, faiss-cpu, or PostgreSQL.
 #
 # Run from the repository root:
 #   python -m pytest
 
 pytest>=8.0,<10
 httpx>=0.27,<1
+fastapi>=0.115,<1.0
+python-multipart>=0.0.9
+pydantic>=2.7,<3.0
+sqlalchemy>=2.0,<3.0
+psycopg[binary]>=3.1,<4.0
+PyJWT>=2.15.1,<3.0
+pwdlib[argon2]>=0.2
+email-validator>=2.1
+python-dotenv>=1.0
+requests>=2.32

@@ -5,8 +5,7 @@ import { AuthProvider } from "./AuthProvider"
 import { useAuth } from "./authContext"
 import { getAccessToken, getStoredUser } from "../services/authService"
 
-vi.mock("../services/supabase", () => ({ supabase: null }))
-vi.mock("../services/api", () => ({ bootstrapSupabaseUser: vi.fn() }))
+vi.mock("../services/api", () => ({ getCurrentUser: vi.fn(), logoutUser: vi.fn().mockResolvedValue(null) }))
 
 function Probe() {
   const { user, isAuthenticated, isReady, login, logout } = useAuth()
@@ -24,7 +23,7 @@ function renderAuth() {
 beforeEach(() => { vi.clearAllMocks(); localStorage.clear() })
 
 describe("AuthProvider", () => {
-  it("starts ready and unauthenticated when Supabase is not configured", () => {
+  it("starts ready and unauthenticated when no JWT is stored", () => {
     renderAuth()
     expect(screen.getByTestId("ready").textContent).toBe("true")
     expect(screen.getByTestId("authenticated").textContent).toBe("false")

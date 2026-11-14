@@ -2,7 +2,7 @@
  * Recruiter API client.
  *
  * Mirrors the existing `/recruiter` FastAPI router exactly: job postings
- * owned by the signed-in recruiter, job-agnostic candidate discovery,
+ * owned by the signed-in recruiter, application-scoped candidate discovery,
  * job-scoped ranked candidates and detail (so blind hiring applies), and
  * the shortlist workflow. No endpoint, field or score is invented here.
  *
@@ -17,6 +17,7 @@
  * @property {string} title
  * @property {string} description
  * @property {string[]} required_skills
+ * @property {string[]} preferred_skills Optional signals; never part of the score.
  * @property {string|null} company
  * @property {string|null} location
  * @property {string|null} work_mode
@@ -30,6 +31,7 @@
  * @property {string} title
  * @property {string} description
  * @property {string[]} [required_skills]
+ * @property {string[]} [preferred_skills]
  * @property {string|null} [company]
  * @property {string|null} [location]
  * @property {string|null} [work_mode]
@@ -38,7 +40,8 @@
  * @property {boolean} [is_active]
  *
  * @typedef {Object} CandidateSummary
- * @property {number} user_id
+ * @property {number|null} user_id
+ * @property {string|null} candidate_ref Posting-scoped identifier for blind review.
  * @property {string} name
  * @property {string|null} headline
  * @property {string|null} current_city
@@ -53,14 +56,12 @@
  * @typedef {Object} CandidateSearchFilters
  * @property {string} [q]
  * @property {string} [skill]
- * @property {string} [location]
- * @property {string} [experience_level]
- * @property {string} [domain]
  *
  * @typedef {"new"|"reviewed"|"shortlisted"|"rejected"} ShortlistStatus
  *
  * @typedef {Object} RankedCandidate
- * @property {number} user_id
+ * @property {number|null} user_id
+ * @property {string|null} candidate_ref Posting-scoped identifier for blind review.
  * @property {string} name
  * @property {string|null} headline
  * @property {number} match_score Server-computed weighted hybrid score; semantic cosine can make this signed.
@@ -68,6 +69,8 @@
  * @property {number} skill_match Server-computed skill compatibility proportion (0..1).
  * @property {string[]} matched_skills
  * @property {string[]} missing_skills
+ * @property {string[]} matched_preferred_skills
+ * @property {string[]} missing_preferred_skills
  * @property {string} explanation
  * @property {string[]} skills
  * @property {string|null} experience_level
@@ -97,17 +100,20 @@
  * @property {string|null} github_url
  * @property {string|null} experience_level
  * @property {number|null} total_experience_years
+ * @property {boolean} profile_sharing_enabled Current per-application consent; false in blind review.
  * @property {string[]} skills
  * @property {Array<Record<string, unknown>>} education
  * @property {Array<Record<string, unknown>>} experience
  * @property {Array<Record<string, unknown>>} projects
  * @property {Array<Record<string, unknown>>} certifications
  * @property {Array<Record<string, unknown>>} resumes
+ * @property {{variant_name:string,version_number:number,content:Record<string, unknown>}} submitted_resume
  *
  * @typedef {Object} ShortlistEntry
  * @property {number} id
  * @property {number} job_posting_id
- * @property {number} candidate_user_id
+ * @property {number|null} candidate_user_id
+ * @property {string|null} candidate_ref Posting-scoped identifier for blind review.
  * @property {string} candidate_name
  * @property {ShortlistStatus} status
  * @property {string|null} note
@@ -173,8 +179,15 @@ function jobId(value) {
   return positiveId(value, "A valid job ID")
 }
 
-function candidateId(value) {
-  return positiveId(value, "A valid candidate ID")
+function candidateReference(value) {
+  const identifier = String(value ?? "")
+  if (/^-?\d+$/.test(identifier)) {
+    return String(positiveId(identifier, "A valid candidate ID"))
+  }
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(identifier)) {
+    return identifier
+  }
+  throw new Error("A valid candidate reference is required.")
 }
 
 function jobPath(value) {
@@ -182,7 +195,7 @@ function jobPath(value) {
 }
 
 function shortlistPath(job, candidate) {
-  return `${jobPath(job)}/shortlist/${candidateId(candidate)}`
+  return `${jobPath(job)}/shortlist/${encodeURIComponent(candidateReference(candidate))}`
 }
 
 async function request(path, { method = "GET", body, signal } = {}) {
@@ -284,29 +297,21 @@ export const deleteJobPosting = (id) =>
   request(jobPath(id), { method: "DELETE" })
 
 // ---------------------------------------------------------------------
-// Candidate discovery (directory is not job-scoped by contract)
+// Candidate discovery (requires an owned posting and an eligible application)
 // ---------------------------------------------------------------------
 
 /**
- * Search/filter the candidate directory. Blank filters are omitted, so
- * `{}` lists every candidate.
- *
- * Passing `jobId` scopes the response to an owned posting so the backend
- * applies that posting's blind-hiring mask. Without it the directory is
- * the platform-wide, non-masked listing.
+ * Search candidates eligible for one owned posting. The backend applies
+ * the posting's blind-hiring policy and only searches submitted resume data.
  *
  * @param {CandidateSearchFilters} [filters]
- * @param {{signal?: AbortSignal, jobId?: number|string}} [options]
+ * @param {{signal?: AbortSignal, jobId: number|string}} options
  * @returns {Promise<CandidateSummary[]>}
  */
 export function searchCandidates(filters = {}, { signal, jobId } = {}) {
-  const params = []
+  const params = [`job_id=${positiveId(jobId, "A valid job ID")}`]
 
-  if (jobId !== undefined && jobId !== null && jobId !== "") {
-    params.push(`job_id=${positiveId(jobId, "A valid job ID")}`)
-  }
-
-  for (const key of ["q", "skill", "location", "experience_level", "domain"]) {
+  for (const key of ["q", "skill"]) {
     const value = filters?.[key]
 
     if (typeof value === "string" && value.trim()) {
@@ -314,9 +319,7 @@ export function searchCandidates(filters = {}, { signal, jobId } = {}) {
     }
   }
 
-  const query = params.length ? `?${params.join("&")}` : ""
-
-  return request(`/recruiter/candidates${query}`, { signal })
+  return request(`/recruiter/candidates?${params.join("&")}`, { signal })
 }
 
 // ---------------------------------------------------------------------
@@ -337,13 +340,13 @@ export const getRankedCandidates = (id, { signal } = {}) =>
  * Candidate detail is job-scoped on purpose: `job_id` is required so the
  * backend can apply that posting's blind-hiring flag.
  *
- * @param {number} id Candidate user ID.
+ * @param {number|string} id Candidate ID or posting-scoped blind reference.
  * @param {number} job Job posting ID.
  * @returns {Promise<CandidateDetail>}
  */
 export const getCandidateDetail = (id, job, { signal } = {}) =>
   request(
-    `/recruiter/candidates/${candidateId(id)}?job_id=${jobId(job)}`,
+    `/recruiter/candidates/${encodeURIComponent(candidateReference(id))}?job_id=${jobId(job)}`,
     { signal },
   )
 
@@ -402,3 +405,22 @@ export function saveShortlistEntry(job, candidate, entry) {
  */
 export const removeShortlistEntry = (job, candidate) =>
   request(shortlistPath(job, candidate), { method: "DELETE" })
+
+
+// ---------------------------------------------------------------------
+// Aggregate analytics (server-computed from this recruiter's owned records)
+// ---------------------------------------------------------------------
+
+/** @returns {Promise<{generated_at:string,jobs:{total:number,active:number},applications:{total:number,by_status:Record<string,number>},shortlist:{total:number,by_status:Record<string,number>},definitions:Record<string,string>}>} */
+export const getRecruiterAnalytics = ({ signal } = {}) =>
+  request("/recruiter/analytics", { signal })
+
+
+/**
+ * Recent activity on this recruiter's own postings. The backend returns only
+ * pseudonymous candidate references and never includes candidate PII.
+ */
+export const getRecruiterActivity = ({ limit = 10, signal } = {}) => {
+  const safeLimit = Math.min(50, Math.max(1, Number(limit) || 10))
+  return request(`/recruiter/activity?limit=${safeLimit}`, { signal })
+}

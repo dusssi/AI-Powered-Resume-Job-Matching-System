@@ -82,7 +82,8 @@ function RecruiterCandidateDetailPage({ jobId, candidateId }) {
         if (!active) return
         const entry =
           (Array.isArray(entries) ? entries : []).find(
-            (row) => row.candidate_user_id === Number(candidateId),
+            (row) => row.candidate_ref === candidateId
+              || String(row.candidate_user_id) === candidateId,
           ) ?? null
         setShortlistEntry(entry)
         setShortlistError("")
@@ -191,7 +192,7 @@ function RecruiterCandidateDetailPage({ jobId, candidateId }) {
   const blind = Boolean(job.is_blind)
   const displayName = blind ? "Hidden candidate" : detail.name
   const meta = [
-    detail.headline,
+    blind ? null : detail.headline,
     experienceLevelLabel(detail.experience_level),
     formatExperienceYears(detail.total_experience_years),
   ].filter(Boolean)

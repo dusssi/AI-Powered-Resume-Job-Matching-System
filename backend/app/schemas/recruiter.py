@@ -31,6 +31,9 @@ class JobPostingIn(BaseModel):
     required_skills: list[str] = Field(
         default_factory=list, max_length=50
     )
+    preferred_skills: list[str] = Field(
+        default_factory=list, max_length=50
+    )
     company: str | None = Field(default=None, max_length=200)
     location: str | None = Field(default=None, max_length=200)
     work_mode: str | None = Field(default=None, max_length=30)
@@ -43,7 +46,7 @@ class JobPostingIn(BaseModel):
     def _tidy_text(cls, value):
         return _tidy(value) if isinstance(value, str) else value
 
-    @field_validator("required_skills")
+    @field_validator("required_skills", "preferred_skills")
     @classmethod
     def _tidy_skills(cls, value):
         return [
@@ -59,6 +62,7 @@ class JobPostingOut(BaseModel):
     title: str
     description: str
     required_skills: list[str]
+    preferred_skills: list[str] = Field(default_factory=list)
     company: str | None
     location: str | None
     work_mode: str | None
@@ -79,6 +83,9 @@ class JobPostingPatch(BaseModel):
     required_skills: list[str] | None = Field(
         default=None, max_length=50
     )
+    preferred_skills: list[str] | None = Field(
+        default=None, max_length=50
+    )
     company: str | None = Field(default=None, max_length=200)
     location: str | None = Field(default=None, max_length=200)
     work_mode: str | None = Field(default=None, max_length=30)
@@ -88,7 +95,8 @@ class JobPostingPatch(BaseModel):
 
 
 class CandidateSummaryOut(BaseModel):
-    user_id: int
+    user_id: int | None
+    candidate_ref: str | None = None
     name: str
     headline: str | None
     current_city: str | None
@@ -102,7 +110,8 @@ class CandidateSummaryOut(BaseModel):
 
 
 class RankedCandidateOut(BaseModel):
-    user_id: int
+    user_id: int | None
+    candidate_ref: str | None = None
     name: str
     headline: str | None
     match_score: float
@@ -110,6 +119,8 @@ class RankedCandidateOut(BaseModel):
     skill_match: float
     matched_skills: list[str]
     missing_skills: list[str]
+    matched_preferred_skills: list[str] = Field(default_factory=list)
+    missing_preferred_skills: list[str] = Field(default_factory=list)
     explanation: str
     skills: list[str]
     experience_level: str | None
@@ -129,7 +140,8 @@ class ShortlistIn(BaseModel):
 class ShortlistOut(BaseModel):
     id: int
     job_posting_id: int
-    candidate_user_id: int
+    candidate_user_id: int | None
+    candidate_ref: str | None = None
     candidate_name: str
     status: str
     note: str | None
@@ -157,3 +169,15 @@ class CandidateDetailOut(BaseModel):
     projects: list[dict]
     certifications: list[dict]
     resumes: list[dict]
+    profile_sharing_enabled: bool = False
+
+
+class RecruiterActivityOut(BaseModel):
+    """Minimal recruiter activity item without candidate direct identifiers."""
+
+    application_id: int
+    job_posting_id: int
+    job_title: str
+    candidate_reference: str
+    status: str
+    activity_at: datetime

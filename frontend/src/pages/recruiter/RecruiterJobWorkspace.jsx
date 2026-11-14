@@ -22,13 +22,17 @@ import {
   removeShortlistEntry,
   saveShortlistEntry,
 } from "../../services/recruiterService"
+import { listRecruiterApplications, updateRecruiterApplication } from "../../services/api"
 
 function RecruiterJobWorkspacePage({ jobId }) {
   const [searchParams] = useSearchParams()
-  const tab = searchParams.get("tab") === "shortlist" ? "shortlist" : "ranked"
+  const tab = ["shortlist", "applications"].includes(searchParams.get("tab")) ? searchParams.get("tab") : "ranked"
 
   const [job, setJob] = useState(null)
   const [ranked, setRanked] = useState(null)
+  const [rankedError, setRankedError] = useState("")
+  const [rankedLoadedKey, setRankedLoadedKey] = useState("")
+  const [loadedJobId, setLoadedJobId] = useState(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState("")
   const [retryKey, setRetryKey] = useState(0)
@@ -40,6 +44,8 @@ function RecruiterJobWorkspacePage({ jobId }) {
 
   const [shortlistBusyId, setShortlistBusyId] = useState(null)
   const [notice, setNotice] = useState(null)
+  const [applications, setApplications] = useState(null)
+  const [applicationsError, setApplicationsError] = useState("")
 
   useEffect(() => {
     let active = true
@@ -47,21 +53,19 @@ function RecruiterJobWorkspacePage({ jobId }) {
 
     async function load() {
       try {
-        const [posting, ranking] = await Promise.all([
-          getJobPosting(jobId, { signal: controller.signal }),
-          getRankedCandidates(jobId, { signal: controller.signal }),
-        ])
+        const posting = await getJobPosting(jobId, { signal: controller.signal })
         if (!active) return
         setJob(posting)
-        setRanked(ranking)
         setLoadError("")
       } catch (error) {
         if (!active || error?.name === "AbortError") return
         setJob(null)
-        setRanked(null)
-        setLoadError(error?.message || "Unable to load this job and its candidates.")
+        setLoadError(error?.message || "Unable to load this job.")
       } finally {
-        if (active) setLoading(false)
+        if (active) {
+          setLoadedJobId(jobId)
+          setLoading(false)
+        }
       }
     }
 
@@ -72,6 +76,36 @@ function RecruiterJobWorkspacePage({ jobId }) {
       controller.abort()
     }
   }, [jobId, retryKey])
+
+  useEffect(() => {
+    if (tab !== "ranked") return undefined
+
+    let active = true
+    const controller = new AbortController()
+    const requestKey = `${jobId}:${retryKey}`
+
+    async function loadRanking() {
+      try {
+        const ranking = await getRankedCandidates(jobId, { signal: controller.signal })
+        if (!active) return
+        setRanked(ranking)
+        setRankedError("")
+      } catch (error) {
+        if (!active || error?.name === "AbortError") return
+        setRanked(null)
+        setRankedError(error?.message || "Unable to load ranked candidates.")
+      } finally {
+        if (active) setRankedLoadedKey(requestKey)
+      }
+    }
+
+    loadRanking()
+
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [tab, jobId, retryKey])
 
   useEffect(() => {
     if (tab !== "shortlist" || !job) return undefined
@@ -102,6 +136,21 @@ function RecruiterJobWorkspacePage({ jobId }) {
     }
   }, [tab, job, jobId, shortlistRetryKey])
 
+  useEffect(() => {
+    if (tab !== "applications" || !job) return undefined
+    let active = true
+    listRecruiterApplications(job.id).then((rows) => { if (active) { setApplications(rows || []); setApplicationsError("") } }).catch((error) => { if (active) setApplicationsError(error.message || "Unable to load applications.") })
+    return () => { active = false }
+  }, [tab, job])
+
+  async function changeApplicationStatus(application, status) {
+    try {
+      const saved = await updateRecruiterApplication(application.id, status)
+      setApplications((current) => current.map((row) => row.id === saved.id ? { ...row, status: saved.status } : row))
+      setNotice({ kind: "success", text: "Application status updated." })
+    } catch (error) { setNotice({ kind: "error", text: error.message || "Unable to update application." }) }
+  }
+
   function retryLoad() {
     setLoading(true)
     setLoadError("")
@@ -121,7 +170,7 @@ function RecruiterJobWorkspacePage({ jobId }) {
       return {
         ...current,
         candidates: current.candidates.map((candidate) =>
-          candidate.user_id === candidateUserId
+          (candidate.candidate_ref ?? candidate.user_id) === candidateUserId
             ? { ...candidate, shortlist_status: status }
             : candidate,
         ),
@@ -132,15 +181,16 @@ function RecruiterJobWorkspacePage({ jobId }) {
   async function addToShortlist(candidate) {
     if (!job) return
 
-    setShortlistBusyId(candidate.user_id)
+    const candidateIdentifier = candidate.candidate_ref ?? candidate.user_id
+    setShortlistBusyId(candidateIdentifier)
     setNotice(null)
 
     try {
-      const saved = await saveShortlistEntry(job.id, candidate.user_id, {
+      const saved = await saveShortlistEntry(job.id, candidateIdentifier, {
         status: "new",
         note: null,
       })
-      setRankedStatus(candidate.user_id, saved.status)
+      setRankedStatus(candidateIdentifier, saved.status)
       const displayName = job.is_blind ? "Hidden candidate" : candidate.name
       setNotice({
         kind: "success",
@@ -163,14 +213,15 @@ function RecruiterJobWorkspacePage({ jobId }) {
     setNotice(null)
 
     try {
-      const saved = await saveShortlistEntry(job.id, entry.candidate_user_id, {
+      const candidateIdentifier = entry.candidate_ref ?? entry.candidate_user_id
+      const saved = await saveShortlistEntry(job.id, candidateIdentifier, {
         status,
         note,
       })
       setShortlist((current) =>
         (current ?? []).map((row) => (row.id === saved.id ? saved : row)),
       )
-      setRankedStatus(saved.candidate_user_id, saved.status)
+      setRankedStatus(saved.candidate_ref ?? saved.candidate_user_id, saved.status)
       setNotice({ kind: "success", text: "Review saved." })
       return saved
     } finally {
@@ -185,18 +236,22 @@ function RecruiterJobWorkspacePage({ jobId }) {
     setNotice(null)
 
     try {
-      await removeShortlistEntry(job.id, entry.candidate_user_id)
+      const candidateIdentifier = entry.candidate_ref ?? entry.candidate_user_id
+      await removeShortlistEntry(job.id, candidateIdentifier)
       setShortlist((current) =>
         (current ?? []).filter((row) => row.id !== entry.id),
       )
-      setRankedStatus(entry.candidate_user_id, null)
+      setRankedStatus(candidateIdentifier, null)
       setNotice({ kind: "success", text: "Candidate removed from the shortlist." })
     } finally {
       setShortlistBusyId(null)
     }
   }
 
-  if (loading) {
+  const jobLoading = loading || loadedJobId !== jobId
+  const rankingLoading = tab === "ranked" && rankedLoadedKey !== `${jobId}:${retryKey}`
+
+  if (jobLoading || rankingLoading) {
     return (
       <div className="min-h-screen bg-canvas px-4 py-10 sm:px-6">
         <div className="mx-auto max-w-5xl space-y-4" aria-busy="true">
@@ -228,12 +283,31 @@ function RecruiterJobWorkspacePage({ jobId }) {
     )
   }
 
-  if (!job || !ranked) return null
+  if (tab === "ranked" && rankedError) {
+    return (
+      <div className="min-h-screen bg-canvas px-4 py-10 sm:px-6">
+        <div className="mx-auto max-w-3xl">
+          <Link to="/recruiter" className="text-sm font-medium text-brand-700 hover:text-brand-800">
+            ← Back to job postings
+          </Link>
+          <Card className="mt-4 p-8 text-center">
+            <h1 className="text-xl font-semibold text-ink-950">We couldn&apos;t load ranked candidates</h1>
+            <p className="mt-2 text-sm text-ink-600">{rankedError}</p>
+            <Button variant="secondary" size="sm" className="mt-4" onClick={retryLoad}>
+              Try again
+            </Button>
+          </Card>
+        </div>
+      </div>
+    )
+  }
+
+  if (!job) return null
 
   const location = jobLocation(job)
   const meta = [workModeLabel(job.work_mode), employmentTypeLabel(job.employment_type)]
     .filter(Boolean)
-  const candidates = ranked.candidates ?? []
+  const candidates = ranked?.candidates ?? []
 
   return (
     <div className="min-h-screen bg-canvas pb-16">
@@ -260,7 +334,7 @@ function RecruiterJobWorkspacePage({ jobId }) {
                 {meta.length > 0 ? ` · ${meta.join(" · ")}` : ""}
               </p>
               <p className="mt-1 text-xs text-ink-500">
-                {ranked.candidate_count} {ranked.candidate_count === 1 ? "candidate" : "candidates"} ranked
+                {tab === "ranked" && ranked ? `${ranked.candidate_count} ${ranked.candidate_count === 1 ? "candidate" : "candidates"} ranked` : tab === "applications" ? "Application review" : "Shortlist management"}
                 {job.created_at ? ` · Posted ${formatDate(job.created_at)}` : ""}
               </p>
             </div>
@@ -323,9 +397,15 @@ function RecruiterJobWorkspacePage({ jobId }) {
           >
             Shortlist
           </Link>
+          <Link to={`/recruiter/jobs/${job.id}?tab=applications`} aria-current={tab === "applications" ? "page" : undefined} className={`rounded-lg px-3 py-2 text-sm font-medium ${tab === "applications" ? "bg-ink-950 text-white" : "text-ink-700 hover:bg-ink-100"}`}>Applications</Link>
         </nav>
 
-        {tab === "ranked" ? (
+        {tab === "applications" ? (
+          <section aria-label="Applications" className="mt-6 space-y-4">{applications === null && !applicationsError ? <p role="status">Loading applications…</p> : applicationsError ? <Card role="alert" className="p-5">{applicationsError}</Card> : !applications || applications.length === 0 ? <Card className="p-8 text-center"><h2 className="text-xl font-semibold">No applications yet</h2><p className="mt-2 text-sm text-ink-600">Applications submitted with approved resume versions for this posting will appear here.</p></Card> : applications.map((application) => {
+            const candidateIdentifier = application.candidate_ref || application.user_id
+            return <Card key={application.id} className="space-y-3 p-5"><div className="flex flex-wrap justify-between gap-3"><div><h2 className="font-semibold">{application.candidate_name}</h2>{application.candidate_email && <p className="text-sm text-ink-600">{application.candidate_email}</p>}<p className="text-sm text-ink-600">Resume version {application.approved_resume.version_number} · {application.submitted_at ? formatDate(application.submitted_at) : "Submitted"}</p>{application.profile_sharing_enabled && <p className="mt-1 text-xs font-medium text-emerald-800">Candidate shared profile details for this job</p>}</div><Badge tone="info">{application.status.replaceAll("_", " ")}</Badge></div>{application.approved_resume.content?.redacted ? <p className="rounded-lg bg-sky-50 p-3 text-sm text-sky-900">{application.approved_resume.content.message}</p> : <div className="space-y-2">{(application.approved_resume.content?.sections || []).map((section) => <div key={section.heading}><strong className="text-sm">{section.heading}</strong>{section.items?.map((item, index) => <p key={index} className="text-sm text-ink-700">{item.text}</p>)}</div>)}</div>}<div className="flex flex-wrap gap-2"><Link className="inline-flex items-center rounded-lg border border-ink-200 px-3 py-2 text-sm font-medium text-ink-800 hover:bg-ink-50" to={`/recruiter/jobs/${job.id}/candidates/${encodeURIComponent(candidateIdentifier)}`}>Candidate details</Link>{["in_review", "interview", "rejected", "offer"].filter((status) => status !== application.status).map((status) => <Button key={status} variant="secondary" size="sm" onClick={() => changeApplicationStatus(application, status)}>Mark {status.replaceAll("_", " ")}</Button>)}</div></Card>
+          })}</section>
+        ) : tab === "ranked" ? (
           <section aria-label="Ranked candidates" className="mt-6">
             {candidates.length === 0 ? (
               <Card className="p-10 text-center">
@@ -345,13 +425,13 @@ function RecruiterJobWorkspacePage({ jobId }) {
             ) : (
               <ol className="space-y-5" aria-label="Candidates in server rank order">
                 {candidates.map((candidate, index) => (
-                  <li key={candidate.user_id}>
+                  <li key={candidate.candidate_ref ?? candidate.user_id}>
                     <RankedCandidateCard
                       candidate={candidate}
                       rank={index + 1}
                       blind={Boolean(ranked.is_blind)}
                       jobId={job.id}
-                      busy={shortlistBusyId === candidate.user_id}
+                      busy={shortlistBusyId === (candidate.candidate_ref ?? candidate.user_id)}
                       onAddToShortlist={addToShortlist}
                     />
                   </li>
