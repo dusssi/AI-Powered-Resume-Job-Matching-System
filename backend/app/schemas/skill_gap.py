@@ -8,6 +8,7 @@ explicitly so the API contract is stable and documented in OpenAPI.
 """
 
 import re
+from datetime import datetime
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
@@ -62,6 +63,12 @@ def _resource_url(value):
 SkillGapStatus = Literal["ok", "no_requirements", "job_unavailable"]
 
 
+class SkillGapAnalyzeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    job_external_id: str = Field(min_length=1, max_length=200)
+
+
 class JobRefOut(BaseModel):
     """The provider-verified reference to the analysed job."""
 
@@ -87,10 +94,23 @@ class SkillGapOut(BaseModel):
     methodology: str | None
     matched_skills: list[str]
     missing_skills: list[str]
+    underrepresented_skills: list[str]
+    skill_assessments: list["SkillAssessmentOut"] = Field(default_factory=list)
+    priority_methodology: str | None = None
     candidate_skills: list[str]
     candidate_skill_count: int
     job_skill_count: int
     summary: str
+    analysis_id: int | None = None
+    analyzed_at: datetime | None = None
+
+
+class SkillAssessmentOut(BaseModel):
+    skill: str
+    status: Literal["matched", "missing", "underrepresented"]
+    priority: Literal["high", "medium", "standard", "low"]
+    priority_reason: str
+    job_evidence: str | None
 
 
 # ---------------------------------------------------------------------

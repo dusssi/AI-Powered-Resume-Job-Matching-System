@@ -1,1215 +1,251 @@
-# AI-Powered Resume & Job Matching System
+# CareerMatch AI — AI-Powered Resume & Job Matching System
 
-An AI-powered recruitment application that analyzes candidate resumes, extracts technical skills, searches live job listings, and ranks jobs using semantic similarity and skill compatibility.
+CareerMatch AI is a full-stack recruitment and career-matching application. Candidates upload and review resumes, analyze skills, discover and save jobs, create approved job-targeted resume versions, and track applications. Recruiters manage their own job postings and review eligible applicants with application-scoped consent and blind-review controls.
 
-The system combines resume processing, AI-based skill extraction, Sentence-BERT embeddings, FAISS similarity search, skill matching, and live job discovery to provide personalized job recommendations.
+> **Project status (2026-11-11):** The implementation is in integration and release-hardening. Backend/frontend checks, disposable PostgreSQL migration checks, dependency audits, Docker image builds and a synthetic browser happy path have passed on the earlier validated code head. The full Docker Compose runtime smoke test is newly added and is awaiting its first completed CI result. This repository is **not yet approved for production release**. See [current GitHub state](docs/implementation/LATEST_GITHUB_STATE.md), [acceptance evidence](docs/implementation/ACCEPTANCE_EVIDENCE.md) and [production readiness](docs/deployment/PRODUCTION_READINESS.md).
 
----
+## Product capabilities
 
-# Current Status
+### Candidate experience
+- Candidate registration and JWT login/logout.
+- Resume PDF upload, bounded text extraction, scanned-PDF OCR and skill extraction.
+- Resume facts/conflict review with explicit candidate confirmation.
+- Resume history, job-targeted resume drafting, immutable versions and explicit approval.
+- Semantic job matching, skill compatibility and skill-gap analysis.
+- Active recruiter job discovery, saved opportunities and application tracking.
+- Application-scoped profile-sharing consent, with auditable revocation.
+- Career Copilot with bounded, allowlisted, read-only tools.
 
-## MVP Core Flow: Working ✅
+### Recruiter experience
+- Recruiter-only job posting management and ownership checks.
+- Applications and eligible candidate discovery scoped to owned postings.
+- Candidate ranking with semantic/skill explanations.
+- Blind-review masking and candidate-authored label redaction.
+- Consent-aware profile detail visibility.
+- Shortlist and application status management.
+- Recruiter activity derived from persisted application history.
 
-```text
-Register
-   ↓
-Login
-   ↓
-JWT Authentication
-   ↓
-Upload Resume
-   ↓
-PDF Text Extraction (PyMuPDF)
-   ↓
-Technical Skill Extraction
-   ↓
-Resume Storage (PostgreSQL)
-   ↓
-Resume History
-   ↓
-Select Resume
-   ↓
-Role / Job Query Generation
-   ↓
-Live Job Search (Adzuna)
-   ↓
-Sentence-BERT Embeddings
-   ↓
-FAISS Similarity Search
-   ↓
-Skill Matching
-   ↓
-Hybrid Ranking
-   ↓
-React Candidate Dashboard
-   ↓
-Logout
-```
+### Security and data integrity
+- Argon2 password hashing and server-side role resolution.
+- JWT token-version invalidation, logout revocation and single-use password-reset tokens.
+- Process-local rate limits on selected sensitive endpoints; shared rate limiting is still required for multi-worker production.
+- Candidate/recruiter ownership validation and database constraints.
+- Ordered, checksum-tracked PostgreSQL migrations with fail-closed target confirmation.
+- Read-only PostgreSQL schema and aggregate data-integrity audits.
+- Explicit resume-version approval before application/export.
+- No public recruiter/admin registration.
 
-The prototype is currently suitable for academic demonstration and viva presentation.
+## Technology stack
 
----
+| Layer | Technology |
+|---|---|
+| Frontend | React, Vite, Tailwind CSS |
+| Backend | Python 3.12, FastAPI, Uvicorn |
+| Database | PostgreSQL 16, SQLAlchemy, psycopg |
+| Resume processing | PyMuPDF, Tesseract OCR, spaCy |
+| AI matching | Sentence-BERT / Sentence-Transformers, FAISS, NumPy |
+| External jobs | Adzuna API |
+| Testing | Pytest, Vitest, Playwright |
+| Delivery | Docker, Docker Compose, Nginx, GitHub Actions |
 
-# Features
-
-## Authentication
-
-* User registration
-* User login
-* Secure password hashing using Argon2
-* JWT-based authentication
-* JWT token expiry
-* Protected frontend routes
-* Protected backend APIs
-* Logout and session clearing
-* User-specific resource access
-
-## Resume Processing
-
-* PDF resume upload
-* PDF validation
-* Resume text extraction using PyMuPDF
-* Technical skill extraction using spaCy and a controlled skill vocabulary
-* Resume storage in PostgreSQL
-* Resume metadata storage
-* Resume upload timestamp
-* Multiple resumes per user
-* Resume history
-
-## AI Job Matching
-
-* Role-oriented job query generation
-* Live job search through Adzuna
-* Sentence-BERT semantic embeddings
-* FAISS vector similarity search
-* Explicit skill compatibility scoring
-* Hybrid job ranking
-* Top-K job recommendations
-* Matched skill display
-
-## Candidate Dashboard
-
-The dashboard displays:
-
-* Uploaded resume history
-* Resume filename
-* Upload date
-* Extracted character count
-* Detected technical skills
-* Number of detected skills
-* Semantic Match
-* Skill Match
-* Hybrid Match
-* Matched Skills
-* Company
-* Job location
-* External job link
-
----
-
-# System Architecture
+## Architecture
 
 ```text
-                    ┌─────────────────────┐
-                    │      React UI       │
-                    │  Vite + Tailwind    │
-                    └──────────┬──────────┘
-                               │
-                               │ HTTP / REST
-                               ▼
-                    ┌─────────────────────┐
-                    │      FastAPI        │
-                    │       Backend       │
-                    └──────────┬──────────┘
-                               │
-             ┌─────────────────┼─────────────────┐
-             │                 │                 │
-             ▼                 ▼                 ▼
-       Authentication     Resume Engine      Job Matching
-             │                 │                 │
-             ▼                 ▼                 ▼
-           JWT             PyMuPDF          Adzuna API
-         Argon2          Skill Extraction   Sentence-BERT
-                                              FAISS
-                                                 │
-                                                 ▼
-                                           Hybrid Ranking
-                                                 │
-                                                 ▼
-                    ┌─────────────────────┐
-                    │     PostgreSQL      │
-                    │      Database       │
-                    └─────────────────────┘
+Browser (React / Vite)
+        |
+        | same-origin /api/*
+        v
+Nginx reverse proxy
+        |
+        v
+FastAPI application
+   |       |          |
+   |       |          +--> Adzuna / configured Copilot provider / SMTP
+   |       |
+   |       +--> Resume parsing, OCR, NLP, embeddings and ranking
+   |
+   +--> PostgreSQL 16
+          |-- users and roles
+          |-- resumes, facts and conflicts
+          |-- resume versions and approvals
+          |-- job postings and applications
+          |-- consent and status history
+          +-- Copilot conversations/context
 ```
 
----
-
-# Resume Processing Pipeline
+## Repository layout
 
 ```text
-Resume PDF
-    ↓
-PDF Validation
-    ↓
-PyMuPDF
-    ↓
-Text Extraction
-    ↓
-Technical Skill Extraction
-    ↓
-Resume Record
-    ↓
-PostgreSQL
+backend/
+  app/                 FastAPI routes, models, schemas and services
+  migrations/          Ordered PostgreSQL SQL migrations
+  scripts/             Migration, role-provisioning and read-only audit tools
+  tests/               Backend API/service tests
+frontend/
+  src/                 React pages, components and API services
+  nginx.conf           Production SPA and /api reverse-proxy configuration
+tests/e2e/              Playwright candidate-to-recruiter browser journey
+docs/                   Product, database, security, test and deployment records
+docker-compose.yml      Existing PostgreSQL-only local development stack
+docker-compose.app.yml  Full PostgreSQL + FastAPI + Nginx application stack
 ```
 
-The system currently supports PDF resumes.
+## Local development
 
----
+### Prerequisites
+- Python 3.12.
+- Node.js 22.22.x and npm.
+- PostgreSQL 16 (or Docker Desktop with Compose).
+- Tesseract OCR for scanned-PDF processing.
+- Git.
 
-# AI Job Matching Pipeline
+### 1. Start the local PostgreSQL development database
 
-```text
-Resume Text
-    ↓
-Role / Query Generation
-    ↓
-Live Job Search
-    ↓
-Job Descriptions
-    ↓
-Sentence-BERT Embeddings
-    ↓
-FAISS Similarity Search
-    ↓
-Skill Matching
-    ↓
-Hybrid Ranking
-    ↓
-Top Matching Jobs
+The existing `docker-compose.yml` is the PostgreSQL-only development setup:
+
+```powershell
+docker compose up -d postgres
 ```
 
----
+It exposes PostgreSQL on host port 5433 and creates the local `resume_match` database. Do not confuse this with the separate full application Compose stack.
 
-# Matching Method
+### 2. Configure backend environment
 
-The current system uses a hybrid matching score:
-
-```text
-Hybrid Score =
-0.70 × Semantic Score +
-0.30 × Skill Score
-```
-
-The semantic component captures contextual similarity between the resume and job information using normalized Sentence-BERT embeddings and FAISS inner-product (cosine) similarity. Cosine similarity can be negative; it is not inherently a 0–100 percentage.
-
-The skill component measures explicit technical skill compatibility as a proportion from 0 to 1. The two components are combined without changing their scale to produce the final hybrid ranking. The UI displays the signed numeric value as a percent-style fraction label (for example, -12% means -0.12), while decorative bars are bounded to their tracks and are not a substitute for the signed value.
-
----
-
-# Example
-
-For a machine-learning-oriented resume, the system can generate:
-
-```text
-Search role: Machine Learning Engineer
-```
-
-The system can then search live job listings and return results such as:
-
-```text
-Machine Learning Engineer
-LMES Academy
-Chennai, Tamil Nadu
-
-Hybrid Match: 47%
-```
-
-The exact job results depend on the live job data returned by the external job-search service.
-
----
-
-# Technology Stack
-
-## Backend
-
-* Python
-* FastAPI
-* Uvicorn
-* SQLAlchemy
-* Pydantic
-
-## Database
-
-* PostgreSQL
-* psycopg
-* SQLAlchemy ORM
-
-## Authentication & Security
-
-* JWT
-* python-jose
-* pwdlib
-* Argon2
-* email-validator
-* python-dotenv
-
-## Resume Processing
-
-* PyMuPDF
-* spaCy
-* Controlled Skill Vocabulary
-
-## AI / Machine Learning
-
-* Sentence-Transformers
-* Sentence-BERT
-* FAISS
-* NumPy
-
-## Job Search
-
-* Adzuna Jobs API
-
-## Frontend
-
-* React
-* Vite
-* React Router
-* Tailwind CSS
-* JavaScript
-
-## Development
-
-* Git
-* GitHub
-* Python Virtual Environment
-* Docker Compose
-
----
-
-# Project Structure
-
-```text
-AI-Powered-Resume-Job-Matching-System/
-│
-├── backend/
-│   ├── app/
-│   │   ├── ai/
-│   │   │   └── skill_extractor.py
-│   │   │
-│   │   ├── api/
-│   │   │   ├── auth.py
-│   │   │   ├── matching.py
-│   │   │   └── resume.py
-│   │   │
-│   │   ├── database/
-│   │   │   └── connection.py
-│   │   │
-│   │   ├── jobs/
-│   │   │   ├── live_job_search.py
-│   │   │   └── query_builder.py
-│   │   │
-│   │   ├── models/
-│   │   │   ├── user.py
-│   │   │   ├── resume.py
-│   │   │   └── job.py
-│   │   │
-│   │   ├── schemas/
-│   │   │   └── auth.py
-│   │   │
-│   │   ├── services/
-│   │   │   ├── auth.py
-│   │   │   └── security.py
-│   │   │
-│   │   └── main.py
-│   │
-│   ├── uploads/
-│   │   └── resumes/
-│   │
-│   └── .venv/
-│
-├── database/
-├── datasets/
-├── docs/
-│
-├── frontend/
-│   ├── src/
-│   │   ├── components/
-│   │   │   └── Navbar.jsx
-│   │   │
-│   │   ├── pages/
-│   │   │   ├── Home.jsx
-│   │   │   ├── Login.jsx
-│   │   │   ├── Register.jsx
-│   │   │   ├── UploadResume.jsx
-│   │   │   └── CandidateDashboard.jsx
-│   │   │
-│   │   ├── services/
-│   │   │   └── api.js
-│   │   │
-│   │   ├── App.jsx
-│   │   └── routes.jsx
-│   │
-│   └── package.json
-│
-├── tests/
-├── .env
-├── .gitignore
-├── docker-compose.yml
-└── README.md
-```
-
----
-
-# Database Models
-
-## User
-
-The `users` table stores candidate account information.
-
-```text
-User
-├── id
-├── name
-├── email
-├── password_hash
-└── created_at
-```
-
-Passwords are never stored as plaintext.
-
----
-
-## Resume
-
-The `resumes` table stores uploaded resume information.
-
-```text
-Resume
-├── id
-├── user_id
-├── filename
-├── file_path
-├── extracted_text
-├── skills
-└── uploaded_at
-```
-
-Each resume belongs to a specific user through `user_id`.
-
----
-
-# User-Resume Relationship
-
-```text
-User
-  │
-  ├── Resume 1
-  ├── Resume 2
-  ├── Resume 3
-  └── ...
-```
-
-A user can upload multiple resumes.
-
----
-
-# Authentication Flow
-
-The application uses JWT-based authentication.
-
-```text
-Register
-   ↓
-Password hashed using Argon2
-   ↓
-User stored in PostgreSQL
-```
-
-For login:
-
-```text
-Login
-   ↓
-Find user by email
-   ↓
-Verify password
-   ↓
-Generate JWT
-   ↓
-Return access token
-   ↓
-Frontend stores token
-```
-
-Protected API requests send:
-
-```http
-Authorization: Bearer <access_token>
-```
-
----
-
-# Security
-
-The application implements authentication and resource ownership validation.
-
-Protected resources include:
-
-```text
-POST /resumes/upload
-GET  /resumes/my
-GET  /resumes/{resume_id}
-GET  /jobs/match/{resume_id}
-```
-
-The backend identifies the current user from the JWT.
-
-Resume access is restricted using:
-
-```text
-Resume ID == Requested Resume ID
-AND
-Resume user ID == Authenticated User ID
-```
-
-This prevents one candidate from accessing another candidate's resume.
-
-The same ownership validation is performed before job matching.
-
----
-
-# Security Testing
-
-Cross-user access was explicitly tested.
-
-Example database state:
-
-```text
-User 1 → Resumes 3, 4, 5, 6
-User 5 → Resumes 7, 8
-User 6 → Resumes 9, 10, 11, 12
-```
-
-While authenticated as User 6:
-
-```text
-GET /resumes/12
-→ 200 OK
-```
-
-Own resume access succeeds.
-
-```text
-GET /resumes/8
-→ 404 Not Found
-```
-
-Another user's resume is blocked.
-
-```text
-GET /jobs/match/8
-→ 404 Not Found
-```
-
-Another user's resume cannot be used for job matching.
-
----
-
-# Frontend Route Protection
-
-The React application uses a protected route component.
-
-Protected pages:
-
-```text
-/dashboard
-/upload-resume
-```
-
-The flow is:
-
-```text
-User visits protected page
-        ↓
-Check access_token
-        ↓
-     Token exists?
-       /      \
-     Yes       No
-      ↓         ↓
-   Allow      /login
-```
-
----
-
-# Frontend Authentication State
-
-When the user logs in successfully, the frontend stores:
-
-```text
-access_token
-user information
-```
-
-When the user logs out:
-
-```text
-access_token → removed
-user → removed
-```
-
-The user is then redirected to:
-
-```text
-/login
-```
-
----
-
-# API Endpoints
-
-## Root
-
-```http
-GET /
-```
-
-Returns a basic API status message.
-
----
-
-# Authentication
-
-## Register
-
-```http
-POST /auth/register
-```
-
-Request body:
-
-```json
-{
-  "name": "Dushyant",
-  "email": "example@email.com",
-  "password": "Test@123"
-}
-```
-
----
-
-## Login
-
-```http
-POST /auth/login
-```
-
-Request body:
-
-```json
-{
-  "email": "example@email.com",
-  "password": "Test@123"
-}
-```
-
-Successful login returns:
-
-```json
-{
-  "message": "Login successful.",
-  "user_id": 1,
-  "name": "Dushyant",
-  "email": "example@email.com",
-  "access_token": "...",
-  "token_type": "bearer"
-}
-```
-
----
-
-# Resume APIs
-
-## Upload Resume
-
-```http
-POST /resumes/upload
-```
-
-Requires:
-
-```http
-Authorization: Bearer <access_token>
-```
-
-Currently accepts PDF resumes.
-
----
-
-## Get My Resumes
-
-```http
-GET /resumes/my
-```
-
-Requires authentication.
-
-Returns resumes belonging only to the authenticated user.
-
-Example:
-
-```json
-{
-  "user_id": 6,
-  "results_count": 2,
-  "resumes": [
-    {
-      "resume_id": 12,
-      "filename": "resume.pdf",
-      "skills": [
-        "Python",
-        "Machine Learning"
-      ],
-      "extracted_characters": 2500,
-      "uploaded_at": "..."
-    }
-  ]
-}
-```
-
----
-
-## Resume Details
-
-```http
-GET /resumes/{resume_id}
-```
-
-Requires authentication.
-
-Returns resume metadata and extracted skills only when the resume belongs to the authenticated user.
-
----
-
-# Job Matching API
-
-```http
-GET /jobs/match/{resume_id}?top_k=5
-```
-
-Requires authentication.
-
-`top_k` currently supports:
-
-```text
-Minimum: 1
-Maximum: 20
-Default: 5
-```
-
-Returns ranked live job matches.
-
----
-
-# Swagger Documentation
-
-When the backend is running:
-
-```text
-http://127.0.0.1:8000/docs
-```
-
-OpenAPI specification:
-
-```text
-http://127.0.0.1:8000/openapi.json
-```
-
----
-
-# Environment Variables
-
-Create a `.env` file in the project root.
+Create a private project-root `.env` file. Example values for the existing local development database:
 
 ```env
+DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5433/resume_match
+JWT_SECRET_KEY=replace-with-a-unique-random-secret-at-least-32-characters
 ADZUNA_APP_ID=your_adzuna_app_id
 ADZUNA_APP_KEY=your_adzuna_app_key
-
-DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5433/resume_match
-
-JWT_SECRET_KEY=your_long_random_secret
 ```
 
-The `.env` file contains sensitive configuration and must not be committed to Git.
+Generate a strong JWT secret. Do not commit `.env`, API credentials or database passwords. Password-reset delivery requires the SMTP configuration documented in [PASSWORD_RECOVERY_CONFIGURATION.md](docs/PASSWORD_RECOVERY_CONFIGURATION.md).
 
-The repository includes `.env` in `.gitignore`.
+### 3. Install and start the backend
 
----
-
-# Backend Setup
-
-From the project root:
+From the repository root (PowerShell):
 
 ```powershell
-cd E:\Projects\AI-Powered-Resume-Job-Matching-System
-```
-
-Activate the backend virtual environment:
-
-```powershell
-.\backend\.venv\Scripts\Activate.ps1
-```
-
-Install the declared backend dependencies from the repository root:
-
-```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 python -m pip install -r backend/requirements.txt
+python -m pip install pytest
+$env:PYTHONPATH = "backend"
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-For tests, also install:
+API root: `http://127.0.0.1:8000/`
+
+Swagger UI: `http://127.0.0.1:8000/docs`
+
+### 4. Apply migrations only to a fresh, explicitly named database
+
+The migration runner intentionally refuses a populated database with no migration ledger. For a new empty local database, set the exact expected database name before running it:
 
 ```powershell
-python -m pip install -r backend/requirements-dev.txt
+$env:CAREERMATCH_MIGRATIONS_ALLOW_APPLY = "1"
+$env:CAREERMATCH_MIGRATIONS_EXPECTED_DATABASE = "resume_match"
+try {
+    python backend\scripts\apply_migrations.py
+}
+finally {
+    Remove-Item Env:CAREERMATCH_MIGRATIONS_ALLOW_APPLY -ErrorAction SilentlyContinue
+    Remove-Item Env:CAREERMATCH_MIGRATIONS_EXPECTED_DATABASE -ErrorAction SilentlyContinue
+}
 ```
 
----
+The database name must match the name in `DATABASE_URL`. The example assumes `resume_match` is a newly created empty database. If that local database already contains tables without a valid migration ledger, stop: do not try to repair it by running migrations. Create a separate empty development database and point `DATABASE_URL` to it, or follow the isolated legacy-adoption process. This command is only for a newly created empty database or a database with a valid existing migration ledger. Do not use it to adopt the older restored audit database or any production database.
 
-# Running the Backend
+### 5. Install and start the frontend
 
-From the project root:
+In a second terminal:
 
 ```powershell
-.\backend\.venv\Scripts\Activate.ps1
-```
-
-Then:
-
-```powershell
-python -m uvicorn backend.app.main:app --reload
-```
-
-Backend:
-
-```text
-http://127.0.0.1:8000
-```
-
-Swagger:
-
-```text
-http://127.0.0.1:8000/docs
-```
-
----
-
-# Running the Frontend
-
-Open a second terminal:
-
-```powershell
-cd E:\Projects\AI-Powered-Resume-Job-Matching-System\frontend
-```
-
-Install dependencies if required:
-
-```powershell
-npm install
-```
-
-Start the development server:
-
-```powershell
+cd frontend
+npm ci
 npm run dev
 ```
 
-Frontend:
+Frontend: `http://localhost:5173`
 
-```text
-http://localhost:5173
-```
+The Vite development server proxies same-origin `/api` requests to FastAPI at `http://127.0.0.1:8000` by default. Set `API_PROXY_TARGET` if your local API runs elsewhere.
 
----
+## Full-stack Docker Compose
 
-# Frontend Flow
+For the full PostgreSQL + FastAPI + Nginx application stack, use the separate deployment file:
 
-```text
-Home
-  ↓
-Register
-  ↓
-Login
-  ↓
-JWT Stored
-  ↓
-Upload Resume
-  ↓
-Resume Processing
-  ↓
-Dashboard
-  ↓
-Resume History
-  ↓
-Select Resume
-  ↓
-AI Job Matching
-  ↓
-Live Job Results
-  ↓
-Logout
-```
-
----
-
-# Development Commands
-
-## Project Navigation
+1. Copy `docker-compose.app.env.example` to `.env.app`.
+2. Generate two independent random hex secrets and place them in `.env.app` as `POSTGRES_PASSWORD` and `JWT_SECRET_KEY`.
+3. Start the stack:
 
 ```powershell
-cd E:\Projects\AI-Powered-Resume-Job-Matching-System
+docker compose --env-file .env.app -f docker-compose.app.yml config --quiet
+docker compose --env-file .env.app -f docker-compose.app.yml up -d --build --wait
 ```
 
-## Activate Backend Environment
+Open `http://localhost:8080`. Nginx serves the React app and forwards `/api/*` to FastAPI. PostgreSQL and FastAPI are internal to the Compose network by default. Ordinary shutdown preserves both database and resume-upload volumes:
 
 ```powershell
-.\backend\.venv\Scripts\Activate.ps1
+docker compose --env-file .env.app -f docker-compose.app.yml down
 ```
 
-## Inspect Backend
+Read [Docker Compose deployment](docs/deployment/DOCKER_COMPOSE_DEPLOYMENT.md) before running it. Do not use `down --volumes` for an ordinary stop.
 
+## Testing
+
+### Backend
 ```powershell
-Get-ChildItem backend
-Get-ChildItem backend\app
-Get-ChildItem backend\app\models
-Get-ChildItem backend\app\api
+$env:PYTHONPATH = "backend"
+python -m pytest backend/tests -q
 ```
 
-## Inspect Frontend
-
+### Frontend
 ```powershell
-Get-ChildItem frontend\src
+cd frontend
+npm ci
+npm run lint
+npm test -- --passWithNoTests
+npm run build
 ```
 
-## Read Files
+### Browser E2E
+The Playwright workflow exercises a synthetic candidate-to-recruiter journey against a disposable PostgreSQL database and production frontend preview. Follow [Browser E2E testing](docs/BROWSER_E2E_TESTING.md). Never point E2E tests at a database containing real candidate data.
 
-```powershell
-Get-Content backend\app\api\resume.py
-Get-Content backend\app\api\matching.py
-Get-Content backend\app\api\auth.py
-Get-Content backend\app\services\auth.py
-Get-Content backend\app\services\security.py
-Get-Content backend\app\database\connection.py
-```
+### CI
+GitHub Actions validates backend tests, frontend lint/tests/build, PostgreSQL migration/audit scripts, dependency security and Docker image builds. A Docker Compose runtime smoke test has now been added to validate the full Nginx-to-FastAPI path and migration startup. Only the result on the current PR head counts as current evidence.
 
-Frontend:
+## Database safety and legacy adoption
 
-```powershell
-Get-Content frontend\src\services\api.js
-Get-Content frontend\src\pages\Login.jsx
-Get-Content frontend\src\pages\Register.jsx
-Get-Content frontend\src\pages\CandidateDashboard.jsx
-Get-Content frontend\src\components\Navbar.jsx
-Get-Content frontend\src\routes.jsx
-```
+The older restored database snapshot is missing the current migration ledger and contains material schema drift. It is **not ready for automatic adoption**. See:
+- [Schema reconciliation](docs/database/SCHEMA_RECONCILIATION.md)
+- [Migration readiness](docs/database/MIGRATION_READINESS.md)
+- [Implementation backlog](docs/implementation/IMPLEMENTATION_BACKLOG.md)
 
-## Edit Files
+Do not run the fresh-database migration chain against the populated legacy snapshot. Do not fabricate migration-ledger rows, drop/recreate the database, delete Docker volumes or change retention/deletion behavior without a reviewed plan and explicit approval.
 
-```powershell
-notepad backend\app\api\auth.py
-notepad backend\app\api\resume.py
-notepad backend\app\services\security.py
-notepad frontend\src\services\api.js
-notepad frontend\src\pages\Login.jsx
-notepad frontend\src\pages\Register.jsx
-```
+## Release status
 
----
+**Not yet production-ready.** Remaining gates include:
+- Current-head CI including Docker Compose runtime smoke.
+- Legacy database backup/restore reconciliation and isolated migration rehearsal.
+- Full negative authorization, consent and blind-review acceptance.
+- Live SMTP, Adzuna and Copilot integration verification where credentials are available.
+- Responsive and accessibility acceptance.
+- Production secrets, TLS, shared rate limiting, monitoring, private storage and backup/restore controls.
+- Approved retention and deletion policy.
 
-# Authentication Testing Commands
+See [acceptance evidence](docs/implementation/ACCEPTANCE_EVIDENCE.md), [security audit](docs/SECURITY_AUDIT.md), [production security checklist](docs/security/PRODUCTION_SECURITY_CHECKLIST.md) and [production readiness](docs/deployment/PRODUCTION_READINESS.md).
 
-Check JWT installation:
+## Active implementation branch
 
-```powershell
-python -c "from jose import jwt; print('JWT: OK')"
-```
+`test/browser-e2e-and-frontend-integration-2026-11-10`
 
-Check password hashing:
+Pull request: [#59 — Browser E2E and frontend integration](https://github.com/dusssi/AI-Powered-Resume-Job-Matching-System/pull/59)
 
-```powershell
-python -c "from pwdlib import PasswordHash; print('Password hashing: OK')"
-```
+The stacked PR order remains #53 → #54 → #58 → #59. Keep the stack unmerged until all required checks and owner acceptance gates are reviewed.
 
-Test password hashing:
 
-```powershell
-python -c "from backend.app.services.security import hash_password, verify_password; h=hash_password('Test@123'); print('Password:', verify_password('Test@123',h))"
-```
+## Greenhouse ATS integration
 
-Test JWT creation:
-
-```powershell
-python -c "from backend.app.services.security import create_access_token; t=create_access_token(6,'test@example.com'); print('JWT: OK'); print(t[:30] + '...')"
-```
-
-Test JWT decoding:
-
-```powershell
-python -c "from backend.app.services.security import create_access_token, decode_access_token; t=create_access_token(6,'test@example.com'); print(decode_access_token(t))"
-```
-
-Check database configuration:
-
-```powershell
-python -c "from backend.app.database.connection import engine; print('DATABASE: OK')"
-```
-
----
-
-# Database Inspection
-
-Inspect stored resumes:
-
-```powershell
-python -c "from backend.app.database.connection import SessionLocal; from backend.app.models.resume import Resume; db=SessionLocal(); print([(r.id, r.user_id, r.filename) for r in db.query(Resume).order_by(Resume.id).all()]); db.close()"
-```
-
----
-
-# Git
-
-The project currently uses the:
-
-```text
-develop
-```
-
-branch.
-
-Check current branch:
-
-```powershell
-git branch
-```
-
-Check repository status:
-
-```powershell
-git status
-```
-
-Stage changes:
-
-```powershell
-git add backend frontend
-```
-
-Or stage all project changes:
-
-```powershell
-git add .
-```
-
-Commit:
-
-```powershell
-git commit -m "Your commit message"
-```
-
-Push:
-
-```powershell
-git push -u origin develop
-```
-
-Check whether `.env` is ignored:
-
-```powershell
-git check-ignore -v .env
-```
-
-Check whether `.env` is tracked:
-
-```powershell
-git ls-files .env
-```
-
-`.env` should produce no output from:
-
-```powershell
-git ls-files .env
-```
-
----
-
-# Git Safety
-
-Sensitive configuration is stored in:
-
-```text
-.env
-```
-
-The repository ignores it using:
-
-```gitignore
-.env
-*.env
-```
-
-Never commit:
-
-* Database passwords
-* JWT secrets
-* Adzuna credentials
-* API keys
-* Other private credentials
-
-For GitHub, a safe `.env.example` file can be provided instead.
-
----
-
-# Current MVP Verification
-
-The following functionality has been manually tested:
-
-```text
-Registration                         ✅
-Login                                ✅
-Argon2 password hashing              ✅
-JWT generation                       ✅
-JWT validation                       ✅
-Frontend JWT storage                 ✅
-Protected frontend routes            ✅
-Logout                               ✅
-Protected resume upload              ✅
-Resume ownership validation          ✅
-Job matching ownership validation    ✅
-PDF text extraction                  ✅
-Technical skill extraction           ✅
-Resume history                       ✅
-Candidate dashboard                  ✅
-Live job matching                    ✅
-Semantic matching                    ✅
-Skill matching                       ✅
-Hybrid ranking                       ✅
-Environment configuration            ✅
-.env Git protection                  ✅
-Git commit / push                    ✅
-```
-
----
-
-# Cross-User Authorization Test
-
-The system was tested using multiple users and resumes.
-
-Example:
-
-```text
-User 1
-├── Resume 3
-├── Resume 4
-├── Resume 5
-└── Resume 6
-
-User 5
-├── Resume 7
-└── Resume 8
-
-User 6
-├── Resume 9
-├── Resume 10
-├── Resume 11
-└── Resume 12
-```
-
-When authenticated as User 6:
-
-```text
-Own Resume
-GET /resumes/12
-→ 200 OK
-```
-
-Another user's resume:
-
-```text
-GET /resumes/8
-→ 404 Not Found
-```
-
-Another user's job matching:
-
-```text
-GET /jobs/match/8
-→ 404 Not Found
-```
-
-This verifies that resume resources and job matching are restricted to the authenticated user's own data.
-
----
-
-# Current Prototype Limitations
-
-The current system is an academic MVP/prototype and is not yet intended to be considered a production deployment.
-
-Current limitations include:
-
-* PDF is currently the supported resume format.
-* Job data depends on live external job-search availability.
-* AI model loading may generate unauthenticated Hugging Face warnings.
-* Development configuration is currently optimized for local execution.
-* Production deployment infrastructure is not yet configured.
-* Automated test coverage is still limited.
-* Production monitoring and logging are not yet implemented.
-* Rate limiting is not yet implemented.
-* Additional production-level security hardening is planned.
-
----
-
-# Project Status
-
-The project currently provides a functional end-to-end MVP covering:
-
-- User registration and authentication
-- JWT-based authorization
-- Resume upload and processing
-- Technical skill extraction
-- PostgreSQL data persistence
-- Resume history
-- User-specific resume access
-- Live job search
-- AI-based job matching
-- Semantic similarity
-- Skill compatibility scoring
-- Hybrid job ranking
-- Candidate dashboard
-- Protected frontend routes
-
-The system is currently implemented as an academic MVP and can be extended with additional production, testing, deployment, and performance features.
-
----
-
-# Future Development
-
-Planned improvements include:
-
-- Advanced resume management
-- Improved job filtering
-- Better recommendation explanations
-- Improved matching accuracy
-- Automated API and unit testing
-- Enhanced UI/UX
-- Production deployment
-- Monitoring and logging
-- Rate limiting
-- Performance optimization
-- Additional security hardening
-
----
-
-# License
-
-This project is developed as an academic project.
-
-The current version represents a functional MVP for academic demonstration and further development.
+The recruiter Integration Center is available at `/recruiter/integrations`. It supports read-only Greenhouse Harvest v3 synchronization for public/live job posts, external candidate IDs and application status metadata. Configure `GREENHOUSE_CLIENT_ID`, `GREENHOUSE_CLIENT_SECRET` and (where required) `GREENHOUSE_AUTHORIZING_USER_ID` in the private backend environment. Candidate PII is not imported by the sync flow. External candidate export remains disabled until candidate-specific consent, recruiter confirmation, approved resume attachment handling and idempotent write reconciliation are implemented. See [Greenhouse Harvest v3 integration](docs/integrations/GREENHOUSE_HARVEST_V3.md) and [requirements traceability](docs/implementation/REQUIREMENTS_TRACEABILITY.md).

@@ -91,7 +91,7 @@ export default function ShortlistEntryCard({
             </p>
           </div>
           <Link
-            to={`/recruiter/jobs/${jobId}/candidates/${entry.candidate_user_id}`}
+            to={`/recruiter/jobs/${jobId}/candidates/${entry.candidate_ref ?? entry.candidate_user_id}`}
             className="text-sm font-medium text-brand-700 hover:text-brand-800"
           >
             Open profile

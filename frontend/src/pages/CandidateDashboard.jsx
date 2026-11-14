@@ -1,12 +1,16 @@
 import { useEffect, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router-dom"
 import SkillGapPanel from "../components/SkillGapPanel"
+import ActivityFeed from "../components/ActivityFeed"
 import Field from "../components/ui/Field"
 import Select from "../components/ui/Select"
 import {
   getMatchedJobs,
   getMyResumes,
   getResume,
+  getOpenApplicationJobs,
+  getCandidateApplications,
+  saveCandidateOpportunity,
 } from "../services/api"
 import { formatScore, scoreBarWidth } from "../utils/scores"
 import { safeExternalUrl } from "../utils/externalLinks"
@@ -22,6 +26,12 @@ function CandidateDashboard() {
   const [resume, setResume] = useState(null)
   const [resumes, setResumes] = useState([])
   const [jobs, setJobs] = useState([])
+  const [openJobs, setOpenJobs] = useState([])
+  const [savedOpenJobIds, setSavedOpenJobIds] = useState([])
+  const [savingOpenJobId, setSavingOpenJobId] = useState(null)
+  const [discoveryLoading, setDiscoveryLoading] = useState(true)
+  const [discoveryError, setDiscoveryError] = useState("")
+  const [discoveryRetryKey, setDiscoveryRetryKey] = useState(0)
   const [searchQuery, setSearchQuery] = useState("")
 
   const [loading, setLoading] = useState(true)
@@ -32,7 +42,55 @@ function CandidateDashboard() {
   const [topK, setTopK] = useState(5)
   const [historyRetryKey, setHistoryRetryKey] = useState(0)
   const [dashboardRetryKey, setDashboardRetryKey] = useState(0)
+  const [activity, setActivity] = useState([])
+  const [activityLoading, setActivityLoading] = useState(true)
+  const [activityError, setActivityError] = useState("")
+  const [activityRetryKey, setActivityRetryKey] = useState(0)
 
+
+  // Load active recruiter-posted opportunities independently of resume matching.
+  // Candidates can save these roles before uploading or tailoring a resume.
+  useEffect(() => {
+    let active = true
+    async function loadOpenJobs() {
+      try {
+        setDiscoveryLoading(true)
+        setDiscoveryError("")
+        const [data, savedData] = await Promise.all([
+          getOpenApplicationJobs(),
+          getCandidateApplications({ status: "saved" }),
+        ])
+        if (active) {
+          setOpenJobs(Array.isArray(data) ? data : [])
+          setSavedOpenJobIds((savedData || []).filter((item) => item.job_posting_id != null).map((item) => Number(item.job_posting_id)))
+        }
+      } catch (err) {
+        if (active) setDiscoveryError(err.message || "Failed to load open opportunities.")
+      } finally {
+        if (active) setDiscoveryLoading(false)
+      }
+    }
+    loadOpenJobs()
+    return () => { active = false }
+  }, [discoveryRetryKey])
+
+  const handleSaveOpenJob = async (job) => {
+    try {
+      setSavingOpenJobId(job.job_posting_id)
+      setDiscoveryError("")
+      await saveCandidateOpportunity({ jobPostingId: job.job_posting_id })
+      setSavedOpenJobIds((current) => current.includes(job.job_posting_id) ? current : [...current, job.job_posting_id])
+    } catch (err) {
+      setDiscoveryError(err.message || "Could not save this opportunity.")
+    } finally {
+      setSavingOpenJobId(null)
+    }
+  }
+
+  const retryDiscovery = () => {
+    setDiscoveryLoading(true)
+    setDiscoveryRetryKey((current) => current + 1)
+  }
 
   // Load resume history
   useEffect(() => {
@@ -56,6 +114,47 @@ function CandidateDashboard() {
     loadResumeHistory()
   }, [historyRetryKey])
 
+
+  // Build a real candidate activity feed from persisted application history.
+  useEffect(() => {
+    let active = true
+    getCandidateApplications({ limit: 50 })
+      .then((applications) => {
+        if (!active) return
+        const labels = {
+          saved: "Opportunity saved",
+          applied: "Application submitted",
+          submitted: "Application submitted",
+          assessment: "Assessment stage",
+          in_review: "Application in review",
+          interview: "Interview stage",
+          offer: "Offer received",
+          rejected: "Application declined",
+          withdrawn: "Application withdrawn",
+        }
+        const events = (Array.isArray(applications) ? applications : []).flatMap((application) => {
+          const history = Array.isArray(application.status_history) && application.status_history.length
+            ? application.status_history
+            : [{ status: application.status, changed_at: application.last_activity_at || application.updated_at || application.submitted_at }]
+          return history.map((event, index) => {
+            const status = event?.status || application.status
+            const company = application.job_company ? ` · ${application.job_company}` : ""
+            return {
+              id: `${application.id}-${event?.changed_at || index}`,
+              title: labels[status] || "Application updated",
+              description: `${application.job_title || "Saved opportunity"}${company}`,
+              timestamp: event?.changed_at || application.last_activity_at || application.updated_at || application.submitted_at,
+            }
+          })
+        }).sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime())
+        setActivity(events.slice(0, 8))
+      })
+      .catch((err) => {
+        if (active) setActivityError(err.message || "Unable to load recent activity.")
+      })
+      .finally(() => { if (active) setActivityLoading(false) })
+    return () => { active = false }
+  }, [activityRetryKey])
 
   // Load selected resume + job matches
   useEffect(() => {
@@ -98,6 +197,12 @@ function CandidateDashboard() {
 
   const handleResumeSelect = (id) => {
     navigate(`/dashboard?resume_id=${id}`)
+  }
+
+  const retryActivity = () => {
+    setActivityLoading(true)
+    setActivityError("")
+    setActivityRetryKey((current) => current + 1)
   }
 
   const retryHistory = () => {
@@ -381,6 +486,62 @@ function CandidateDashboard() {
 
         </section>
 
+
+        <div className="mb-10">
+          <ActivityFeed
+            title="Recent activity"
+            items={activity}
+            loading={activityLoading}
+            error={activityError}
+            onRetry={retryActivity}
+            emptyMessage="Your saved opportunities and application status changes will appear here."
+          />
+        </div>
+
+        {/* Resume-independent job discovery */}
+        <section className="mb-10 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+            <div>
+              <p className="text-sm font-semibold uppercase tracking-wide text-gray-500">Explore opportunities</p>
+              <h2 className="mt-1 text-2xl font-bold text-gray-950">Open roles from recruiters</h2>
+              <p className="mt-2 text-sm text-gray-600">Save a role now. You can prepare and approve its job-specific resume later.</p>
+            </div>
+            <button type="button" onClick={() => navigate("/applications")} className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">View saved opportunities</button>
+          </div>
+
+          {discoveryError && <div role="alert" className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800"><span>{discoveryError}</span><button type="button" onClick={retryDiscovery} className="rounded-md border border-red-300 px-3 py-2 font-semibold hover:bg-red-100">Try again</button></div>}
+          {discoveryLoading ? (
+            <p role="status" className="mt-5 text-sm text-gray-500">Loading open roles…</p>
+          ) : !discoveryError && openJobs.length === 0 ? (
+            <p className="mt-5 rounded-xl bg-gray-50 p-5 text-sm text-gray-600">No active recruiter postings are available right now.</p>
+          ) : !discoveryError && (
+            <div className="mt-5 grid gap-4 md:grid-cols-2">
+              {openJobs.map((job) => {
+                const saved = savedOpenJobIds.includes(job.job_posting_id)
+                return (
+                  <article key={job.job_posting_id} className="rounded-xl border border-gray-200 p-5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <h3 className="font-semibold text-gray-950">{job.title}</h3>
+                        <p className="mt-1 text-sm text-gray-600">{job.company || "Company"}{job.location ? ` · ${job.location}` : ""}</p>
+                      </div>
+                      <span className="shrink-0 rounded-full bg-green-50 px-2.5 py-1 text-xs font-semibold text-green-800">Open</span>
+                    </div>
+                    <div className="mt-3 flex flex-wrap gap-2 text-xs text-gray-600">
+                      {job.work_mode && <span className="rounded-full bg-gray-100 px-2.5 py-1">{job.work_mode}</span>}
+                      {job.employment_type && <span className="rounded-full bg-gray-100 px-2.5 py-1">{job.employment_type}</span>}
+                    </div>
+                    {job.required_skills?.length > 0 && <p className="mt-3 line-clamp-2 text-sm text-gray-600">Skills: {job.required_skills.join(", ")}</p>}
+                    {job.description && <p className="mt-3 line-clamp-3 text-sm leading-6 text-gray-500">{job.description}</p>}
+                    <button type="button" disabled={saved || savingOpenJobId === job.job_posting_id} onClick={() => handleSaveOpenJob(job)} className="mt-4 w-full rounded-lg bg-gray-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-300">
+                      {saved ? "Saved to applications" : savingOpenJobId === job.job_posting_id ? "Saving…" : "Save opportunity"}
+                    </button>
+                  </article>
+                )
+              })}
+            </div>
+          )}
+        </section>
 
         {/* No Resume Selected */}
         {!resumeId && resumes.length > 0 && (

@@ -21,6 +21,8 @@ vi.mock("./services/recruiterService", async (importOriginal) => ({
   getJobPosting: vi.fn(),
   getRankedCandidates: vi.fn(),
   listShortlist: vi.fn(),
+  getRecruiterAnalytics: vi.fn(),
+  getRecruiterActivity: vi.fn(),
 }))
 
 const recruiterUser = {
@@ -47,6 +49,14 @@ beforeEach(() => {
   localStorage.setItem("access_token", "test-jwt")
   localStorage.setItem("user", JSON.stringify(candidateUser))
   recruiter.listJobPostings.mockResolvedValue([])
+  recruiter.getRecruiterActivity.mockResolvedValue([])
+  recruiter.getRecruiterAnalytics.mockResolvedValue({
+    generated_at: "2026-11-08T12:00:00Z",
+    jobs: { total: 0, active: 0 },
+    applications: { total: 0, by_status: {} },
+    shortlist: { total: 0, by_status: {} },
+    definitions: { jobs: "Jobs", applications: "Applications", shortlist: "Shortlist" },
+  })
 })
 
 describe("recruiter route access", () => {
@@ -90,6 +100,26 @@ describe("recruiter route access", () => {
     expect(recruiter.listJobPostings).toHaveBeenCalledTimes(1)
     expect(screen.getAllByRole("link", { name: "Workspace" }).length).toBeGreaterThan(0)
     expect(screen.getByRole("link", { name: "Candidates" })).toBeTruthy()
+    visit("/")
+  })
+
+  it("renders the standalone analytics route for an authoritative recruiter", async () => {
+    localStorage.setItem("user", JSON.stringify(recruiterUser))
+    getCurrentUser.mockResolvedValueOnce(recruiterUser)
+    recruiter.getRecruiterAnalytics.mockResolvedValueOnce({
+      generated_at: "2026-11-08T12:00:00Z",
+      jobs: { total: 2, active: 1 },
+      applications: { total: 0, by_status: {} },
+      shortlist: { total: 0, by_status: {} },
+      definitions: { jobs: "Jobs", applications: "Applications", shortlist: "Shortlist" },
+    })
+    visit("/recruiter/analytics")
+    render(<AppRoutes />)
+
+    expect(await screen.findByRole("heading", { name: "Operational analytics" })).toBeTruthy()
+    expect(screen.getAllByRole("link", { name: "Analytics" }).some((link) => link.getAttribute("aria-current") === "page")).toBe(true)
+    expect(screen.getAllByRole("link", { name: "Workspace" }).some((link) => link.getAttribute("aria-current") === "page")).toBe(false)
+    expect(recruiter.getRecruiterAnalytics).toHaveBeenCalledTimes(1)
     visit("/")
   })
 

@@ -41,6 +41,7 @@ from backend.app.database.connection import (  # noqa: E402
     engine,
 )
 from backend.app.models import Resume, User  # noqa: E402
+from backend.app.services.rate_limit import auth_rate_limiter  # noqa: E402
 
 assert engine.url.get_backend_name() == "sqlite", (
     "Tests must run against SQLite only."
@@ -63,6 +64,12 @@ def _cleanup_test_database():
     yield
     engine.dispose()
     shutil.rmtree(_TEST_DB_DIR, ignore_errors=True)
+
+
+@pytest.fixture(autouse=True)
+def _reset_auth_rate_limits():
+    auth_rate_limiter.clear()
+    yield
 
 
 @pytest.fixture(autouse=True)

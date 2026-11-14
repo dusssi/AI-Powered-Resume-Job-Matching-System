@@ -33,6 +33,7 @@ const gapOk = {
   methodology: "Job skills were detected in the job description using the application's controlled skill vocabulary.",
   matched_skills: ["python", "sql"],
   missing_skills: ["docker", "kubernetes"],
+  underrepresented_skills: [],
   candidate_skills: ["Python", "SQL", "Git"],
   candidate_skill_count: 3,
   job_skill_count: 4,

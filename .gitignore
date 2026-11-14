@@ -2,7 +2,12 @@ node_modules/
 __pycache__/
 .venv/
 .env
+frontend/.env.local
+frontend/.env.*.local
 *.pyc
 backend/uploads/
 
 .freebuff/
+
+# Private full-stack Compose secrets
+.env.app

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { bootstrapSupabaseUser, getCurrentUser, getMatchedJobs, getMyResumes, getResume, uploadResume } from "./api"
+import { getCurrentUser, getMatchedJobs, getMyResumes, getResume, loginUser, registerUser, uploadResume } from "./api"
 
 function reply(body, status = 200, raw = false) {
   return {
@@ -16,13 +16,20 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock)
 })
 
-describe("Supabase-backed API client", () => {
-  it("bootstraps the app identity with the Supabase bearer token", async () => {
-    await bootstrapSupabaseUser("supabase-jwt", "Candidate")
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/auth/supabase/bootstrap")
+describe("local JWT API client", () => {
+  it("registers candidates without sending role metadata", async () => {
+    await registerUser({ name: "Candidate", email: "candidate@example.test", password: "password" })
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/auth/register")
     expect(fetchMock.mock.calls[0][1].method).toBe("POST")
-    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe("Bearer supabase-jwt")
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ name: "Candidate" })
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      name: "Candidate", email: "candidate@example.test", password: "password",
+    })
+  })
+
+  it("logs in through the local JWT endpoint", async () => {
+    await loginUser({ email: "candidate@example.test", password: "password" })
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/auth/login")
+    expect(fetchMock.mock.calls[0][1].method).toBe("POST")
   })
 
   it("keeps resume upload, history, detail, and matching endpoints", async () => {

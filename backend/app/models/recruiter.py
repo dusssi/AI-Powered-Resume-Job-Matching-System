@@ -62,6 +62,9 @@ class JobPosting(Base):
     required_skills: Mapped[list] = mapped_column(
         JSON, default=list, nullable=False
     )
+    preferred_skills: Mapped[list] = mapped_column(
+        JSON, default=list, nullable=False
+    )
 
     company: Mapped[str | None] = mapped_column(String(200))
     location: Mapped[str | None] = mapped_column(String(200))

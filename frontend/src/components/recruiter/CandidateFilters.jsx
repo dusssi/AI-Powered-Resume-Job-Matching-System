@@ -17,10 +17,11 @@ const EMPTY_FILTERS = {
   domain: "",
 }
 
-function cleanFilters(filters) {
+function cleanFilters(filters, blind) {
   const cleaned = {}
 
-  for (const key of ["q", "skill", "location", "domain"]) {
+  const allowedKeys = blind ? ["skill"] : ["q", "skill", "location", "domain"]
+  for (const key of allowedKeys) {
     const value = filters[key].trim()
     if (value) cleaned[key] = value
   }
@@ -32,7 +33,7 @@ function cleanFilters(filters) {
   return cleaned
 }
 
-function RecruiterCandidateFilters({ busy = false, onApply }) {
+function RecruiterCandidateFilters({ busy = false, blind = false, onApply }) {
   const [filters, setFilters] = useState(EMPTY_FILTERS)
 
   function update(field, value) {
@@ -41,7 +42,7 @@ function RecruiterCandidateFilters({ busy = false, onApply }) {
 
   function handleSubmit(event) {
     event.preventDefault()
-    onApply(cleanFilters(filters))
+    onApply(cleanFilters(filters, blind))
   }
 
   function handleReset() {
@@ -52,12 +53,15 @@ function RecruiterCandidateFilters({ busy = false, onApply }) {
   return (
     <form onSubmit={handleSubmit} className="space-y-5" aria-busy={busy || undefined}>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <Field label="Search" hint="Name, headline, location or skill.">
+        <Field
+          label="Search"
+          hint={blind ? "Unavailable during blind review." : "Search submitted application text."}
+        >
           <Input
             type="search"
             value={filters.q}
             onChange={(event) => update("q", event.target.value)}
-            disabled={busy}
+            disabled={busy || blind}
             placeholder="e.g. backend engineer"
           />
         </Field>
@@ -71,20 +75,23 @@ function RecruiterCandidateFilters({ busy = false, onApply }) {
           />
         </Field>
 
-        <Field label="Location">
+        <Field label="Location" hint="Unavailable until candidate profile sharing is configured.">
           <Input
             value={filters.location}
             onChange={(event) => update("location", event.target.value)}
-            disabled={busy}
+            disabled
             placeholder="City, state or country"
           />
         </Field>
 
-        <Field label="Experience level">
+        <Field
+          label="Experience level"
+          hint="Unavailable until candidate profile sharing is configured."
+        >
           <Select
             value={filters.experienceLevel}
             onChange={(event) => update("experienceLevel", event.target.value)}
-            disabled={busy}
+            disabled
           >
             <option value="">Any experience level</option>
             {EXPERIENCE_LEVEL_OPTIONS.map((option) => (
@@ -93,11 +100,14 @@ function RecruiterCandidateFilters({ busy = false, onApply }) {
           </Select>
         </Field>
 
-        <Field label="Preferred domain">
+        <Field
+          label="Preferred domain"
+          hint="Unavailable until candidate profile sharing is configured."
+        >
           <Select
             value={filters.domain}
             onChange={(event) => update("domain", event.target.value)}
-            disabled={busy}
+            disabled
           >
             <option value="">Any domain</option>
             {DOMAIN_OPTIONS.map((option) => (

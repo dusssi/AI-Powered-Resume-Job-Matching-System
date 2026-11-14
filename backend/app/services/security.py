@@ -1,9 +1,10 @@
 import os
-from pathlib import Path
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
+import jwt
 from dotenv import load_dotenv
-from jose import JWTError, jwt
+from jwt.exceptions import PyJWTError
 from pwdlib import PasswordHash
 
 
@@ -18,11 +19,20 @@ password_hash = PasswordHash.recommended()
 
 # JWT configuration
 SECRET_KEY = os.getenv("JWT_SECRET_KEY")
+_JWT_SECRET_PLACEHOLDERS = {
+    "change-me-to-a-long-random-secret",
+    "your-secret-key",
+    "replace-this-placeholder-with-a-unique-random-secret",
+}
 
 if not SECRET_KEY:
     raise RuntimeError(
         "JWT_SECRET_KEY is not configured in the project root .env"
     )
+if len(SECRET_KEY) < 32:
+    raise RuntimeError("JWT_SECRET_KEY must be at least 32 characters long.")
+if SECRET_KEY.lower() in _JWT_SECRET_PLACEHOLDERS:
+    raise RuntimeError("JWT_SECRET_KEY must be replaced with a unique random secret.")
 
 
 ALGORITHM = "HS256"
@@ -47,6 +57,7 @@ def create_access_token(
     user_id: int,
     email: str,
     role: str | None = None,
+    token_version: int = 0,
 ) -> str:
     expire = datetime.now(timezone.utc) + timedelta(
         minutes=ACCESS_TOKEN_EXPIRE_MINUTES
@@ -56,6 +67,7 @@ def create_access_token(
         "sub": str(user_id),
         "email": email,
         "exp": expire,
+        "ver": token_version,
     }
 
     # The role claim is a convenience copy for the frontend. It is
@@ -88,7 +100,7 @@ def decode_access_token(token: str) -> dict:
 
         return payload
 
-    except JWTError as exc:
+    except PyJWTError as exc:
         raise ValueError(
             "Invalid or expired token."
         ) from exc

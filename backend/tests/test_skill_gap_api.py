@@ -9,8 +9,9 @@ unchanged, so the *real* controlled-vocabulary regex matching inside
 ``extract_skills`` still runs. ``fetch_jobs`` is monkeypatched per
 test, so no Adzuna network access happens.
 
-Covered behaviour: authentication, resume ownership, missing profile,
-the three result statuses (ok / no_requirements / job_unavailable),
+Covered behaviour: authentication, resume ownership, profile-skill preference
+and resume-skill fallback when profile skills are absent, the three result
+statuses (ok / no_requirements / job_unavailable),
 provider failure separation (503 vs valid empty), malformed provider
 payloads, case/Unicode-insensitive skill comparison, and the stable
 response schema.
@@ -190,6 +191,14 @@ def _gap_path(resume_id: int, job_id: str = "IN-PY-1") -> str:
     return f"/jobs/skill-gap/{resume_id}?job_external_id={job_id}"
 
 
+def _persist_gap(client, resume_id: int, user: User, job_id: str = "IN-PY-1"):
+    return client.post(
+        f"/jobs/skill-gap/{resume_id}",
+        json={"job_external_id": job_id},
+        headers=_auth(user),
+    )
+
+
 # ---------------------------------------------------------------------
 # Comparison behaviour
 # ---------------------------------------------------------------------
@@ -224,6 +233,10 @@ def test_partial_match(client, monkeypatch):
     assert body["candidate_skill_count"] == 3
     assert body["job_skill_count"] == 4
     assert "3" in body["summary"] and "4" in body["summary"]
+    assert body["analysis_id"] is None
+    assert body["analyzed_at"] is None
+    assert len(body["skill_assessments"]) == 4
+    assert body["priority_methodology"]
 
 
 def test_all_skills_present(client, monkeypatch):
@@ -283,12 +296,15 @@ def test_empty_candidate_skill_list(client, monkeypatch):
     body = client.get(_gap_path(resume.id), headers=_auth(user)).json()
 
     assert body["status"] == "ok"
-    assert body["candidate_skill_count"] == 0
-    assert body["matched_skills"] == []
+    # An empty profile skill list falls back to skills stored on the
+    # selected resume rather than discarding that evidence.
+    assert body["candidate_skills"] == ["python"]
+    assert body["candidate_skill_count"] == 1
+    assert body["matched_skills"] == ["python"]
     assert body["missing_skills"] == sorted(
-        ["python", "docker", "kubernetes", "sql"]
+        ["docker", "kubernetes", "sql"]
     )
-    assert "no skills yet" in body["summary"]
+    assert "Compared 1 skills" in body["summary"]
 
 
 def test_job_with_no_recognized_skills_is_no_requirements(client, monkeypatch):
@@ -393,15 +409,20 @@ def test_resume_without_extracted_text_is_400(client, monkeypatch):
     assert response.json()["detail"] == "Resume does not contain extracted text."
 
 
-def test_missing_profile_is_404(client, monkeypatch):
+def test_missing_profile_falls_back_to_resume_skills(client, monkeypatch):
     user = _seed_user()
-    resume = _seed_resume(user)
+    resume = _seed_resume(user, skills=["python", "sql"])
     _patch_jobs(monkeypatch, [PYTHON_JOB])
 
     response = client.get(_gap_path(resume.id), headers=_auth(user))
 
-    assert response.status_code == 404
-    assert response.json()["detail"] == "Profile not found."
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "ok"
+    assert body["candidate_skills"] == ["python", "sql"]
+    assert body["candidate_skill_count"] == 2
+    assert body["matched_skills"] == ["python", "sql"]
+    assert body["missing_skills"] == ["docker", "kubernetes"]
 
 
 def test_missing_job_external_id_is_422(client, monkeypatch):
@@ -631,10 +652,15 @@ def test_response_has_exactly_the_documented_keys(client, monkeypatch):
         "methodology",
         "matched_skills",
         "missing_skills",
+        "underrepresented_skills",
+        "skill_assessments",
+        "priority_methodology",
         "candidate_skills",
         "candidate_skill_count",
         "job_skill_count",
         "summary",
+        "analysis_id",
+        "analyzed_at",
     }
     assert set(body["job"]) == {
         "external_id",
@@ -643,3 +669,65 @@ def test_response_has_exactly_the_documented_keys(client, monkeypatch):
         "location",
         "url",
     }
+
+
+def test_analysis_is_persisted_upserted_and_history_is_owner_scoped(client, monkeypatch):
+    user = _seed_user("History owner")
+    other = _seed_user("Other owner")
+    _seed_profile_with_skills(user, ["Python"])
+    resume = _seed_resume(user)
+    _patch_jobs(monkeypatch, [PYTHON_JOB])
+
+    first = _persist_gap(client, resume.id, user).json()
+    second = _persist_gap(client, resume.id, user).json()
+    assert first["analysis_id"] == second["analysis_id"]
+
+    history = client.get(
+        f"/jobs/skill-gap/{resume.id}/history", headers=_auth(user)
+    )
+    assert history.status_code == 200
+    assert len(history.json()) == 1
+    assert history.json()[0]["analysis_id"] == first["analysis_id"]
+    assert history.headers["cache-control"] == "no-store"
+
+    foreign = client.get(
+        f"/jobs/skill-gap/{resume.id}/history", headers=_auth(other)
+    )
+    assert foreign.status_code == 404
+
+
+def test_unavailable_provider_result_does_not_replace_saved_analysis(client, monkeypatch):
+    user = _seed_user("Stable history")
+    _seed_profile_with_skills(user, ["Python"])
+    resume = _seed_resume(user)
+    _patch_jobs(monkeypatch, [PYTHON_JOB])
+    saved = _persist_gap(client, resume.id, user).json()
+
+    _patch_jobs(monkeypatch, [])
+    unavailable = _persist_gap(client, resume.id, user).json()
+    history = client.get(
+        f"/jobs/skill-gap/{resume.id}/history", headers=_auth(user)
+    ).json()
+    assert unavailable["status"] == "job_unavailable"
+    assert unavailable["analysis_id"] is None
+    assert len(history) == 1
+    assert history[0]["analysis_id"] == saved["analysis_id"]
+
+
+def test_analysis_post_requires_authentication(client):
+    response = client.post(
+        "/jobs/skill-gap/1", json={"job_external_id": "IN-PY-1"}
+    )
+    assert response.status_code == 401
+
+
+def test_analysis_post_rejects_unknown_client_owned_fields(client, monkeypatch):
+    user = _seed_user()
+    resume = _seed_resume(user)
+    _patch_jobs(monkeypatch, [PYTHON_JOB])
+    response = client.post(
+        f"/jobs/skill-gap/{resume.id}",
+        json={"job_external_id": "IN-PY-1", "user_id": user.id},
+        headers=_auth(user),
+    )
+    assert response.status_code == 422

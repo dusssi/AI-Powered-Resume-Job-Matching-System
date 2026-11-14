@@ -9,6 +9,8 @@ import { makeJob } from "../../test/recruiterFixtures"
 vi.mock("../../services/recruiterService", async (importOriginal) => ({
   ...await importOriginal(),
   listJobPostings: vi.fn(),
+  getRecruiterAnalytics: vi.fn(),
+  getRecruiterActivity: vi.fn(),
   createJobPosting: vi.fn(),
   updateJobPosting: vi.fn(),
   deleteJobPosting: vi.fn(),
@@ -25,17 +27,30 @@ function renderDashboard() {
 beforeEach(() => {
   vi.resetAllMocks()
   recruiter.listJobPostings.mockResolvedValue([makeJob()])
+  recruiter.getRecruiterActivity.mockResolvedValue([])
+  recruiter.getRecruiterAnalytics.mockResolvedValue({
+    generated_at: "2026-11-08T00:00:00Z",
+    jobs: { total: 1, active: 1 },
+    applications: { total: 3, by_status: { applied: 2, interview: 1 } },
+    shortlist: { total: 1, by_status: { shortlisted: 1 } },
+    definitions: {
+      applications: "Persisted eligible applications.",
+      shortlist: "Persisted shortlist records.",
+      jobs: "Postings owned by the recruiter.",
+    },
+  })
   vi.spyOn(window, "confirm").mockReturnValue(true)
 })
 
 describe("Recruiter dashboard", () => {
-  it("lists owned postings with active/blind counts and no invented metrics", async () => {
+  it("lists owned postings and displays server-computed operational metrics", async () => {
     recruiter.listJobPostings.mockResolvedValue([
       makeJob(),
       makeJob({
         id: 8,
         title: "Data Analyst",
         required_skills: ["SQL"],
+        preferred_skills: ["Kubernetes"],
         work_mode: "remote",
         employment_type: "contract",
         is_blind: true,
@@ -47,6 +62,8 @@ describe("Recruiter dashboard", () => {
 
     expect(await screen.findByText("Senior Backend Engineer")).toBeTruthy()
     expect(screen.getByText("Data Analyst")).toBeTruthy()
+    expect(screen.getByText("Preferred (optional)")).toBeTruthy()
+    expect(screen.getByText("Kubernetes")).toBeTruthy()
     expect(screen.getByText(/2 postings · 1 active · 1 blind review/)).toBeTruthy()
     expect(screen.getByText("Active")).toBeTruthy()
     expect(screen.getByText("Closed")).toBeTruthy()
@@ -54,6 +71,24 @@ describe("Recruiter dashboard", () => {
     expect(screen.getByText(/Hybrid/)).toBeTruthy()
     expect(screen.getByText(/Full-time/)).toBeTruthy()
     expect(recruiter.listJobPostings).toHaveBeenCalledTimes(1)
+    expect(await screen.findByText("Eligible applications")).toBeTruthy()
+    expect(screen.getByText("Shortlist records")).toBeTruthy()
+    expect(screen.getByText("Persisted eligible applications.")).toBeTruthy()
+  })
+
+  it("shows recent recruiter activity using only a pseudonymous candidate reference", async () => {
+    recruiter.getRecruiterActivity.mockResolvedValue([{
+      application_id: 44,
+      job_posting_id: 3,
+      job_title: "Senior Backend Engineer",
+      candidate_reference: "12345678-1234-4234-8234-123456789abc",
+      status: "interview",
+      activity_at: "2026-11-10T10:00:00Z",
+    }])
+    renderDashboard()
+    expect(await screen.findByText("Application moved to interview")).toBeTruthy()
+    expect(screen.getByText(/Candidate reference 12345678/)).toBeTruthy()
+    expect(screen.queryByText(/candidate@example/i)).toBeNull()
   })
 
   it("shows an honest empty state and opens the create form", async () => {
@@ -89,6 +124,7 @@ describe("Recruiter dashboard", () => {
       id: 9,
       title: "Staff Engineer",
       required_skills: ["Python", "FastAPI", "Docker"],
+      preferred_skills: [],
       company: null,
       work_mode: "remote",
       employment_type: null,
@@ -105,6 +141,9 @@ describe("Recruiter dashboard", () => {
     fireEvent.change(screen.getByLabelText("Required skills"), {
       target: { value: "Python, FastAPI\nDocker\npython" },
     })
+    fireEvent.change(screen.getByLabelText("Preferred skills"), {
+      target: { value: "Kubernetes, Terraform" },
+    })
     fireEvent.change(screen.getByLabelText("Work mode"), { target: { value: "remote" } })
     fireEvent.click(screen.getByRole("checkbox", { name: /Blind hiring/ }))
     fireEvent.click(screen.getByRole("button", { name: "Publish job" }))
@@ -113,6 +152,7 @@ describe("Recruiter dashboard", () => {
       title: "Staff Engineer",
       description: "Own the platform APIs.",
       required_skills: ["Python", "FastAPI", "Docker"],
+      preferred_skills: ["Kubernetes", "Terraform"],
       company: null,
       location: null,
       work_mode: "remote",
@@ -131,6 +171,7 @@ describe("Recruiter dashboard", () => {
     recruiter.updateJobPosting.mockResolvedValue(makeJob({
       title: "Principal Backend Engineer",
       required_skills: ["Python", "FastAPI", "PostgreSQL", "Kubernetes"],
+      preferred_skills: [],
     }))
     renderDashboard()
 
@@ -150,6 +191,7 @@ describe("Recruiter dashboard", () => {
       title: "Principal Backend Engineer",
       description: "Build Python APIs with FastAPI and PostgreSQL.",
       required_skills: ["Python", "FastAPI", "PostgreSQL", "Kubernetes"],
+      preferred_skills: [],
       company: "Acme",
       location: "Pune, India",
       work_mode: "hybrid",
@@ -231,3 +273,26 @@ describe("Recruiter dashboard", () => {
     expect(recruiter.listJobPostings).toHaveBeenCalledTimes(2)
   })
 })
+
+
+  it("shows an analytics error without inventing metrics and supports retry", async () => {
+    recruiter.getRecruiterAnalytics
+      .mockRejectedValueOnce(new recruiter.RecruiterApiError(503, "Analytics unavailable."))
+      .mockResolvedValueOnce({
+        generated_at: "2026-11-08T00:00:00Z",
+        jobs: { total: 1, active: 1 },
+        applications: { total: 0, by_status: {} },
+        shortlist: { total: 0, by_status: {} },
+        definitions: {
+          applications: "Persisted eligible applications.",
+          shortlist: "Persisted shortlist records.",
+          jobs: "Postings owned by the recruiter.",
+        },
+      })
+
+    renderDashboard()
+    expect(await screen.findByText("Analytics unavailable.")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Retry analytics" }))
+    expect(await screen.findByText("Eligible applications")).toBeTruthy()
+    expect(recruiter.getRecruiterAnalytics).toHaveBeenCalledTimes(2)
+  })

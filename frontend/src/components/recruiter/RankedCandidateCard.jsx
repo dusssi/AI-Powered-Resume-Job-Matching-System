@@ -65,7 +65,8 @@ export default function RankedCandidateCard({
     experienceLevelLabel(candidate.experience_level),
     formatExperienceYears(candidate.total_experience_years),
   ].filter(Boolean)
-  const detailHref = `/recruiter/jobs/${jobId}/candidates/${candidate.user_id}`
+  const candidateIdentifier = candidate.candidate_ref ?? candidate.user_id
+  const detailHref = `/recruiter/jobs/${jobId}/candidates/${candidateIdentifier}`
   const status = candidate.shortlist_status
 
   return (
@@ -129,7 +130,7 @@ export default function RankedCandidateCard({
         </div>
         <div>
           <h4 className="text-xs font-bold uppercase tracking-wide text-amber-800">
-            Missing job skills
+            Missing required skills
           </h4>
           {candidate.missing_skills?.length ? (
             <ul className="mt-2 flex flex-wrap gap-1.5">
@@ -142,6 +143,15 @@ export default function RankedCandidateCard({
           )}
         </div>
       </div>
+
+      {(candidate.matched_preferred_skills?.length > 0 || candidate.missing_preferred_skills?.length > 0) && (
+        <div className="mt-4 rounded-lg bg-ink-50 p-3">
+          <h4 className="text-xs font-bold uppercase tracking-wide text-ink-700">Preferred skills · optional</h4>
+          <p className="mt-1 text-xs text-ink-600">Preferred skills are informational and do not count as missing required skills or affect the match score.</p>
+          {candidate.matched_preferred_skills?.length > 0 && <p className="mt-2 text-xs">Found: {candidate.matched_preferred_skills.join(", ")}</p>}
+          {candidate.missing_preferred_skills?.length > 0 && <p className="mt-1 text-xs text-ink-500">Not detected: {candidate.missing_preferred_skills.join(", ")}</p>}
+        </div>
+      )}
 
       <div className="mt-5 rounded-xl border border-brand-100 bg-brand-50/60 p-4">
         <h4 className="text-xs font-bold uppercase tracking-wide text-brand-800">

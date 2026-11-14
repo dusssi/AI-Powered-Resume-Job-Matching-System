@@ -11,8 +11,9 @@ from backend.app.integrations.greenhouse import (
 
 
 class FakeResponse:
-    def __init__(self, status_code=200, payload=None):
+    def __init__(self, status_code=200, payload=None, headers=None):
         self.status_code = status_code
+        self.headers = headers or {}
         self.payload = payload if payload is not None else {"access_token": "token-1", "expires_in": 3600}
 
     def raise_for_status(self):
@@ -138,8 +139,56 @@ def test_from_env_rejects_non_numeric_authorizing_user_id(monkeypatch):
         GreenhouseConfig.from_env()
 
 
-def test_empty_body_response_returns_none():
-    session = FakeSession(api_responses=[FakeResponse(status_code=204, payload={})])
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+def test_greenhouse_client_rejects_external_write_methods(method):
+    session = FakeSession()
     client = GreenhouseClient(config(), session=session)
 
-    assert client.request("DELETE", "/v3/some_resource/1") is None
+    with pytest.raises(GreenhouseError, match="read-only"):
+        client.request(method, "/v3/some_resource/1")
+
+    assert session.request_calls == []
+
+
+def test_list_all_follows_only_trusted_cursor_links():
+    session = FakeSession(api_responses=[
+        FakeResponse(payload=[{"id": 1}], headers={"Link": '<https://harvest.greenhouse.io/v3/job_posts?cursor=next-1>; rel="next"'}),
+        FakeResponse(payload=[{"id": 2}]),
+    ])
+    client = GreenhouseClient(config(), session=session)
+    assert client.list_all("/v3/job_posts", params={"per_page": 100}) == [{"id": 1}, {"id": 2}]
+    assert session.request_calls[0][2]["params"] == {"per_page": 100}
+    assert session.request_calls[1][2]["params"] == {"cursor": "next-1"}
+
+
+@pytest.mark.parametrize("link", [
+    '<https://evil.example/v3/job_posts?cursor=x>; rel="next"',
+    '<http://harvest.greenhouse.io/v3/job_posts?cursor=x>; rel="next"',
+    '<https://harvest.greenhouse.io/v3/candidates?cursor=x>; rel="next"',
+    '<https://harvest.greenhouse.io/v3/job_posts>; rel="next"',
+])
+def test_list_all_rejects_untrusted_or_malformed_next_links(link):
+    session = FakeSession(api_responses=[FakeResponse(payload=[], headers={"Link": link})])
+    client = GreenhouseClient(config(), session=session)
+    with pytest.raises(GreenhouseError, match="pagination"):
+        client.list_all("/v3/job_posts")
+
+
+def test_list_all_enforces_item_limit_and_expected_list_shape():
+    client = GreenhouseClient(config(), session=FakeSession(api_responses=[FakeResponse(payload=[{"id": 1}, {"id": 2}])]))
+    with pytest.raises(GreenhouseError, match="record limit"):
+        client.list_all("/v3/job_posts", max_items=1)
+    wrong_shape = GreenhouseClient(config(), session=FakeSession(api_responses=[FakeResponse(payload={"data": []})]))
+    with pytest.raises(GreenhouseError, match="data shape"):
+        wrong_shape.list_all("/v3/job_posts")
+
+
+def test_list_all_rejects_repeated_cursor():
+    link = '<https://harvest.greenhouse.io/v3/job_posts?cursor=repeat>; rel="next"'
+    session = FakeSession(api_responses=[
+        FakeResponse(payload=[{"id": 1}], headers={"Link": link}),
+        FakeResponse(payload=[{"id": 2}], headers={"Link": link}),
+    ])
+    client = GreenhouseClient(config(), session=session)
+    with pytest.raises(GreenhouseError, match="repeated cursor"):
+        client.list_all("/v3/job_posts")
