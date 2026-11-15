@@ -183,7 +183,9 @@ and duplicate version numbers are rejected by the database. Note that the same c
 | T-04 | Preview and PDF are two independent layout engines and do not match | T-B |
 | T-07 | DOCX has no A4 geometry, bullets, rules or aligned dates | T-D |
 | T-08 | No programmatic page-count validation | T-A/T-E |
+| T-12 | No embedded font, no Caladea assets or licence/NOTICE files | T-A |
+| T-13 | No stored omission/condensation report; approval does not require acknowledging one | T-C |
 
-Template gap detail: [`resume-template-reference.md`](resume-template-reference.md) §8.
+> **Approved target (2026-11-15):** single-page **A4** reference template, embedded **Caladea** (OFL 1.1), **server-rendered PDF** used as both preview and download, priority-based content optimisation with disclosure, and hard page-count validation. Specification and acceptance criteria AC-1…AC-20: [`resume-template-reference.md`](resume-template-reference.md). **Not implemented — awaiting explicit approval of slice T-A.**
 
 See [`audit-resume-ai-lab-copilot.md`](audit-resume-ai-lab-copilot.md) for evidence and the phased plan.
