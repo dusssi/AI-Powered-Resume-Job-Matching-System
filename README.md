@@ -165,6 +165,7 @@ The dashboard displays:
 | --- | --- |
 | [`docs/PRD_v3_ATS_Resume_SkillGap_Fixes.md`](docs/PRD_v3_ATS_Resume_SkillGap_Fixes.md) | PRD v3: ATS resume generation, skill-gap, resume history, defect register |
 | [`docs/resume-ai-lab.md`](docs/resume-ai-lab.md) | Resume AI Lab — as-built contract |
+| [`docs/resume-template-reference.md`](docs/resume-template-reference.md) | Single-page reference resume template — measured spec, A4 adaptation, one-page policy, parity plan |
 | [`docs/career-copilot.md`](docs/career-copilot.md) | Career Copilot — proposed contract (no earlier PRD existed) |
 | [`docs/audit-resume-ai-lab-copilot.md`](docs/audit-resume-ai-lab-copilot.md) | Audit: baseline, requirement matrices, findings, phased plan |
 | [`docs/phase4-skill-gap-learning.md`](docs/phase4-skill-gap-learning.md) | Skill gap + learning recommendations |

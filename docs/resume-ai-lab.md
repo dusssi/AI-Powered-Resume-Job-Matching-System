@@ -177,5 +177,13 @@ and duplicate version numbers are rejected by the database. Note that the same c
 | AL-07 | ATS comparison score placed next to the draft/export flow | 2 |
 | AL-08 | No deterministic-vs-LLM capability disclosure | 2 |
 | AL-09 | ATS formatting claimed but only text round-trip is tested | 2 |
+| T-01 | No single-page guarantee; PDF paginates and always prints "Page X of Y" | T-A |
+| T-02 | Section vocabulary/order does not match the reference (`LEADERSHIP`, `WORK EXPERIENCE`, `SKILLS & INTERESTS`) | T-A/T-C |
+| T-03 | Page geometry deviates from the reference (margins, 12 pt headings, 0.48 pt rules) | T-A |
+| T-04 | Preview and PDF are two independent layout engines and do not match | T-B |
+| T-07 | DOCX has no A4 geometry, bullets, rules or aligned dates | T-D |
+| T-08 | No programmatic page-count validation | T-A/T-E |
+
+Template gap detail: [`resume-template-reference.md`](resume-template-reference.md) §8.
 
 See [`audit-resume-ai-lab-copilot.md`](audit-resume-ai-lab-copilot.md) for evidence and the phased plan.
