@@ -142,7 +142,7 @@ function CareerCopilot() {
           <aside className="rounded-2xl border border-ink-200 bg-white p-4 shadow-sm">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-semibold text-ink-950">Conversations</h2>
-              <button type="button" onClick={handleNewConversation} className="rounded-full bg-brand-700 px-3 py-2 text-xs font-semibold text-white hover:bg-brand-800">New</button>
+              <button type="button" onClick={handleNewConversation} className="min-h-11 rounded-full bg-brand-700 px-3 py-2 text-xs font-semibold text-white hover:bg-brand-800">New</button>
             </div>
             {loadingList && <p role="status" className="mt-4 text-sm text-ink-600">Loading conversations...</p>}
             {listError && <p role="alert" className="mt-4 text-sm text-red-700">{listError}</p>}
@@ -169,7 +169,7 @@ function CareerCopilot() {
                 <h2 className="font-semibold text-ink-950">{selectedConversation?.title || "New conversation"}</h2>
                 <p className="mt-1 text-xs text-ink-500">Read-only resume and match tools · no shell, SQL, or external execution</p>
               </div>
-              {conversationId && <button type="button" onClick={handleDeleteConversation} className="rounded-lg px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50">Delete</button>}
+              {conversationId && <button type="button" onClick={handleDeleteConversation} className="min-h-11 rounded-lg px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50">Delete</button>}
             </div>
 
             <div className="flex-1 space-y-4 overflow-y-auto p-5" aria-live="polite">
@@ -177,7 +177,7 @@ function CareerCopilot() {
               {!loadingConversation && messages.length === 0 && <div className="mx-auto mt-10 max-w-xl rounded-2xl border border-dashed border-ink-300 bg-canvas p-6 text-center"><h3 className="font-semibold text-ink-950">What would you like help with?</h3><p className="mt-2 text-sm text-ink-600">Try asking for a summary of one of your resumes, an explanation of a stored match, or a comparison of skills for a matched job.</p></div>}
               {messages.map((item) => (
                 <article key={item.id} className={`max-w-3xl rounded-2xl p-4 ${item.role === "user" ? "ml-auto bg-brand-700 text-white" : "bg-canvas text-ink-900"}`}>
-                  <p className="whitespace-pre-wrap text-sm leading-6">{item.content}</p>
+                  <p className="whitespace-pre-wrap break-words text-sm leading-6">{item.content}</p>
                   {item.role === "assistant" && item.context_sources?.length > 0 && (
                     <details className="mt-3 border-t border-ink-200 pt-2 text-xs">
                       <summary className="cursor-pointer font-semibold">Sources used ({item.context_sources.length})</summary>

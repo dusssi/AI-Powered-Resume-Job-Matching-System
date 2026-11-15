@@ -87,7 +87,7 @@ export default function Dialog({
         aria-labelledby={titleId}
         tabIndex={-1}
         className={cn(
-          "flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl bg-surface shadow-2xl",
+          "flex max-h-[92vh] w-full flex-col overflow-y-auto rounded-t-2xl bg-surface shadow-2xl",
           "border border-ink-200/80 sm:max-w-2xl sm:rounded-2xl",
           className
         )}
@@ -97,7 +97,7 @@ export default function Dialog({
           <div className="min-w-0">
             <h2
               id={titleId}
-              className="truncate text-lg font-semibold text-ink-950"
+              className="break-words text-lg font-semibold text-ink-950"
             >
               {title}
             </h2>
@@ -126,7 +126,7 @@ export default function Dialog({
           </button>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">{children}</div>
+        <div className="shrink-0 break-words px-4 py-4 sm:px-6 sm:py-5">{children}</div>
 
         {footer ? (
           <footer className="border-t border-ink-200/80 bg-canvas px-4 py-4 sm:px-6">

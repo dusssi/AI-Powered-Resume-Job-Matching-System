@@ -74,7 +74,7 @@ function PreferencesForm({ profile, options, busy, onSave }) {
                 onClick={() => change("preferred_locations", [
                   ...form.preferred_locations, { city: "", state: "", country: "" },
                 ])}
-                className="text-sm font-semibold text-teal-700 hover:underline disabled:text-slate-400 disabled:no-underline">
+                className="min-h-11 text-sm font-semibold text-teal-700 hover:underline disabled:text-slate-400 disabled:no-underline">
                 + Add location
               </button>
             </div>
@@ -112,7 +112,7 @@ function PreferencesForm({ profile, options, busy, onSave }) {
             onChange={(event) => change("career_goals", event.target.value)} />
           <FormErrors errors={errors} />
           <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-5">
-            <button type="submit" className="rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-800 disabled:opacity-50">
+            <button type="submit" className="min-h-11 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-800 disabled:opacity-50">
               {busy ? "Saving..." : "Save preferences"}
             </button>
             <span className="text-xs text-slate-500">Saving replaces all preferences shown here.</span>

@@ -55,6 +55,17 @@ describe("Career Copilot", () => {
     expect(await screen.findByText(/Sources used/)).toBeTruthy()
   })
 
+  it("wraps long unbroken message content rather than clipping it", async () => {
+    const longMessage = "x".repeat(300)
+    getCopilotConversations.mockResolvedValue([{ id: 4, title: "Saved conversation" }])
+    getCopilotConversation.mockResolvedValue({
+      messages: [{ id: 5, role: "assistant", content: longMessage, context_sources: [] }],
+    })
+
+    render(<CareerCopilot />)
+    expect((await screen.findByText(longMessage)).className).toContain("break-words")
+  })
+
   it("explains missing provider configuration instead of showing an empty chat", async () => {
     sendCopilotMessage.mockRejectedValue(
       new Error("Career Copilot model provider is not configured."),

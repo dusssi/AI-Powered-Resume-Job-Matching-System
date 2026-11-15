@@ -19,7 +19,8 @@
 
 .resume-preview-controls button,
 .resume-preview-page-navigation button {
-  min-height: 2.5rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
   border: 1px solid #d1d2cb;
   border-radius: 0.625rem;
   background: #fff;
@@ -57,7 +58,7 @@
 .resume-preview-viewport {
   position: relative;
   height: min(78vh, 900px);
-  min-height: 360px;
+  min-height: min(360px, 78vh);
   overflow: auto;
   border: 1px solid #d1d2cb;
   border-radius: 0.875rem;
@@ -69,13 +70,16 @@
   display: flex;
   min-width: 0;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 1rem;
 }
 
 .resume-page-shell {
   position: relative;
   flex: none;
+  /* Auto margins center a page when it fits, but never push an oversized
+     page's left edge into the unscrollable area. */
+  margin-inline: auto;
 }
 
 .resume-a4-page {
@@ -203,7 +207,7 @@
 
   .resume-preview-viewport {
     height: 70vh;
-    min-height: 320px;
+    min-height: min(320px, 70vh);
     padding: 0.5rem;
   }
 
