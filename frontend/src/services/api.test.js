@@ -9,6 +9,7 @@ import {
   getCopilotConversation,
   getCopilotConversations,
   getCurrentUser,
+  getJobDetails,
   getMatchedJobs,
   getMyResumes,
   getMyApplications,
@@ -77,6 +78,23 @@ describe("API client", () => {
     await getCurrentUser()
     expect(fetchMock.mock.calls[0][0]).toBe("/api/auth/me")
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe("Bearer test-jwt")
+  })
+
+  it("loads one matched job's advert details scoped to the resume", async () => {
+    await getJobDetails("3987216053", 9)
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      "/api/jobs/3987216053/details?resume_id=9",
+    )
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe("Bearer test-jwt")
+  })
+
+  it("encodes external job ids in the details path", async () => {
+    await getJobDetails("a/b c", 9)
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      "/api/jobs/a%2Fb%20c/details?resume_id=9",
+    )
   })
 
   it("uses authenticated conversation and chat endpoints", async () => {

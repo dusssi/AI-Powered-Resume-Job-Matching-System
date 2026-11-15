@@ -161,13 +161,15 @@ def test_candidate_can_save_approve_and_export_an_unchanged_version():
 
 
 def test_pdf_export_uses_a4_pages_and_numbers_long_resumes():
+    # 30 entries of 80 words wrap to roughly 180 measured lines, which must
+    # span several A4 pages now that wrapping uses real font metrics.
     long_item = " ".join(["Python"] * 80)
     content = {
         "sections": [{
             "heading": "Experience",
             "items": [
                 {"text": f"Project {index}: {long_item}"}
-                for index in range(1, 6)
+                for index in range(1, 31)
             ],
         }],
     }
@@ -181,9 +183,9 @@ def test_pdf_export_uses_a4_pages_and_numbers_long_resumes():
 
     assert pdf.startswith(b"%PDF-1.4")
     assert b"/MediaBox [0 0 595.28 841.89]" in pdf
-    assert page_count == 2
-    assert "Page 1 of 2" in extracted
-    assert "Page 2 of 2" in extracted
+    assert page_count >= 3
+    for page_number in range(1, page_count + 1):
+        assert f"Page {page_number} of {page_count}" in extracted
 
 
 def test_template_metadata_is_saved_and_legacy_versions_default_to_classic():

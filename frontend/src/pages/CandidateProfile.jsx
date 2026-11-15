@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
+import { notifySessionExpired } from "../services/authService"
 import BasicsForm from "../components/profile/BasicsForm"
 import CollectionSection from "../components/profile/CollectionSection"
 import PreferencesForm from "../components/profile/PreferencesForm"
@@ -28,9 +29,10 @@ function CandidateProfile() {
   const [notice, setNotice] = useState(null)
   const busyRef = useRef(false)
 
+  // Clears storage *and* notifies the mounted provider, so the navbar and any
+  // cached page stop showing candidate-only chrome the moment the session dies.
   const expireSession = useCallback(() => {
-    localStorage.removeItem("access_token")
-    localStorage.removeItem("user")
+    notifySessionExpired()
     navigate("/login", {
       replace: true,
       state: { sessionExpired: true, from: "/profile" },

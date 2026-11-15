@@ -10,6 +10,7 @@
  * generated id, describedby and invalid state.
  */
 import { cloneElement, useId } from "react"
+import { cn } from "../../utils/cn"
 
 export default function Field({
   label,
@@ -31,6 +32,9 @@ export default function Field({
     id,
     "aria-describedby": describedBy,
     "aria-invalid": error ? true : undefined,
+    // aria-required rather than required: the forms report their own inline
+    // messages, so native validation bubbles would only interrupt them.
+    "aria-required": required || undefined,
   })
 
   return (
@@ -38,14 +42,15 @@ export default function Field({
       {label && (
         <label
           htmlFor={id}
-          className="block text-sm font-medium text-ink-900"
+          className={cn(
+            "block text-sm font-medium text-ink-900",
+            // The marker is painted by CSS so the label's text stays exactly
+            // the field name for assistive tech and label lookups; the
+            // requirement itself is exposed through aria-required.
+            required && "after:ml-0.5 after:text-rose-600 after:content-['*']",
+          )}
         >
           {label}
-          {required && (
-            <span aria-hidden="true" className="ml-0.5 text-rose-600">
-              *
-            </span>
-          )}
         </label>
       )}
 

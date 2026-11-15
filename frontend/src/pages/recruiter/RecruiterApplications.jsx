@@ -60,13 +60,13 @@ function RecruiterApplications() {
   }
 
   return (
-    <main className="min-h-screen bg-canvas px-6 py-10">
+    <main className="min-h-screen bg-canvas px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
       <div className="mx-auto max-w-5xl">
         <header className="mb-8">
           <p className="text-sm font-medium uppercase tracking-wide text-ink-500">
             Recruiter workspace
           </p>
-          <h1 className="mt-1 text-3xl font-bold tracking-tight text-ink-950">
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-ink-950 sm:text-3xl">
             Candidate applications
           </h1>
           <p className="mt-2 text-sm text-ink-600">

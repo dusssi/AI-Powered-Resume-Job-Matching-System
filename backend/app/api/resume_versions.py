@@ -1,11 +1,16 @@
 """Owner-scoped preview, approval, persistence, and export of resume drafts."""
 from datetime import datetime, timezone
 from collections import Counter
+from functools import lru_cache
 from io import BytesIO
 import re
-import textwrap
 import zipfile
 import xml.etree.ElementTree as ET
+
+try:  # PyMuPDF supplies the Standard 14 advance-width tables.
+    import pymupdf
+except ImportError:  # pragma: no cover - requirements.txt pins PyMuPDF
+    pymupdf = None
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.responses import Response as BinaryResponse
@@ -265,13 +270,23 @@ _A4_WIDTH_PT = 595.28
 _A4_HEIGHT_PT = 841.89
 _PAGE_TOP_MARGIN_MM = 16
 _PAGE_SIDE_MARGIN_MM = 18
-_PAGE_CONTENT_HEIGHT_MM = 263
-_BODY_LINE_HEIGHT_MM = 4.8
-_HEADING_LINE_HEIGHT_MM = 6
-_PAGE_UNIT_GAP_MM = 3
-_BODY_LINE_WIDTH = 40
-_HEADING_LINE_WIDTH = 32
-_MAX_ENTRY_LINES_PER_UNIT = 36
+_PAGE_BOTTOM_MARGIN_PT = 44.0
+_PAGE_SIDE_MARGIN_PT = _PAGE_SIDE_MARGIN_MM * _MM_TO_PT
+_PAGE_CONTENT_WIDTH_PT = _A4_WIDTH_PT - 2 * _PAGE_SIDE_MARGIN_PT
+_PAGE_CONTENT_HEIGHT_PT = (
+    _A4_HEIGHT_PT - _PAGE_TOP_MARGIN_MM * _MM_TO_PT - _PAGE_BOTTOM_MARGIN_PT
+)
+_HEADING_FONT_SIZE = 12.0
+_BODY_FONT_SIZE = 10.0
+_HEADING_LEADING_PT = 15.5
+_BODY_LEADING_PT = 13.6
+_HEADING_RULE_GAP_PT = 3.5
+_SECTION_GAP_PT = 9.0
+_ITEM_GAP_PT = 5.0
+_FOOTER_FONT_SIZE = 8.0
+_FOOTER_Y_PT = 9.5 * _MM_TO_PT
+_BASELINE_RATIO = 0.78
+_MIN_HORIZONTAL_SCALE = 55.0
 _TECH_CATEGORY_LABEL = re.compile(
     r"^(programming languages?|languages?|frameworks?|databases?|libraries|"
     r"tools?|platforms?|ai/ml(?: technologies)?|machine learning|"
@@ -279,80 +294,203 @@ _TECH_CATEGORY_LABEL = re.compile(
     re.IGNORECASE,
 )
 
+# The writer emits the PDF Standard 14 fonts by name (no embedding), so the
+# matching metrics must come from those same built-in fonts. PyMuPDF already
+# ships their advance-width tables and is an existing runtime dependency.
+_PDF_FONT_ALIASES = {
+    "Times-Roman": "tiro",
+    "Times-Bold": "tibo",
+    "Times-Italic": "tiit",
+    "Times-BoldItalic": "tibi",
+    "Helvetica": "helv",
+    "Helvetica-Bold": "hebo",
+    "Helvetica-Oblique": "heit",
+    "Helvetica-BoldOblique": "hebi",
+    "Courier": "cour",
+    "Courier-Bold": "cobo",
+    "Courier-Oblique": "coit",
+    "Courier-BoldOblique": "cobi",
+}
+_PDF_FALLBACK_AVERAGE_WIDTH = 0.5
 
-def _pdf_wrap_text(value: str, width: int) -> list[str]:
-    paragraphs = value.splitlines() or [""]
-    return [
-        line
-        for paragraph in paragraphs
-        for line in textwrap.wrap(
-            paragraph,
-            width=width,
-            break_long_words=True,
-            break_on_hyphens=False,
-        ) or [""]
-    ]
+
+def _pdf_font(font_name: str):
+    """Return measured metrics for a Standard 14 font, or ``None``."""
+    alias = _PDF_FONT_ALIASES.get(font_name)
+    if alias is None or pymupdf is None:
+        return None
+    try:
+        return pymupdf.Font(alias)
+    except Exception:  # pragma: no cover - only on a broken PyMuPDF build
+        return None
+
+
+@lru_cache(maxsize=16)
+def _pdf_measure(text: str, font_name: str, font_size: float) -> float:
+    """Width of ``text`` in points using the font that will render it."""
+    if not text:
+        return 0.0
+    font = _pdf_font(font_name)
+    if font is None:  # pragma: no cover - defensive fallback
+        return len(text) * font_size * _PDF_FALLBACK_AVERAGE_WIDTH
+    try:
+        return float(font.text_length(text, fontsize=font_size))
+    except Exception:  # pragma: no cover - defensive fallback
+        return len(text) * font_size * _PDF_FALLBACK_AVERAGE_WIDTH
+
+
+def _pdf_wrap_text(
+    value: str,
+    font_name: str,
+    font_size: float,
+    max_width: float = _PAGE_CONTENT_WIDTH_PT,
+) -> list[str]:
+    """Wrap text greedily against measured glyph widths.
+
+    Words are never split: the renderer condenses an over-long word instead,
+    so the extracted text keeps every original token intact for export
+    validation. Blank paragraphs are preserved as empty lines so the source
+    structure survives.
+    """
+    lines: list[str] = []
+    for paragraph in value.splitlines() or [""]:
+        words = paragraph.split()
+        if not words:
+            lines.append("")
+            continue
+        current = words[0]
+        for word in words[1:]:
+            candidate = f"{current} {word}"
+            if _pdf_measure(candidate, font_name, font_size) <= max_width:
+                current = candidate
+            else:
+                lines.append(current)
+                current = word
+        lines.append(current)
+    return lines or [""]
+
+
+def _pdf_section_is_centered(section: dict) -> bool:
+    """Contact-style sections read better centered than as a text block."""
+    heading = section["heading"]
+    if re.search(
+        r"contact|personal details|personal information",
+        heading,
+        re.IGNORECASE,
+    ):
+        return True
+    return heading == "Original Content" and any(
+        re.search(
+            r"@|https?://|linkedin\.com|\+?\d[\d\s().-]{8,}\d",
+            item["text"],
+            re.IGNORECASE,
+        )
+        for item in section["items"]
+    )
 
 
 def _pdf_layout_units(content: dict, template_id: str) -> list[dict]:
-    units = []
+    """Flatten sections into measured, page-agnostic layout blocks."""
+    template = TEMPLATES[template_id]
+    heading_font = template["pdf_fonts"][1]
+    body_font = template["pdf_fonts"][2]
+    units: list[dict] = []
+
     for section in content.get("sections", []):
-        heading_lines = _pdf_wrap_text(section["heading"], _HEADING_LINE_WIDTH)
-        contact_section = bool(re.search(
-            r"contact|personal details|personal information",
-            section["heading"],
-            re.IGNORECASE,
-        )) or (
-            section["heading"] == "Original Content"
-            and any(re.search(
-                r"@|https?://|linkedin\.com|\+?\d[\d\s().-]{8,}\d",
-                item["text"],
-                re.IGNORECASE,
-            ) for item in section["items"])
+        heading = section["heading"]
+        centered = _pdf_section_is_centered(section)
+        display_heading = (
+            heading.upper() if template_id == "classic_professional" else heading
         )
-        item_groups = []
-        for item in section["items"]:
-            lines = _pdf_wrap_text(item["text"], _BODY_LINE_WIDTH)
-            item_groups.extend(
-                lines[index:index + _MAX_ENTRY_LINES_PER_UNIT]
-                for index in range(0, len(lines), _MAX_ENTRY_LINES_PER_UNIT)
-            )
-        first_item = item_groups.pop(0) if item_groups else []
+        heading_lines = _pdf_wrap_text(
+            display_heading,
+            heading_font,
+            _HEADING_FONT_SIZE,
+        )
         units.append({
-            "type": "section",
-            "heading": section["heading"],
-            "heading_lines": heading_lines,
-            "body_lines": first_item,
-            "center": contact_section,
-            "height_mm": (
-                len(heading_lines) * _HEADING_LINE_HEIGHT_MM
-                + 1
-                + len(first_item) * _BODY_LINE_HEIGHT_MM
-                + _PAGE_UNIT_GAP_MM
+            "type": "heading",
+            "heading": heading,
+            "lines": heading_lines,
+            "center": centered,
+            # Section spacing sits above the heading and keeps the rule with it.
+            "height": (
+                _SECTION_GAP_PT
+                + len(heading_lines) * _HEADING_LEADING_PT
+                + _HEADING_RULE_GAP_PT
             ),
         })
-        units.extend({
-            "type": "entry",
-            "heading": section["heading"],
-            "body_lines": lines,
-            "center": contact_section,
-            "height_mm": (
-                len(lines) * _BODY_LINE_HEIGHT_MM + _PAGE_UNIT_GAP_MM
-            ),
-        } for lines in item_groups)
+        items = section.get("items", [])
+        for position, item in enumerate(items):
+            lines = _pdf_wrap_text(item["text"], body_font, _BODY_FONT_SIZE)
+            units.append({
+                "type": "paragraph",
+                "heading": heading,
+                "lines": lines,
+                "center": centered,
+                "first_in_section": position == 0,
+                "height": len(lines) * _BODY_LEADING_PT + _ITEM_GAP_PT,
+            })
     return units
 
 
 def _pdf_paginate(units: list[dict]) -> list[list[dict]]:
-    pages = [[]]
-    page_height = 0
-    for unit in units:
-        if pages[-1] and page_height + unit["height_mm"] > _PAGE_CONTENT_HEIGHT_MM:
+    """Distribute measured blocks across pages without orphan headings.
+
+    A heading is moved with its first paragraph, paragraphs taller than the
+    remaining space are split at a line boundary, and a trailing empty page is
+    dropped so the document never ends in a blank page.
+    """
+    pages: list[list[dict]] = [[]]
+    used = 0.0
+    pending = list(units)
+
+    while pending:
+        unit = pending.pop(0)
+        available = _PAGE_CONTENT_HEIGHT_PT - used
+
+        if pages[-1] and unit["type"] == "heading":
+            keeps_with_next = unit["height"] + (
+                pending[0]["height"]
+                if pending and pending[0]["type"] == "paragraph"
+                else 0.0
+            )
+            if keeps_with_next > available:
+                pages.append([])
+                used = 0.0
+                available = _PAGE_CONTENT_HEIGHT_PT
+
+        if unit["height"] > available and unit["type"] == "paragraph":
+            capacity = int((available - _ITEM_GAP_PT) // _BODY_LEADING_PT)
+            if 1 <= capacity < len(unit["lines"]):
+                pages[-1].append({
+                    **unit,
+                    "lines": unit["lines"][:capacity],
+                    "height": capacity * _BODY_LEADING_PT,
+                })
+                pending.insert(0, {
+                    **unit,
+                    "lines": unit["lines"][capacity:],
+                    "first_in_section": False,
+                    "height": (
+                        (len(unit["lines"]) - capacity) * _BODY_LEADING_PT
+                        + _ITEM_GAP_PT
+                    ),
+                })
+                pages.append([])
+                used = 0.0
+                continue
+
+        if unit["height"] > available and pages[-1]:
             pages.append([])
-            page_height = 0
+            used = 0.0
+            pending.insert(0, unit)
+            continue
+
         pages[-1].append(unit)
-        page_height += unit["height_mm"]
-    return pages
+        used += unit["height"]
+
+    populated = [page for page in pages if page]
+    return populated or [[]]
 
 
 def _pdf_color(color: str) -> tuple[float, float, float]:
@@ -362,13 +500,74 @@ def _pdf_color(color: str) -> tuple[float, float, float]:
     )
 
 
+# WinAnsiEncoding already carries the typographic punctuation resumes use
+# (curly quotes, en/em dashes, ellipsis, bullets). Only invisible spacing
+# characters need normalizing before encoding; wording is never altered, so
+# export validation still compares the candidate's exact text.
+_PDF_TEXT_SUBSTITUTIONS = {
+    "\u00a0": " ",
+    "\u2007": " ",
+    "\u2009": " ",
+    "\u202f": " ",
+    "\u200b": "",
+    "\u200c": "",
+    "\u200d": "",
+    "\ufeff": "",
+    "\u00ad": "",
+}
+_PDF_TEXT_TRANSLATIONS = str.maketrans(_PDF_TEXT_SUBSTITUTIONS)
+
+
+def _pdf_safe_text(value: str) -> str:
+    return value.translate(_PDF_TEXT_TRANSLATIONS)
+
+
 def _pdf_text_hex(value: str) -> str:
     try:
-        return value.encode("cp1252").hex().upper()
+        return _pdf_safe_text(value).encode("cp1252").hex().upper()
     except UnicodeEncodeError as exc:
         raise ValueError(
             "PDF export cannot preserve these characters; use DOCX."
         ) from exc
+
+
+def _pdf_line_operation(
+    text: str,
+    font_key: str,
+    font_size: float,
+    color: tuple[float, float, float],
+    x: float,
+    baseline: float,
+    scale: float = 100.0,
+) -> str:
+    red, green, blue = color
+    return (
+        f"BT /{font_key} {font_size:.2f} Tf {scale:.2f} Tz "
+        f"{red:.3f} {green:.3f} {blue:.3f} rg "
+        f"{x:.2f} {baseline:.2f} Td <{_pdf_text_hex(text)}> Tj ET"
+    )
+
+
+def _pdf_line_placement(
+    text: str,
+    font_name: str,
+    font_size: float,
+    centered: bool,
+) -> tuple[float, float]:
+    """Return ``(x, horizontal_scale)`` so the line fits the text column.
+
+    Lines wider than the column are condensed horizontally (``Tz``) rather
+    than clipped or broken, which keeps every word intact for validation.
+    """
+    width = _pdf_measure(text, font_name, font_size)
+    scale = 100.0
+    if width > _PAGE_CONTENT_WIDTH_PT and width > 0:
+        scale = max(_MIN_HORIZONTAL_SCALE, _PAGE_CONTENT_WIDTH_PT / width * 100)
+    rendered_width = width * scale / 100
+    x = _PAGE_SIDE_MARGIN_PT
+    if centered:
+        x += max(0.0, (_PAGE_CONTENT_WIDTH_PT - rendered_width) / 2)
+    return x, scale
 
 
 def _pdf_bytes(_title: str, content: dict, template_id: str) -> bytes:
@@ -388,88 +587,145 @@ def _pdf_bytes(_title: str, content: dict, template_id: str) -> bytes:
             "/Encoding /WinAnsiEncoding >>"
         ).encode()
 
+    heading_font = template["pdf_fonts"][1]
+    body_font = template["pdf_fonts"][2]
+    heading_color = _pdf_color(template["color"])
+    body_color = _pdf_color(template["body_color"])
+
     for index, page_units in enumerate(pages):
         page_id = 3 + 2 * index
         content_id = page_id + 1
         stream_lines = []
-        top_mm = _PAGE_TOP_MARGIN_MM
-        for unit in page_units:
-            if unit["type"] == "section":
-                for line_number, line in enumerate(unit["heading_lines"]):
-                    display_line = (
-                        line.upper()
-                        if template_id == "classic_professional"
-                        else line
-                    )
-                    baseline = _A4_HEIGHT_PT - (top_mm + 4.5) * _MM_TO_PT
-                    red, green, blue = _pdf_color(template["color"])
-                    x = _PAGE_SIDE_MARGIN_MM * _MM_TO_PT
-                    if unit["center"]:
-                        x = max(
-                            x,
-                            (_A4_WIDTH_PT - len(display_line) * 7) / 2,
-                        )
-                    encoded = _pdf_text_hex(display_line)
-                    stream_lines.append(
-                        f"BT /F2 12 Tf {red:.3f} {green:.3f} {blue:.3f} rg "
-                        f"{x:.2f} {baseline:.2f} Td <{encoded}> Tj ET"
-                    )
-                    top_mm += _HEADING_LINE_HEIGHT_MM
-                    if line_number == len(unit["heading_lines"]) - 1:
-                        rule_y = _A4_HEIGHT_PT - top_mm * _MM_TO_PT
-                        stream_lines.append(
-                            f"q {red:.3f} {green:.3f} {blue:.3f} RG "
-                            f"0.35 w {_PAGE_SIDE_MARGIN_MM * _MM_TO_PT:.2f} "
-                            f"{rule_y:.2f} m "
-                            f"{_A4_WIDTH_PT - _PAGE_SIDE_MARGIN_MM * _MM_TO_PT:.2f} "
-                            f"{rule_y:.2f} l S Q"
-                        )
-                top_mm += 1
+        cursor = _A4_HEIGHT_PT - _PAGE_TOP_MARGIN_MM * _MM_TO_PT
 
-            for line_index, line in enumerate(unit["body_lines"]):
-                baseline = _A4_HEIGHT_PT - (top_mm + 3.6) * _MM_TO_PT
-                red, green, blue = _pdf_color(template["body_color"])
-                x = _PAGE_SIDE_MARGIN_MM * _MM_TO_PT
-                if unit["center"]:
-                    x = max(x, (_A4_WIDTH_PT - len(line) * 5) / 2)
+        for position, unit in enumerate(page_units):
+            if unit["type"] == "heading":
+                # Section spacing is skipped at the top of a page so the first
+                # heading sits flush with the margin.
+                if position:
+                    cursor -= _SECTION_GAP_PT
+                for line in unit["lines"]:
+                    x, scale = _pdf_line_placement(
+                        line,
+                        heading_font,
+                        _HEADING_FONT_SIZE,
+                        unit["center"],
+                    )
+                    stream_lines.append(_pdf_line_operation(
+                        line,
+                        "F2",
+                        _HEADING_FONT_SIZE,
+                        heading_color,
+                        x,
+                        cursor - _HEADING_FONT_SIZE * _BASELINE_RATIO,
+                        scale,
+                    ))
+                    cursor -= _HEADING_LEADING_PT
+                red, green, blue = heading_color
+                rule_y = cursor + _HEADING_LEADING_PT * 0.30
+                stream_lines.append(
+                    f"q {red:.3f} {green:.3f} {blue:.3f} RG 0.35 w "
+                    f"{_PAGE_SIDE_MARGIN_PT:.2f} {rule_y:.2f} m "
+                    f"{_A4_WIDTH_PT - _PAGE_SIDE_MARGIN_PT:.2f} "
+                    f"{rule_y:.2f} l S Q"
+                )
+                cursor -= _HEADING_RULE_GAP_PT
+                continue
+
+            for line_index, line in enumerate(unit["lines"]):
+                if not line.strip():
+                    cursor -= _BODY_LEADING_PT
+                    continue
+                baseline = cursor - _BODY_FONT_SIZE * _BASELINE_RATIO
                 category = (
                     _TECH_CATEGORY_LABEL.match(line)
                     if template_id == "tech_developer"
                     and line_index == 0
-                    and re.search(r"skills|projects", unit["heading"], re.IGNORECASE)
+                    and unit.get("first_in_section")
+                    and re.search(
+                        r"skills|projects",
+                        unit["heading"],
+                        re.IGNORECASE,
+                    )
                     else None
                 )
-                if category:
-                    prefix = category.group(0)
-                    prefix_red, prefix_green, prefix_blue = _pdf_color(template["color"])
-                    stream_lines.append(
-                        f"BT /F2 10 Tf "
-                        f"{prefix_red:.3f} {prefix_green:.3f} {prefix_blue:.3f} rg "
-                        f"{x:.2f} {baseline:.2f} Td "
-                        f"<{_pdf_text_hex(prefix)}> Tj ET"
+                if category is None:
+                    x, scale = _pdf_line_placement(
+                        line,
+                        body_font,
+                        _BODY_FONT_SIZE,
+                        unit["center"],
                     )
-                    x += len(prefix) * 5.5
-                    line = line[len(prefix):]
-                stream_lines.append(
-                    f"BT /F3 10 Tf {red:.3f} {green:.3f} {blue:.3f} rg "
-                    f"{x:.2f} {baseline:.2f} Td <{_pdf_text_hex(line)}> Tj ET"
-                )
-                top_mm += _BODY_LINE_HEIGHT_MM
-            top_mm += _PAGE_UNIT_GAP_MM
+                    stream_lines.append(_pdf_line_operation(
+                        line,
+                        "F3",
+                        _BODY_FONT_SIZE,
+                        body_color,
+                        x,
+                        baseline,
+                        scale,
+                    ))
+                else:
+                    prefix = category.group(0)
+                    # The label is drawn in the heading font, so it must be
+                    # measured with that font's metrics or the run after it
+                    # overlaps the label.
+                    prefix_width = _pdf_measure(
+                        prefix,
+                        heading_font,
+                        _BODY_FONT_SIZE,
+                    )
+                    stream_lines.append(_pdf_line_operation(
+                        prefix,
+                        "F2",
+                        _BODY_FONT_SIZE,
+                        heading_color,
+                        _PAGE_SIDE_MARGIN_PT,
+                        baseline,
+                    ))
+                    remainder = line[len(prefix):]
+                    remainder_x = _PAGE_SIDE_MARGIN_PT + prefix_width
+                    available = max(
+                        1.0,
+                        _PAGE_CONTENT_WIDTH_PT - prefix_width,
+                    )
+                    remainder_width = _pdf_measure(
+                        remainder,
+                        body_font,
+                        _BODY_FONT_SIZE,
+                    )
+                    scale = 100.0
+                    if remainder_width > available:
+                        scale = max(
+                            _MIN_HORIZONTAL_SCALE,
+                            available / remainder_width * 100,
+                        )
+                    stream_lines.append(_pdf_line_operation(
+                        remainder,
+                        "F3",
+                        _BODY_FONT_SIZE,
+                        body_color,
+                        remainder_x,
+                        baseline,
+                        scale,
+                    ))
+                cursor -= _BODY_LEADING_PT
+            cursor -= _ITEM_GAP_PT
 
         footer_color = (
             "62676D" if template_id == "classic_professional"
             else template["color"]
         )
-        red, green, blue = _pdf_color(footer_color)
         footer = f"Page {index + 1} of {len(pages)}"
-        footer_x = (_A4_WIDTH_PT - len(footer) * 4) / 2
-        footer_y = 9.5 * _MM_TO_PT
-        stream_lines.append(
-            f"BT /F3 8 Tf {red:.3f} {green:.3f} {blue:.3f} rg "
-            f"{footer_x:.2f} {footer_y:.2f} Td "
-            f"<{_pdf_text_hex(footer)}> Tj ET"
-        )
+        footer_width = _pdf_measure(footer, body_font, _FOOTER_FONT_SIZE)
+        stream_lines.append(_pdf_line_operation(
+            footer,
+            "F3",
+            _FOOTER_FONT_SIZE,
+            _pdf_color(footer_color),
+            (_A4_WIDTH_PT - footer_width) / 2,
+            _FOOTER_Y_PT,
+        ))
         stream = "\n".join(stream_lines).encode("ascii")
         objects[page_id] = (
             f"<< /Type /Page /Parent 2 0 R /MediaBox "

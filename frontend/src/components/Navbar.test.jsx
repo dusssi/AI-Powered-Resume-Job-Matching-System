@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import Navbar from "./Navbar"
 import { AuthContext } from "../context/authContext"
@@ -44,5 +44,47 @@ describe("Navbar accessibility", () => {
     renderNavbar("/dashboard")
 
     expect(screen.queryByRole("link", { name: "Skip to profile content" })).toBeNull()
+  })
+})
+
+const drawer = () => within(document.getElementById("primary-navigation-drawer"))
+
+describe("mobile navigation drawer", () => {
+  it("opens with the candidate links and reports its expanded state", () => {
+    renderNavbar("/dashboard")
+    const trigger = screen.getByRole("button", { name: "Open navigation menu" })
+    expect(trigger.getAttribute("aria-expanded")).toBe("false")
+    expect(document.getElementById("primary-navigation-drawer")).toBeNull()
+
+    fireEvent.click(trigger)
+
+    expect(
+      screen.getByRole("button", { name: "Close navigation menu" }).getAttribute("aria-expanded"),
+    ).toBe("true")
+    expect(drawer().getByRole("link", { name: "Resume AI Lab" })).toBeTruthy()
+    expect(drawer().getByRole("link", { name: "Settings" })).toBeTruthy()
+  })
+
+  it("closes on Escape and returns focus to the trigger", () => {
+    renderNavbar("/dashboard")
+    const trigger = screen.getByRole("button", { name: "Open navigation menu" })
+    fireEvent.click(trigger)
+
+    fireEvent.keyDown(document, { key: "Escape" })
+
+    expect(
+      screen.getByRole("button", { name: "Open navigation menu" }).getAttribute("aria-expanded"),
+    ).toBe("false")
+    expect(document.activeElement).toBe(trigger)
+  })
+
+  it("closes when a drawer link is used", () => {
+    renderNavbar("/dashboard")
+    fireEvent.click(screen.getByRole("button", { name: "Open navigation menu" }))
+    fireEvent.click(drawer().getByRole("link", { name: "Applications" }))
+
+    expect(
+      screen.getByRole("button", { name: "Open navigation menu" }).getAttribute("aria-expanded"),
+    ).toBe("false")
   })
 })

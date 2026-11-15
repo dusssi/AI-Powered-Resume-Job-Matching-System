@@ -458,7 +458,10 @@ function ResumeAILab() {
             </div>
             <label className="text-sm font-medium text-ink-700">
               Resume
-              <select value={selectedId} onChange={(event) => setSelectedId(event.target.value)} disabled={loading || resumes.length === 0} className="mt-1 block min-w-64 rounded-xl border border-ink-200 bg-white px-3 py-2.5 text-sm">
+              {/* A native select sizes itself to its longest option, so it must be
+                  told to shrink on narrow screens or a long resume filename
+                  pushes the page into horizontal overflow. */}
+              <select value={selectedId} onChange={(event) => setSelectedId(event.target.value)} disabled={loading || resumes.length === 0} className="mt-1 block w-full min-w-0 max-w-full rounded-xl border border-ink-200 bg-white px-3 py-2.5 text-sm sm:w-auto sm:min-w-64">
                 {resumes.length === 0 && <option value="">No resumes uploaded</option>}
                 {resumes.map((item) => <option key={item.resume_id} value={String(item.resume_id)}>{item.filename}</option>)}
               </select>

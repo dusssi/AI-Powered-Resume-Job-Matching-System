@@ -93,13 +93,13 @@ function Applications() {
   )
 
   return (
-    <main className="min-h-screen bg-canvas px-6 py-10">
+    <main className="min-h-screen bg-canvas px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
       <div className="mx-auto max-w-5xl">
         <header className="mb-8">
           <p className="text-sm font-medium uppercase tracking-wide text-ink-500">
             Candidate workspace
           </p>
-          <h1 className="mt-1 text-3xl font-bold tracking-tight text-ink-950">
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-ink-950 sm:text-3xl">
             Saved jobs & applications
           </h1>
           <p className="mt-2 text-sm text-ink-600">
@@ -109,7 +109,7 @@ function Applications() {
 
         {error && <p role="alert" className="mb-5 rounded-lg bg-rose-50 p-4 text-sm text-rose-800">{error}</p>}
 
-        <Card className="mb-8 p-6">
+        <Card className="mb-8 p-4 sm:p-6">
           <h2 className="text-xl font-semibold text-ink-950">Open recruiter postings</h2>
           {jobError && <p role="alert" className="mt-3 text-sm text-rose-700">{jobError}</p>}
           {!jobError && jobs.length === 0 && !loading && (
@@ -157,7 +157,7 @@ function Applications() {
           {loading ? (
             <p role="status" className="text-sm text-ink-600">Loading applications…</p>
           ) : applications.length === 0 ? (
-            <Card className="p-6 text-sm text-ink-600">You have not saved or applied to any jobs yet.</Card>
+            <Card className="p-4 text-sm text-ink-600 sm:p-6">You have not saved or applied to any jobs yet.</Card>
           ) : (
             <div className="space-y-3">
               {applications.map((application) => (

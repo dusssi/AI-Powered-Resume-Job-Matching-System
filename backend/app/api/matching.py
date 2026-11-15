@@ -1,15 +1,19 @@
 import logging
+import re
 
 import requests
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database.connection import get_db
+from ..models.matched_job import MatchedJob
 from ..models.resume import Resume
 from ..jobs.live_job_search import rank_live_jobs
 from ..jobs.query_builder import build_job_query
+from ..schemas.job import JobDetailsOut
 from ..services.auth import get_current_user_id, require_candidate
+from ..services.job_details import resolve_job_details
 from ..services.match_snapshot import save_match_snapshots
 
 
@@ -148,3 +152,40 @@ def match_resume_to_jobs(
             status_code=500,
             detail="Job matching failed. Please try again later.",
         )
+
+
+_EXTERNAL_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
+
+
+@router.get("/{external_id}/details", response_model=JobDetailsOut)
+def job_details(
+    external_id: str,
+    resume_id: int,
+    response: Response,
+    user_id: int = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    """Return one matched job's advert text with its provenance.
+
+    The advert body always comes from the stored snapshot of a match the
+    candidate already received, so a candidate can never read an advert they
+    were not matched to. When the external provider publishes only an excerpt,
+    the payload says so instead of presenting it as the full description.
+    """
+    response.headers["Cache-Control"] = "no-store"
+    if not _EXTERNAL_ID_PATTERN.match(external_id or ""):
+        raise HTTPException(status_code=422, detail="Invalid job identifier.")
+    if resume_id < 1:
+        raise HTTPException(status_code=422, detail="Invalid resume identifier.")
+
+    snapshot = db.scalar(
+        select(MatchedJob).where(
+            MatchedJob.user_id == user_id,
+            MatchedJob.resume_id == resume_id,
+            MatchedJob.external_id == external_id,
+        )
+    )
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="Matched job not found.")
+
+    return resolve_job_details(snapshot)

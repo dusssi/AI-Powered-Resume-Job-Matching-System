@@ -4,6 +4,7 @@ from ..ai.embedding_service import generate_embedding
 from ..ai.skill_extractor import extract_skills
 from ..ai.matching_service import calculate_skill_match
 from ..ai.matching_service import calculate_hybrid_score
+from ..services.job_details import looks_truncated
 from .live_job_index import build_live_job_index
 from .query_builder import build_job_query
 from .job_text import create_job_text
@@ -75,6 +76,8 @@ def rank_live_jobs(
             set(resume_skills).intersection(job_skills)
         )
 
+        summary = job.get("description") or ""
+
         results.append(
             {
                 "external_id": job["external_id"],
@@ -86,6 +89,10 @@ def rank_live_jobs(
                 "skill_match": skill_score,
                 "hybrid_score": hybrid_score,
                 "matched_skills": matched_skills,
+                # Provider excerpt only. Clients must label it as a summary:
+                # Adzuna truncates search descriptions to 500 characters.
+                "description_summary": summary,
+                "description_is_excerpt": looks_truncated(summary),
             }
         )
 

@@ -17,7 +17,9 @@ const Select = forwardRef(function Select(
           ? "border-rose-300 focus:border-rose-500 focus:ring-rose-500/30"
           : "border-ink-300 hover:border-ink-400",
         "disabled:cursor-not-allowed disabled:bg-ink-50 disabled:text-ink-500",
-        "bg-[url('data:image/svg+xml;charset=utf-8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2212%22 height=%2212%22 viewBox=%220 0 12 12%22%3E%3Cpath fill=%22%2364748b%22 d=%22M6 8.5 1.5 4h9z%22/%3E%3C/svg%3E')] bg-[position:right_0.75rem_center] bg-no-repeat",
+        // Decorative arrow lives in a named utility so merging cannot confuse it
+        // with the surface colour utility above.
+        "select-chevron",
         className
       )}
       {...rest}

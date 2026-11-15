@@ -15,6 +15,7 @@ function renderLogin(state) {
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/profile" element={<p>Profile destination</p>} />
+          <Route path="/dashboard" element={<p>Dashboard destination</p>} />
           <Route path="/upload-resume" element={<p>Upload destination</p>} />
           <Route path="/recruiter" element={<p>Recruiter destination</p>} />
         </Routes>
@@ -51,10 +52,48 @@ describe("Local login flow", () => {
     expect(localStorage.getItem("access_token")).toBe("new-jwt")
   })
 
-  it("uses upload as the default candidate destination", async () => {
+  it("sends a candidate to the candidate dashboard by default", async () => {
     renderLogin()
     await fillLogin()
-    await waitFor(() => expect(screen.getByText("Upload destination")).toBeTruthy())
+    await waitFor(() => expect(screen.getByText("Dashboard destination")).toBeTruthy())
+  })
+
+  it("toggles password visibility without losing the value", async () => {
+    renderLogin()
+    const password = screen.getByLabelText("Password")
+    fireEvent.change(password, { target: { value: "secret-value" } })
+
+    expect(password.getAttribute("type")).toBe("password")
+    const toggle = screen.getByRole("button", { name: "Show password" })
+    expect(toggle.getAttribute("aria-pressed")).toBe("false")
+
+    fireEvent.click(toggle)
+
+    const visible = screen.getByLabelText("Password")
+    expect(visible.getAttribute("type")).toBe("text")
+    expect(visible.value).toBe("secret-value")
+    expect(screen.getByRole("button", { name: "Hide password" }).getAttribute("aria-pressed")).toBe("true")
+  })
+
+  it("prevents duplicate sign-in submissions", async () => {
+    let resolveLogin
+    loginUser.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveLogin = resolve }),
+    )
+    renderLogin()
+    await fillLogin()
+
+    const button = screen.getByRole("button", { name: /Signing in/ })
+    fireEvent.click(button)
+    fireEvent.click(button)
+
+    await waitFor(() => expect(loginUser).toHaveBeenCalledTimes(1))
+    resolveLogin({
+      access_token: "new-jwt",
+      user: { user_id: 7, name: "Candidate", email: "candidate@example.test", role: "candidate" },
+    })
+    expect(await screen.findByText("Dashboard destination")).toBeTruthy()
+    expect(loginUser).toHaveBeenCalledTimes(1)
   })
 
   it("routes a recruiter to the recruiter workspace", async () => {

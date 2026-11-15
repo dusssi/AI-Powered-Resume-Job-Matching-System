@@ -1,6 +1,24 @@
 import { apiUrl } from "./apiConfig"
 import { notifySessionExpired } from "./authService"
 
+/**
+ * Turn an error body into a readable sentence.
+ *
+ * FastAPI returns `detail` as a string for handled errors but as an array for
+ * 422 validation failures; stringifying the array produced "[object Object]".
+ */
+function describeError(data, fallback, status) {
+  const detail = data && data.detail
+  if (typeof detail === "string" && detail.trim()) return detail
+  if (Array.isArray(detail) && detail.length > 0) {
+    const first = detail[0] || {}
+    const field = Array.isArray(first.loc) ? first.loc[first.loc.length - 1] : ""
+    const message = typeof first.msg === "string" ? first.msg : ""
+    if (message) return field ? `${field}: ${message}` : message
+  }
+  return fallback || `The request failed (${status}). Please try again.`
+}
+
 async function request(path, { method = "GET", headers = {}, body, errorMessage, authenticated = true } = {}) {
   let response
   try { response = await fetch(apiUrl(path), { method, headers, ...(body !== undefined ? { body } : {}) }) }
@@ -10,7 +28,7 @@ async function request(path, { method = "GET", headers = {}, body, errorMessage,
   if (text) { try { data = JSON.parse(text) } catch { data = null } }
   if (!response.ok) {
     if (response.status === 401 && authenticated) notifySessionExpired()
-    throw new Error((data && data.detail) || errorMessage || `The request failed (${response.status}). Please try again.`)
+    throw new Error(describeError(data, errorMessage, response.status))
   }
   return data
 }
@@ -48,6 +66,17 @@ export async function getMatchedJobs(resumeId, topK = 5) {
   const token = localStorage.getItem("access_token")
   if (!token) throw new Error("You must be logged in to view job matches.")
   return request(`/jobs/match/${resumeId}?top_k=${topK}`, {headers:{Authorization:`Bearer ${token}`},errorMessage:"Failed to fetch matched jobs"})
+}
+export async function getJobDetails(externalId, resumeId) {
+  const token = localStorage.getItem("access_token")
+  if (!token) throw new Error("You must be logged in to view this job description.")
+  return request(
+    `/jobs/${encodeURIComponent(externalId)}/details?resume_id=${Number(resumeId)}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+      errorMessage: "Failed to load the job description",
+    }
+  )
 }
 export async function getResume(resumeId) {
   const token = localStorage.getItem("access_token")

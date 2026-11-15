@@ -1,15 +1,18 @@
 import { useEffect, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router-dom"
 import SkillGapPanel from "../components/SkillGapPanel"
+import JobDescriptionDialog from "../components/JobDescriptionDialog"
+import Button from "../components/ui/Button"
 import Field from "../components/ui/Field"
 import Select from "../components/ui/Select"
 import {
+  createApplication,
   getMatchedJobs,
+  getMyApplications,
   getMyResumes,
   getResume,
 } from "../services/api"
 import { formatScore, scoreBarWidth } from "../utils/scores"
-import { safeExternalUrl } from "../utils/externalLinks"
 
 
 function CandidateDashboard() {
@@ -29,6 +32,9 @@ function CandidateDashboard() {
   const [error, setError] = useState("")
   const [historyError, setHistoryError] = useState("")
   const [openGapJobId, setOpenGapJobId] = useState(null)
+  const [openDetailsJobId, setOpenDetailsJobId] = useState(null)
+  const [applicationsByJobId, setApplicationsByJobId] = useState({})
+  const [applyState, setApplyState] = useState({})
   const [topK, setTopK] = useState(5)
   const [historyRetryKey, setHistoryRetryKey] = useState(0)
   const [dashboardRetryKey, setDashboardRetryKey] = useState(0)
@@ -66,6 +72,7 @@ function CandidateDashboard() {
         setSearchQuery("")
         setError("")
         setOpenGapJobId(null)
+        setOpenDetailsJobId(null)
         setLoading(false)
         return
       }
@@ -74,6 +81,7 @@ function CandidateDashboard() {
         setLoading(true)
         setError("")
         setOpenGapJobId(null)
+        setOpenDetailsJobId(null)
 
         const [resumeData, jobsData] = await Promise.all([
           getResume(resumeId),
@@ -94,6 +102,96 @@ function CandidateDashboard() {
 
     loadDashboard()
   }, [resumeId, topK, dashboardRetryKey])
+
+
+  // Existing applications keep an already-applied job from looking actionable.
+  // This is supporting context: a failure here must not block the dashboard.
+  useEffect(() => {
+    if (!resumeId) return undefined
+
+    let cancelled = false
+
+    async function loadApplications() {
+      try {
+        const data = await getMyApplications()
+        if (cancelled) return
+
+        const byJobId = {}
+        for (const application of data || []) {
+          if (application.external_job_id) {
+            byJobId[application.external_job_id] = application
+          }
+        }
+        setApplicationsByJobId(byJobId)
+      } catch {
+        if (!cancelled) setApplicationsByJobId({})
+      }
+    }
+
+    loadApplications()
+
+    return () => {
+      cancelled = true
+    }
+  }, [resumeId])
+
+
+  const handleApply = async (job) => {
+    const externalId = job?.external_id
+    if (!externalId || !resumeId) return
+
+    const trackedStatus = applicationsByJobId[externalId]?.status
+    const alreadyTracked = Boolean(trackedStatus && trackedStatus !== "withdrawn")
+    if (alreadyTracked || applyState[externalId]?.status === "pending") return
+
+    setApplyState((current) => ({
+      ...current,
+      [externalId]: { status: "pending", message: "" },
+    }))
+
+    try {
+      const application = await createApplication({
+        external_job_id: externalId,
+        resume_id: Number(resumeId),
+        action: "apply",
+      })
+
+      setApplicationsByJobId((current) => ({
+        ...current,
+        [externalId]: application || { external_job_id: externalId, status: "submitted" },
+      }))
+      setApplyState((current) => ({
+        ...current,
+        [externalId]: { status: "applied", message: "Application submitted." },
+      }))
+    } catch (err) {
+      const message = err?.message || "Could not submit your application."
+
+      if (/already saved or tracked/i.test(message)) {
+        // The backend already holds an application for this job.
+        setApplicationsByJobId((current) => ({
+          ...current,
+          [externalId]: current[externalId] || {
+            external_job_id: externalId,
+            status: "submitted",
+          },
+        }))
+        setApplyState((current) => ({
+          ...current,
+          [externalId]: {
+            status: "applied",
+            message: "You have already applied to this job.",
+          },
+        }))
+        return
+      }
+
+      setApplyState((current) => ({
+        ...current,
+        [externalId]: { status: "error", message },
+      }))
+    }
+  }
 
 
   const handleResumeSelect = (id) => {
@@ -137,7 +235,7 @@ function CandidateDashboard() {
 
   if (loading && resumeId) {
     return (
-      <div className="min-h-screen bg-gray-50 px-6 py-10">
+      <div className="min-h-screen bg-gray-50 px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
         <div className="mx-auto max-w-6xl">
 
           <div className="mb-8">
@@ -145,7 +243,7 @@ function CandidateDashboard() {
               Candidate Dashboard
             </p>
 
-            <h1 className="mt-1 text-4xl font-bold tracking-tight text-gray-950">
+            <h1 className="mt-1 text-3xl font-bold tracking-tight text-gray-950 sm:text-4xl">
               Your Dashboard
             </h1>
 
@@ -180,7 +278,7 @@ function CandidateDashboard() {
 
 
   return (
-    <div className="min-h-screen bg-gray-50 px-6 py-10">
+    <div className="min-h-screen bg-gray-50 px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
 
       <div className="mx-auto max-w-6xl">
 
@@ -191,7 +289,7 @@ function CandidateDashboard() {
             CareerMatch AI
           </p>
 
-          <h1 className="mt-1 text-4xl font-bold tracking-tight text-gray-950">
+          <h1 className="mt-1 text-3xl font-bold tracking-tight text-gray-950 sm:text-4xl">
             Candidate Dashboard
           </h1>
 
@@ -300,7 +398,7 @@ function CandidateDashboard() {
                     onClick={() =>
                       handleResumeSelect(item.resume_id)
                     }
-                    className={`text-left rounded-xl border p-5 transition ${
+                    className={`w-full min-w-0 text-left rounded-xl border p-5 transition ${
                       isSelected
                         ? "border-gray-950 bg-gray-50 shadow-sm"
                         : "border-gray-200 bg-white hover:border-gray-400 hover:shadow-sm"
@@ -434,13 +532,15 @@ function CandidateDashboard() {
 
               <div className="flex flex-col justify-between gap-5 md:flex-row md:items-start">
 
-                <div>
+                <div className="min-w-0">
 
                   <p className="text-sm font-semibold uppercase tracking-wide text-gray-500">
                     Resume Analysis
                   </p>
 
-                  <h2 className="mt-2 text-2xl font-bold text-gray-950">
+                  {/* Uploaded filenames are single long tokens, so they must be
+                      allowed to break instead of widening the card. */}
+                  <h2 className="mt-2 break-words text-2xl font-bold text-gray-950">
                     {resume.filename || "Resume"}
                   </h2>
 
@@ -604,7 +704,16 @@ function CandidateDashboard() {
                   const matchPercentage = formatScore(job.hybrid_score)
                   const semanticPercentage = formatScore(job.semantic_score)
                   const skillPercentage = formatScore(job.skill_match)
-                  const externalUrl = safeExternalUrl(job.url)
+                  const trackedStatus = applicationsByJobId[job.external_id]?.status
+                  const applied = Boolean(
+                    trackedStatus
+                    && trackedStatus !== "saved"
+                    && trackedStatus !== "withdrawn"
+                  )
+                  const saved = trackedStatus === "saved"
+                  const applyEntry = applyState[job.external_id]
+                  const applying = applyEntry?.status === "pending"
+                  const summary = job.description_summary || ""
 
                   return (
                     <article
@@ -747,15 +856,79 @@ function CandidateDashboard() {
                       </div>
 
 
-                      {/* View Job */}
-                      {externalUrl ? (
-                        <a href={externalUrl} target="_blank" rel="noopener noreferrer"
-                          className="mt-6 block rounded-lg bg-brand-600 px-5 py-3 text-center text-sm font-semibold text-white transition hover:bg-brand-700">
-                          View original listing
-                        </a>
-                      ) : (
-                        <p className="mt-6 rounded-lg border border-gray-200 px-4 py-3 text-center text-sm text-gray-500">External listing link unavailable</p>
-                      )}
+                      {/* Provider summary + primary actions */}
+                      <div className="mt-6 border-t border-gray-100 pt-5">
+
+                        <div className="flex items-center justify-between gap-3">
+                          <p className="text-sm font-semibold text-gray-900">
+                            Job summary
+                          </p>
+                          {saved && (
+                            <span className="rounded-full border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-600">
+                              Saved
+                            </span>
+                          )}
+                          {applied && (
+                            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
+                              Applied
+                            </span>
+                          )}
+                        </div>
+
+                        {summary ? (
+                          <>
+                            <p className="mt-2 line-clamp-3 text-sm leading-6 text-gray-600">
+                              {summary}
+                            </p>
+                            <p className="mt-1 text-xs text-gray-500">
+                              {job.description_is_excerpt
+                                ? "Provider excerpt of the advert"
+                                : "Provider summary"}
+                            </p>
+                          </>
+                        ) : (
+                          <p className="mt-2 text-sm text-gray-500">
+                            No summary was returned for this job.
+                          </p>
+                        )}
+
+                        <div className="mt-5 flex flex-col gap-2 sm:flex-row">
+
+                          <Button
+                            variant="primary"
+                            className="sm:flex-1"
+                            onClick={() => handleApply(job)}
+                            loading={applying}
+                            disabled={applied}
+                          >
+                            {applied ? "Applied" : applying ? "Submitting" : "Apply Now"}
+                          </Button>
+
+                          <Button
+                            variant="secondary"
+                            className="sm:flex-1"
+                            onClick={() => setOpenDetailsJobId(job.external_id)}
+                            aria-haspopup="dialog"
+                          >
+                            Full job description
+                          </Button>
+
+                        </div>
+
+                        {applyEntry?.message && (
+                          <p
+                            role={applyEntry.status === "error" ? "alert" : "status"}
+                            className={
+                              applyEntry.status === "error"
+                                ? "mt-3 text-sm font-medium text-rose-700"
+                                : "mt-3 text-sm font-medium text-emerald-700"
+                            }
+                          >
+                            {applyEntry.message}
+                          </p>
+                        )}
+
+                      </div>
 
 
                       {/* Skill Gap (Phase 4) */}
@@ -794,6 +967,17 @@ function CandidateDashboard() {
         )}
 
       </div>
+
+      {openDetailsJobId && (
+        <JobDescriptionDialog
+          open
+          job={jobs.find((job) => job.external_id === openDetailsJobId) || null}
+          resumeId={resumeId}
+          onClose={() => setOpenDetailsJobId(null)}
+          onApply={handleApply}
+          applyState={applyState[openDetailsJobId]}
+        />
+      )}
 
     </div>
   )

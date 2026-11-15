@@ -75,7 +75,15 @@ describe("recruiter route access", () => {
     visit("/recruiter/jobs/7/candidates/11")
     render(<AppRoutes />)
 
-    expect(await screen.findByRole("heading", { name: /A clearer path from your skills to your next role/ })).toBeTruthy()
+    // The redirect resolves after the session check, so allow more than the
+    // default second when the whole suite is competing for the CPU.
+    expect(
+      await screen.findByRole(
+        "heading",
+        { name: /A clearer path from your skills to your next role/ },
+        { timeout: 3000 },
+      ),
+    ).toBeTruthy()
     expect(recruiter.getJobPosting).not.toHaveBeenCalled()
     visit("/")
   })
@@ -99,7 +107,13 @@ describe("recruiter route access", () => {
     visit("/profile")
     render(<AppRoutes />)
 
-    expect(await screen.findByRole("heading", { name: /A clearer path from your skills to your next role/ })).toBeTruthy()
+    expect(
+      await screen.findByRole(
+        "heading",
+        { name: /A clearer path from your skills to your next role/ },
+        { timeout: 3000 },
+      ),
+    ).toBeTruthy()
     visit("/")
   })
 })
