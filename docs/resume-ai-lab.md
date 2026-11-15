@@ -178,7 +178,7 @@ and duplicate version numbers are rejected by the database. Note that the same c
 | AL-08 | No deterministic-vs-LLM capability disclosure | 2 |
 | AL-09 | ATS formatting claimed but only text round-trip is tested | 2 |
 | T-01 | No single-page guarantee; PDF paginates and always prints "Page X of Y" | T-A |
-| T-02 | Section vocabulary/order does not match the reference (`LEADERSHIP`, `WORK EXPERIENCE`, `SKILLS & INTERESTS`) | T-A/T-C |
+| T-02 | Section vocabulary/order does not match (`LEADERSHIP`, `WORK EXPERIENCE`, `SKILLS & INTERESTS`, fixed placement of the mandatory `PROFESSIONAL SUMMARY`) | T-A/T-C |
 | T-03 | Page geometry deviates from the reference (margins, 12 pt headings, 0.48 pt rules) | T-A |
 | T-04 | Preview and PDF are two independent layout engines and do not match | T-B |
 | T-07 | DOCX has no A4 geometry, bullets, rules or aligned dates | T-D |
@@ -186,6 +186,6 @@ and duplicate version numbers are rejected by the database. Note that the same c
 | T-12 | No embedded font, no Caladea assets or licence/NOTICE files | T-A |
 | T-13 | No stored omission/condensation report; approval does not require acknowledging one | T-C |
 
-> **Approved target (2026-11-15):** single-page **A4** reference template, embedded **Caladea** (OFL 1.1), **server-rendered PDF** used as both preview and download, priority-based content optimisation with disclosure, and hard page-count validation. Specification and acceptance criteria AC-1…AC-20: [`resume-template-reference.md`](resume-template-reference.md). **Not implemented — awaiting explicit approval of slice T-A.**
+> **Approved target (2026-11-15):** single-page **A4** reference template with the mandated section order **EDUCATION → PROFESSIONAL SUMMARY → WORK EXPERIENCE → LEADERSHIP → SKILLS & INTERESTS → CERTIFICATIONS → PROJECTS**, embedded **Caladea** (OFL 1.1), **server-rendered PDF** used as both preview and download, priority-based content optimisation with disclosure, and hard page-count validation. Specification and acceptance criteria AC-1…AC-20: [`resume-template-reference.md`](resume-template-reference.md). **Not implemented — awaiting explicit approval of slice T-A.**
 
 See [`audit-resume-ai-lab-copilot.md`](audit-resume-ai-lab-copilot.md) for evidence and the phased plan.

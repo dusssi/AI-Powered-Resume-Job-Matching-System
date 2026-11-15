@@ -1328,9 +1328,9 @@ Current limitations include:
   rewrite wording. Saved versions are immutable and cannot yet be deleted or edited.
 * Resume export is **not** yet a single-page document: the PDF writer paginates and adds a "Page X of Y"
   footer, the preview is a separate HTML/CSS layout that does not match the PDF, and no font is embedded.
-  The approved single-page A4 reference template (Caladea, server-rendered preview, page-count validation)
-  is specified in [`docs/resume-template-reference.md`](docs/resume-template-reference.md) but **not yet
-  implemented**.
+  The approved single-page A4 reference template (mandatory PROFESSIONAL SUMMARY after EDUCATION, Caladea,
+  server-rendered preview, page-count validation) is specified in
+  [`docs/resume-template-reference.md`](docs/resume-template-reference.md) but **not yet implemented**.
 * Career Copilot requires an external model provider (OpenRouter) and was never exercised against a live
   provider in CI; grounding relies on a fixed read-only tool allowlist plus prompt instructions.
 * ATS Analysis and match scores are compatibility/comparison signals, never employer ATS results or hiring

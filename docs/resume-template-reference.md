@@ -6,9 +6,10 @@ This document records **geometry and structure only**: no name, phone number, e-
 institution or project from that file is reproduced here, and the file itself is **not committed to the
 repository** (personal data). Rendered content is always the signed-in candidate's own.
 
-**Status:** specification **approved and updated** with the owner's decisions of 2026-11-15 (§0).
-**Implementation has not started.** No template, export, preview, schema or test code has been changed; T-A…T-E
-(§10) await explicit approval.
+**Status:** specification **approved and updated** with the owner's decisions of 2026-11-15 (§0),
+**revised the same day for D7 (mandatory PROFESSIONAL SUMMARY)**.
+**Implementation has not started.** No template, export, preview, schema or test code has been changed;
+T-A…T-E (§10) await explicit approval.
 
 ---
 
@@ -19,13 +20,16 @@ repository** (personal data). Rendered content is always the signed-in candidate
 | D1 | **A4 is mandatory.** Preserve the reference's proportions, structure, typography scale and spacing while adapting to A4. | §3 geometry is final; §1 values are reference-only. |
 | D2 | **Use embedded Caladea** if licensing permits redistribution and embedding; do not compromise readability. | §6: licence verified — **permitted**; Caladea accepted; obligations and embedding technique specified. |
 | D3 | **Server-rendered PDF** is the preview *and* the download; both must show the exact same document. | §5: byte-identity requirement + API contract; the JS preview engine is retired for this template. |
-| D4 | **Controlled, priority-based content optimisation with explicit disclosure**; never silently discard information; never omit the five protected categories; shorten verbose text; omission requires disclosure and approval; **storage keeps everything**. | §4 rewritten: six-step ladder, protected-content list, condensation rules, disclosure artefact, retention rule. |
+| D4 | **Controlled, priority-based content optimisation with explicit disclosure**; never silently discard information; never omit any protected category in §4.2 (the mandatory summary included); shorten verbose text; omission requires disclosure and approval; **storage keeps everything**. | §4 rewritten: six-step ladder, protected-content list, condensation rules, disclosure artefact, retention rule. |
 | D5 | **Single page enforced by actual PDF page-count validation**, not preview dimensions. | §4.4 + AC-1/AC-19; preview and export both validated. |
 | D6 | **Preserve the exact section order and visual structure** of the reference; no different template, no multi-column design. | §2 is normative; AC-3/AC-4/AC-6/AC-7 enforce it. |
 
-Consequence recorded from D6: the reference has **no Summary/Profile paragraph**, so this template has **no
-Summary section**. (PRD v3 asks for a tailored summary; the owner's requirement 4/6 section list takes
-precedence here. This is the only content-level deviation and is flagged for confirmation in §11.)
+| D7 | **A PROFESSIONAL SUMMARY section is mandatory**, positioned **after EDUCATION and before WORK EXPERIENCE**; tailored from verified information, 2–3 lines, reference typography/heading/divider, inside the one-page A4 layout; **request user input instead of generating filler**. | §2.1 (new), §2 structure, §4 protected content, AC-21…AC-26. |
+
+Resolution note (2026-11-15, supersedes the earlier D6-only reading): the reference PDF has **no** summary
+paragraph, so D7 is a **deliberate, owner-mandated extension** of the reference structure. It affects only the
+section *count* (seven rules instead of six); typography, heading style, divider geometry and spacing are
+unchanged, and every other approved decision (D1–D6) stands.
 
 ---
 
@@ -79,26 +83,88 @@ Six rules, **one under each of the six section headings** (the name/contact bloc
 NAME (centred, uppercase, 24 pt)
 contact block (centred, 11 pt)
 ────────────────────────────────────────────────────────  ← no rule after the header
-EDUCATION            [rule]
-WORK EXPERIENCE      [rule]
-LEADERSHIP           [rule]
-SKILLS & INTERESTS   [rule]
-CERTIFICATIONS       [rule]
-PROJECTS             [rule]
+EDUCATION             [rule]
+PROFESSIONAL SUMMARY  [rule]      ← mandatory (D7)
+WORK EXPERIENCE       [rule]
+LEADERSHIP            [rule]
+SKILLS & INTERESTS    [rule]
+CERTIFICATIONS        [rule]
+PROJECTS              [rule]
 ```
 
-Labels are **exactly** `EDUCATION`, `WORK EXPERIENCE`, `LEADERSHIP`, `SKILLS & INTERESTS`, `CERTIFICATIONS`,
-`PROJECTS` — same wording, same order, uppercase. A section is omitted **only** when the candidate has no
-verified content for it; order is never changed, and no section is invented.
+Labels are **exactly** `EDUCATION`, `PROFESSIONAL SUMMARY`, `WORK EXPERIENCE`, `LEADERSHIP`,
+`SKILLS & INTERESTS`, `CERTIFICATIONS`, `PROJECTS` — same wording, same order, uppercase. Order is never
+changed and no section is invented. `PROFESSIONAL SUMMARY` is **never absent**: if no truthful summary can be
+composed, the product must obtain the text from the candidate before rendering (§2.1). Every other section is
+present when it has verified content and omitted when it does not.
+
+**Seven rules** in the product (one per section) versus six in the reference — the only structural difference,
+introduced by D7. Rule geometry is unchanged: 0.48 pt, full type-area width, 3.35 pt below the heading baseline.
 
 | Section | Primary line (bold, left) | Right | Secondary / body |
 | --- | --- | --- | --- |
 | EDUCATION | institution, location | date / expected date | *degree programme* |
+| **PROFESSIONAL SUMMARY** | — | — | **one paragraph, 2–3 lines, regular 10.45 pt, no bullets** |
 | WORK EXPERIENCE | role, employer | date range | bullets |
 | LEADERSHIP | title / activity | date range | bullets |
 | SKILLS & INTERESTS | — | — | labelled lines: *label:* values (no bullets) |
 | CERTIFICATIONS | **organisation:** | — | certification name, *(grade)* italic |
 | PROJECTS | **project name** \| stack | — | bullets |
+
+### 2.1 PROFESSIONAL SUMMARY — content and rendering rules (D7)
+
+**Placement:** immediately after EDUCATION and immediately before WORK EXPERIENCE. Never moved, never optional.
+
+**Rendering:** identical to every other section — bold uppercase heading, 0.48 pt divider at baseline + 3.35 pt,
+then a **single paragraph** at 10.45 pt / 12.9 pt leading, left-aligned across the full 458.04 pt type area, with
+no bullet glyph, no hanging indent, no date column, no colour, no quotation marks.
+
+**Length:** **2–3 rendered lines, measured** at the real line width (≈160–280 characters for Caladea at
+10.45 pt). The hard limit is **3 laid-out lines**; a fourth line is removed by condensation (§4.3) with
+disclosure. A single line is acceptable only for a genuinely brief history; fewer than ~80 characters is treated
+as "not a summary" and returns to the input state below.
+
+**Source of truth — no invention (D7 and PRD v3):**
+
+* verified inputs only: the candidate's saved profile (headline, any professional summary they wrote, experience
+  level/years, confirmed skills), the selected source resume's extracted text, and the target role or job
+  description;
+* every noun, number, employer, technology and qualification must be traceable to one of those inputs; no
+  metric, employer, tool or credential may appear that is absent from them;
+* the paragraph may select, order and combine facts and may use neutral framing ("experienced in", "focused
+  on"), but must not assert seniority, scope or outcomes the inputs do not support.
+
+**Tailoring:** when `target_role` or a job description is available, the summary prioritises the verified skills
+and experience that the target mentions, using the target's vocabulary only where the candidate genuinely has
+it. With no target, it is composed from the strongest verified facts in the profile and resume.
+
+**Generation modes (honesty, PRD v3 "if no LLM API is configured"):**
+
+* **Default — deterministic composition.** Slot-based sentence assembly from verified inputs (target role ·
+  verified specialisations · most recent relevant experience · top confirmed skills) using a fixed, reviewable
+  template. No LLM required, and the UI must not claim "AI-written" text in this mode.
+* **Optional — LLM rewrite.** Only when `COPILOT_*` is configured, and only as a rewrite of the deterministic
+  draft. The output passes the same traceability check; any sentence containing an untraceable noun or number is
+  rejected and the deterministic draft is used. The response states which mode produced the text.
+
+**Missing information ⇒ ask, never fill.** When there is no reliable basis (no usable profile summary, resume
+text, skills or experience, or no target when one is required), the product returns a **`needs_input`** state
+instead of generic filler:
+
+```json
+{
+  "status": "needs_input",
+  "reason": "professional_summary",
+  "required": ["professional_summary"],
+  "hints": ["One or two sentences on your focus, strongest verified skills and the role you are targeting."],
+  "max_characters": 280,
+  "prefilled_from_verified_facts": "optional deterministic draft the candidate may edit"
+}
+```
+
+The Lab shows the prompt inline; the candidate's text becomes the summary and is stored with the version as
+candidate-authored content. Export stays disabled until a summary exists, so neither a blank nor a fabricated
+summary can be approved.
 
 ## 3. A4 geometry (final, per D1)
 
@@ -128,10 +194,12 @@ footer).
 
 1. Candidate name and contact information (phone, e-mail, LinkedIn/links).
 2. Education and qualifications (every institution, degree, location and date).
-3. Employment / internship entries (every role, employer, location and date range).
-4. Verified core skills (all skills the candidate has confirmed on their profile, plus those stated in the
+3. **PROFESSIONAL SUMMARY** — mandatory; it is never dropped to make room, and it is already capped at three
+   lines by §2.1 (D7).
+4. Employment / internship entries (every role, employer, location and date range).
+5. Verified core skills (all skills the candidate has confirmed on their profile, plus those stated in the
    source resume).
-5. Essential project information (every project name and stack line; the project bullets are the lowest-risk
+6. Essential project information (every project name and stack line; the project bullets are the lowest-risk
    content, and even those are only condensed/omitted per §4.3 with disclosure).
 
 Section headings for every section that retains content are also protected.
@@ -158,6 +226,11 @@ Section headings for every section that retains content are also protected.
    content. The product never silently produces a two-page or clipped document.
 6. Type size is **never** reduced to force a fit (D2/D4 "do not compromise readability"); the floor is the
    reference scale.
+
+The mandatory summary participates in steps 1–3 only: it is measured as ordinary body text, and if the candidate
+supplied text longer than three lines it is condensed to the three-line limit with the removed tail recorded in
+the disclosure (§4.5). It is excluded from step 4 (omission) by definition, and a document whose protected
+content — summary included — cannot fit at the step-3 floor is refused under step 5 rather than truncated.
 
 ### 4.4 Enforcement (D5)
 
@@ -264,7 +337,7 @@ DOCX page count is enforced the same way (one page) when the template is `single
 | ID | Gap | Evidence |
 | --- | --- | --- |
 | **T-01** | No single-page guarantee; the writer paginates to N pages and always prints "Page X of Y". | `api/resume_versions.py:573-586`, `:715-730`; `ResumeAILab.jsx` pagination |
-| **T-02** | Section vocabulary/order do not match: no `LEADERSHIP`, no `WORK EXPERIENCE`, no `SKILLS & INTERESTS`; sections sorted by keyword overlap. | `services/resume_tailoring.py:8-20`, `:70-82` |
+| **T-02** | Section vocabulary/order do not match: no `LEADERSHIP`, no `WORK EXPERIENCE`, no `SKILLS & INTERESTS`, and no fixed placement for `PROFESSIONAL SUMMARY` (the extractor maps a generic `Summary` heading, and sections are sorted by keyword overlap rather than the mandated order). | `services/resume_tailoring.py:8-20`, `:70-82` |
 | **T-03** | Geometry deviates: 16 mm top / 18 mm side / 44 pt bottom, 12 pt headings, 10 pt body. | `api/resume_versions.py:269-287` |
 | **T-04** | Preview ≠ PDF: two engines, character-count wrapping. | `ResumeAILab.jsx:15-27`, `ResumeAILab.css:95-97`, `api/resume_versions.py:317-370` |
 | **T-05** | Font mismatch: preview Georgia, PDF Times. | `ResumeAILab.css:95`, `resume_templates.py` `pdf_fonts` |
@@ -285,7 +358,7 @@ Legend: **must** = build-blocking. Every criterion is an automated test in the b
 | --- | --- | --- | --- |
 | **AC-1** | Exactly one A4 page | `pymupdf.open(bytes).page_count == 1` **and** `page.rect` = 595.276 × 841.890 pt (±0.01) for a corpus: minimal, typical, long, one 900-char bullet, 40 certifications, 6 experience entries, non-ASCII names, RTL-free/no-CJK | 2, 5, 12 |
 | **AC-2** | Geometry matches §3 | Rules, margins, baselines within ±0.5 pt of the specified values on a fixture document | 1, 5, 6 |
-| **AC-3** | Fixed section order and labels | Extracted text order equals §2 exactly; no extra/missing/renamed heading; empty sections absent | 4, 6 |
+| **AC-3** | Fixed section order and labels | Extracted text order equals §2 exactly (`EDUCATION` → `PROFESSIONAL SUMMARY` → `WORK EXPERIENCE` → `LEADERSHIP` → `SKILLS & INTERESTS` → `CERTIFICATIONS` → `PROJECTS`); no extra/missing/renamed heading; empty optional sections absent; **`PROFESSIONAL SUMMARY` always present**; exactly seven rules | 4, 6, D7 |
 | **AC-4** | Single column | All text spans share one column; no span starts right of the type-area midpoint except date columns; no multi-column boxes | 3, 6 |
 | **AC-5** | Header layout | Name centred (±1 pt) at 24 pt uppercase; contact lines centred beneath it; no rule after the header | 5 |
 | **AC-6** | Headings | Uppercase, bold, 10.45 pt, left-aligned, each followed by a 0.48 pt rule at baseline + 3.35 pt | 5 |
@@ -303,14 +376,20 @@ Legend: **must** = build-blocking. Every criterion is an automated test in the b
 | **AC-18** | Font embedded | PDF `/FontFile2` present with `ToUnicode`; embedded font name is Caladea; rendering with the system font removed still extracts identical text | D2 |
 | **AC-19** | Hard single-page enforcement | A forced-overflow fixture returns `422` with a protected-content explanation and **no** PDF body | 5 |
 | **AC-20** | Determinism | Same version + template renders byte-identical output twice (no timestamps/UUIDs in the PDF) | 5, 11 |
+| **AC-21** | Summary present and positioned | A `PROFESSIONAL SUMMARY` heading exists between `EDUCATION` and `WORK EXPERIENCE` in every rendered document; heading is uppercase, bold, 10.45 pt, with the 0.48 pt rule at baseline + 3.35 pt, identical to the other headings | D7 |
+| **AC-22** | Summary length | The summary paragraph occupies **2–3 laid-out lines** and stays within the 458.04 pt type area; no bullet glyph, no hanging indent, no date column; a 4th line is condensed with disclosure, never allowed to render | D7 |
+| **AC-23** | Summary truthfulness | Every noun, number, employer, technology and qualification in the summary is traceable to the verified inputs (profile, source resume, target); property test with deliberately false claims asserts they can never appear; no seniority/scope claim absent from the inputs | D7, 8 |
+| **AC-24** | Summary tailoring | With a target role/JD, the summary mentions at least one target-relevant **verified** skill or role; with no target, it is still non-empty and composed from verified facts; changing the target changes the wording deterministically | D7 |
+| **AC-25** | `needs_input` instead of filler | When no reliable basis exists, the API returns `status: "needs_input"` with `reason: "professional_summary"` and no PDF body; the candidate-supplied text is stored and used; export is blocked until a summary exists. Assert that no canned/generic sentence is emitted in this state | D7 |
+| **AC-26** | No AI overclaim | In deterministic mode the response and UI never describe the summary as AI-generated; LLM mode is disclosed when used, and a failed traceability check falls back to the deterministic draft | D7, PRD v3 |
 
 ## 10. Implementation slices (awaiting explicit approval)
 
 | Slice | Content | Touches |
 | --- | --- | --- |
-| **T-A** | Reference layout engine on the backend: A4 geometry, Caladea embedding, fixed section order, type scale, measured wrapping, rules, bullets, right-aligned dates, six-step fit ladder, hard page assertion, adjustment report. | product code, font assets + OFL/NOTICE |
+| **T-A** | Reference layout engine on the backend: A4 geometry, Caladea embedding, fixed section order **including the mandatory PROFESSIONAL SUMMARY block (paragraph rendering, 2–3 line cap)**, type scale, measured wrapping, rules, bullets, right-aligned dates, six-step fit ladder, hard page assertion, adjustment report. | product code, font assets + OFL/NOTICE |
 | **T-B** | Preview parity: `preview.pdf` endpoint, byte-identical export, PDF viewer in the Lab, retire the JS preview for this template. | backend + frontend |
-| **T-C** | Content model: `LEADERSHIP`, `SKILLS & INTERESTS` (labelled groups), section-order enforcement, persisted adjustment report, `accept_content_adjustments` on approval. | product code + schema migration |
+| **T-C** | Content model: **summary generation contract** (deterministic composition, optional LLM rewrite with traceability check, `needs_input` state, tailoring to target), `LEADERSHIP`, `SKILLS & INTERESTS` (labelled groups), section-order enforcement, persisted adjustment report, `accept_content_adjustments` on approval. | product code + schema migration |
 | **T-D** | DOCX parity (§7). | product code |
 | **T-E** | Test corpus + AC-1…AC-20, sanitised golden fixture (placeholders only). | tests |
 
@@ -319,10 +398,11 @@ own tests before the next starts.
 
 ## 11. Remaining confirmation
 
-1. **Summary section:** per D6/§0 this template has none (reference has none). Confirm, or ask for a one-line
-   professional summary directly under the contact block (which would be a deliberate deviation from the
-   reference structure).
-2. **Implementation approval:** T-A is not started and will not start without an explicit go-ahead.
+1. **Implementation approval:** T-A is not started and will not start without an explicit go-ahead. The
+   summary is now part of T-A (layout) and T-C (generation contract).
+2. **Summary length policy (informational):** "2–3 lines" is enforced as a *measured* 3-line maximum at the real
+   line width (≈280 characters), with a 1-line floor for very brief histories. Say so if you would rather have a
+   hard two-line minimum (which would force padding for short careers and risks violating the no-filler rule).
 
 ## 12. Verification of this document
 
@@ -332,4 +412,7 @@ own tests before the next starts.
   four `.ttf` files) on 2026-11-15; Apache-2.0 history noted from ChromeOS packaging.
 * No personal data from the reference appears in this document; the reference PDF is not tracked by Git
   (`git ls-files` contains no `.pdf`).
+* Revision history: 2026-11-15 — measured spec; 2026-11-15 — decisions D1–D6 applied and AC-1…AC-20 added;
+  2026-11-15 — **D7 added: mandatory PROFESSIONAL SUMMARY after EDUCATION, AC-21…AC-26 added, seven-rule
+  structure, summary promoted into protected content**.
 * No product code, template, export, preview, schema, migration or test was modified.
