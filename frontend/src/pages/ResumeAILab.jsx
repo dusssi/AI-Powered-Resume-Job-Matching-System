@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import { Link } from "react-router-dom"
 import {
   approveResumeVersion,
@@ -7,283 +7,72 @@ import {
   getResumeReview,
   listResumeVersions,
   previewResumeDraft,
+  previewResumePdf,
   saveResumeVersion,
 } from "../services/api"
 import "./ResumeAILab.css"
 
-const RESUME_TEMPLATES = [
-  { id: "classic_professional", name: "Classic Professional" },
-  { id: "modern_minimal", name: "Modern Minimal" },
-  { id: "tech_developer", name: "Tech & Developer" },
-]
+const TEMPLATE_ID = "classic_professional"
 
-const A4_WIDTH_MM = 210
-const A4_HEIGHT_MM = 297
-const PAGE_CONTENT_HEIGHT_MM = 263
-const BODY_LINE_HEIGHT_MM = 4.8
-const HEADING_LINE_HEIGHT_MM = 6
-const PAGE_UNIT_GAP_MM = 3
-const BODY_LINE_WIDTH = 40
-const HEADING_LINE_WIDTH = 32
-const MAX_ENTRY_LINES_PER_UNIT = 36
-const A4_WIDTH_PX = A4_WIDTH_MM * 96 / 25.4
-const A4_HEIGHT_PX = A4_HEIGHT_MM * 96 / 25.4
-const TECH_CATEGORY_LABEL = /^(programming languages?|languages?|frameworks?|databases?|libraries|tools?|platforms?|ai\/ml(?: technologies)?|machine learning|technologies|tech(?:nology)? stack):\s*/i
-
-function wrapDocumentText(value, width) {
-  const paragraphs = String(value || "").split(/\r?\n/)
-  return paragraphs.flatMap((paragraph) => {
-    const words = paragraph.trim().split(/\s+/).filter(Boolean)
-    if (words.length === 0) return [""]
-    const lines = []
-    let current = ""
-    words.forEach((word) => {
-      let remaining = word
-      while (remaining.length > width) {
-        if (current) {
-          lines.push(current)
-          current = ""
-        }
-        lines.push(remaining.slice(0, width))
-        remaining = remaining.slice(width)
-      }
-      if (!remaining) return
-      if (!current) current = remaining
-      else if (current.length + remaining.length + 1 <= width) {
-        current += ` ${remaining}`
-      } else {
-        lines.push(current)
-        current = remaining
-      }
-    })
-    if (current) lines.push(current)
-    return lines
-  })
-}
-
-function createResumeUnits(sections, templateId) {
-  const units = []
-  sections.forEach((section) => {
-    const headingLines = wrapDocumentText(section.heading, HEADING_LINE_WIDTH)
-    const centerSection = templateId === "classic_professional"
-      && (/contact|personal details|personal information/i.test(section.heading)
-        || (section.heading === "Original Content"
-          && section.items.some((item) => /@|https?:\/\/|linkedin\.com|\+?\d[\d\s().-]{8,}\d/i.test(item.text))))
-    const itemGroups = section.items.flatMap((item) => {
-      const lines = wrapDocumentText(item.text, BODY_LINE_WIDTH)
-      const groups = []
-      for (let index = 0; index < lines.length; index += MAX_ENTRY_LINES_PER_UNIT) {
-        groups.push({
-          lines: lines.slice(index, index + MAX_ENTRY_LINES_PER_UNIT),
-          text: lines.slice(index, index + MAX_ENTRY_LINES_PER_UNIT).join(" "),
-        })
-      }
-      return groups
-    })
-    const firstItem = itemGroups.shift()
-    units.push({
-      type: "section",
-      heading: section.heading,
-      headingLines,
-      lines: firstItem?.lines || [],
-      text: firstItem?.text || "",
-      center: centerSection,
-      heightMm: headingLines.length * HEADING_LINE_HEIGHT_MM
-        + 1
-        + (firstItem?.lines.length || 0) * BODY_LINE_HEIGHT_MM
-        + PAGE_UNIT_GAP_MM,
-    })
-    itemGroups.forEach((item) => {
-      units.push({
-        type: "entry",
-        heading: section.heading,
-        lines: item.lines,
-        text: item.text,
-        center: centerSection,
-        heightMm: item.lines.length * BODY_LINE_HEIGHT_MM + PAGE_UNIT_GAP_MM,
-      })
-    })
-  })
-  return units
-}
-
-function paginateResumeUnits(units) {
-  const pages = [[]]
-  let pageHeight = 0
-  units.forEach((unit, index) => {
-    if (pages[pages.length - 1].length
-      && pageHeight + unit.heightMm > PAGE_CONTENT_HEIGHT_MM) {
-      pages.push([])
-      pageHeight = 0
-    }
-    pages[pages.length - 1].push(index)
-    pageHeight += unit.heightMm
-  })
-  return pages
-}
-
-function calculateFitScale(viewport) {
-  if (!viewport) return 0.75
-  const bounds = viewport.getBoundingClientRect()
-  const width = bounds.width || viewport.clientWidth
-  const height = bounds.height || viewport.clientHeight
-  if (!width || !height) return 0.75
-  return Math.max(
-    0.1,
-    Math.min(1, (width - 32) / A4_WIDTH_PX, (height - 32) / A4_HEIGHT_PX),
-  )
-}
-
-const ResumePageUnit = memo(function ResumePageUnit({ unit, templateId }) {
-  const category = templateId === "tech_developer"
-    && /skills|projects/i.test(unit.heading)
-    ? TECH_CATEGORY_LABEL.exec(unit.lines[0] || "")
-    : null
-  return (
-    <div className={`resume-page-unit${unit.center ? " resume-page-unit--center" : ""}`}>
-      {unit.type === "section" && (
-        <h2 className="resume-section-heading">
-          {unit.headingLines.map((line, index) => (
-            <span className="resume-document-line" key={`${index}-${line}`}>{line || "\u00a0"}</span>
-          ))}
-        </h2>
-      )}
-      {unit.lines.length > 0 && (
-        <div className="resume-entry" role="group" aria-label={unit.text}>
-          {unit.lines.map((line, index) => (
-            <span className="resume-document-line" key={`${index}-${line}`}>
-              {index === 0 && category
-                ? <><strong>{category[0]}</strong>{line.slice(category[0].length)}</>
-                : line || "\u00a0"}
-            </span>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-})
-
-function ResumeDocumentPreview({ sections, templateId }) {
-  const units = useMemo(
-    () => createResumeUnits(sections, templateId),
-    [sections, templateId],
-  )
-  const pages = useMemo(() => paginateResumeUnits(units), [units])
-  const [zoom, setZoom] = useState(0.8)
-  const [isFit, setIsFit] = useState(false)
-  const [selectedPage, setSelectedPage] = useState(0)
-  const currentPage = Math.min(selectedPage, pages.length - 1)
-  const viewportRef = useRef(null)
-  const pageRefs = useRef([])
-
-  useEffect(() => {
-    const viewport = viewportRef.current
-    if (!viewport) return undefined
-    const updateFit = () => {
-      if (isFit) setZoom(calculateFitScale(viewport))
-    }
-    if (typeof ResizeObserver === "undefined") {
-      window.addEventListener("resize", updateFit)
-      return () => window.removeEventListener("resize", updateFit)
-    }
-    const observer = new ResizeObserver(updateFit)
-    observer.observe(viewport)
-    return () => observer.disconnect()
-  }, [isFit])
-
-  function changeZoom(amount) {
-    setIsFit(false)
-    setZoom((current) => Math.max(0.5, Math.min(1.5, Math.round((current + amount) * 100) / 100)))
-  }
-
-  function fitToPage() {
-    const scale = calculateFitScale(viewportRef.current)
-    setIsFit(true)
-    setZoom(scale)
-  }
-
-  function goToPage(index) {
-    setSelectedPage(index)
-    const page = pageRefs.current[index]
-    if (page && viewportRef.current) {
-      viewportRef.current.scrollTop = page.offsetTop
-    }
-  }
-
-  function updateCurrentPage() {
-    const viewport = viewportRef.current
-    if (!viewport) return
-    const viewportBounds = viewport.getBoundingClientRect()
-    const viewportCenter = viewportBounds.top + viewportBounds.height / 2
-    let nearestPage = 0
-    let nearestDistance = Infinity
-    pageRefs.current.forEach((page, index) => {
-      if (!page) return
-      const bounds = page.getBoundingClientRect()
-      const distance = Math.abs(bounds.top + bounds.height / 2 - viewportCenter)
-      if (distance < nearestDistance) {
-        nearestDistance = distance
-        nearestPage = index
-      }
-    })
-    setSelectedPage((page) => page === nearestPage ? page : nearestPage)
-  }
-
+function ResumeDocumentPreview({ preview, loading, error, onRefresh }) {
   return (
     <section className="resume-document-preview" aria-labelledby="resume-document-preview-title">
       <div className="resume-preview-toolbar">
         <div>
           <h3 id="resume-document-preview-title" className="font-semibold text-ink-950">A4 resume preview</h3>
-          <p className="text-sm text-ink-600">Preview only. Changing a template does not save a new version.</p>
+          <p className="text-sm text-ink-600">Rendered on the server as one A4 page. This is byte-for-byte the file you download.</p>
         </div>
         <div className="resume-preview-controls" role="group" aria-label="Resume preview controls">
-          <button type="button" aria-label="Zoom out" onClick={() => changeZoom(-0.1)} disabled={zoom <= 0.5}>−</button>
-          <output aria-label="Zoom level">{Math.round(zoom * 100)}%</output>
-          <button type="button" aria-label="Zoom in" onClick={() => changeZoom(0.1)} disabled={zoom >= 1.5}>+</button>
-          <button type="button" aria-label="Reset zoom" onClick={() => { setIsFit(false); setZoom(1) }}>Reset</button>
-          <button type="button" aria-label="Fit to page" onClick={fitToPage}>Fit</button>
+          <button type="button" onClick={onRefresh} disabled={loading} aria-label="Refresh preview">
+            {loading ? "Rendering..." : "Refresh preview"}
+          </button>
+          {preview?.url && (
+            <a className="resume-preview-download" href={preview.url} download="resume-preview.pdf">
+              Download preview PDF
+            </a>
+          )}
         </div>
       </div>
-      <div className="resume-preview-page-navigation">
-        <button type="button" aria-label="Previous page" onClick={() => goToPage(currentPage - 1)} disabled={currentPage === 0}>Previous page</button>
-        <span aria-live="polite">Page {currentPage + 1} of {pages.length}</span>
-        <button type="button" aria-label="Next page" onClick={() => goToPage(currentPage + 1)} disabled={currentPage >= pages.length - 1}>Next page</button>
-      </div>
-      <div className="resume-preview-viewport" role="region" aria-label="A4 resume document" ref={viewportRef} onScroll={updateCurrentPage}>
-        <div className="resume-preview-pages">
-          {pages.map((page, pageIndex) => (
-            <div
-              className="resume-page-shell"
-              key={`page-${pageIndex}`}
-              ref={(node) => { pageRefs.current[pageIndex] = node }}
-              style={{ width: `${A4_WIDTH_MM * zoom}mm`, height: `${A4_HEIGHT_MM * zoom}mm` }}
-            >
-              <article
-                className={`resume-a4-page resume-a4-page--${templateId.replaceAll("_", "-")}`}
-                data-testid={`resume-page-${pageIndex + 1}`}
-                data-template={templateId}
-                aria-label={`Resume page ${pageIndex + 1}`}
-                style={{
-                  width: `${A4_WIDTH_MM}mm`,
-                  height: `${A4_HEIGHT_MM}mm`,
-                  transform: `scale(${zoom})`,
-                }}
-              >
-                <div className="resume-page-content">
-                  {page.map((unitIndex) => (
-                    <ResumePageUnit
-                      key={`${unitIndex}-${units[unitIndex].type}`}
-                      unit={units[unitIndex]}
-                      templateId={templateId}
-                    />
-                  ))}
-                </div>
-                <footer className="resume-page-number">Page {pageIndex + 1} of {pages.length}</footer>
-              </article>
+      {error && (
+        <p role="alert" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+          {error}
+        </p>
+      )}
+      {!preview && !error && (
+        <p role="status" className="mt-3 text-sm text-ink-600">
+          The server renders the draft when you preview it; no page is laid out in the browser.
+        </p>
+      )}
+      {preview?.url && (
+        <>
+          <p className="resume-preview-meta" data-testid="resume-pdf-meta">
+            Page {preview.pages} of {preview.pages}
+            {preview.sha256 ? ` · SHA-256 ${preview.sha256.slice(0, 12)}…` : ""}
+          </p>
+          <iframe
+            className="resume-pdf-frame"
+            title="A4 resume PDF preview"
+            src={preview.url}
+          />
+          {preview.adjustments.length > 0 && (
+            <div role="status" className="resume-preview-adjustments">
+              <strong>Fit adjustments applied to keep one page</strong>
+              <ul>
+                {preview.adjustments.map((adjustment, index) => (
+                  <li key={`${adjustment.section}-${adjustment.index}-${index}`}>
+                    {adjustment.section}: {adjustment.reason === "omitted_low_relevance"
+                      ? "a low-priority item was omitted"
+                      : adjustment.reason === "summary_trimmed_to_line_limit"
+                        ? "the summary was capped at three lines"
+                        : "the item was condensed"}
+                  </li>
+                ))}
+              </ul>
+              <p>Your full content stays in the saved version. Review and approve these adjustments before exporting.</p>
             </div>
-          ))}
-        </div>
-      </div>
+          )}
+        </>
+      )}
     </section>
   )
 }
@@ -297,8 +86,10 @@ function ResumeAILab() {
   const [reviewError, setReviewError] = useState(null)
   const [jobDescription, setJobDescription] = useState("")
   const [variantName, setVariantName] = useState("Tailored draft")
-  const [templateId, setTemplateId] = useState("classic_professional")
   const [preview, setPreview] = useState(null)
+  const [pdfPreview, setPdfPreview] = useState(null)
+  const [pdfLoading, setPdfLoading] = useState(false)
+  const [pdfError, setPdfError] = useState("")
   const [sections, setSections] = useState([])
   const [versions, setVersions] = useState([])
   const [tailorLoading, setTailorLoading] = useState(false)
@@ -353,6 +144,28 @@ function ResumeAILab() {
     return () => { active = false }
   }, [selectedId])
 
+  useEffect(() => () => {
+    if (pdfPreview?.url) URL.revokeObjectURL(pdfPreview.url)
+  }, [pdfPreview])
+
+  async function loadServerPdf() {
+    if (!selectedId) return
+    setPdfLoading(true)
+    setPdfError("")
+    try {
+      const result = await previewResumePdf({
+        sourceResumeId: selectedId,
+        jobDescription,
+      })
+      const url = URL.createObjectURL(result.blob)
+      setPdfPreview({ ...result, url })
+    } catch (err) {
+      setPdfError(err.message || "Could not render the resume PDF.")
+    } finally {
+      setPdfLoading(false)
+    }
+  }
+
   async function handlePreview(event) {
     event.preventDefault()
     setTailorError("")
@@ -365,10 +178,13 @@ function ResumeAILab() {
       })
       setPreview(result)
       setSections(result.sections || [])
+      setPdfPreview(null)
+      setPdfError("")
     } catch (err) {
       setTailorError(err.message || "Could not create a source-grounded draft.")
     } finally {
       setTailorLoading(false)
+      await loadServerPdf()
     }
   }
 
@@ -380,7 +196,7 @@ function ResumeAILab() {
         sourceResumeId: selectedId,
         jobDescription,
         variantName,
-        templateId,
+        templateId: TEMPLATE_ID,
         sections: sections.map((section) => ({
           heading: section.heading,
           items: section.items.map((item) => ({ text: item.text })),
@@ -524,19 +340,33 @@ function ResumeAILab() {
                   <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
                     <strong>Factual warning:</strong> {preview.factual_warning}
                   </div>
+                  {preview.summary && (
+                    <p className="text-sm text-ink-600">
+                      Professional summary: {preview.summary.status === "grounded"
+                        ? `generated deterministically (not AI) — ${preview.summary.text}`
+                        : "needs more profile information before export."}
+                    </p>
+                  )}
+                  {preview.needs_input?.length > 0 && (
+                    <ul role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+                      {preview.needs_input.map((entry) => <li key={entry.section}>{entry.section}: {entry.reason}</li>)}
+                    </ul>
+                  )}
                   {preview.analysis && <p className="text-sm text-ink-600">Source text comparison score: {preview.analysis.overall_score ?? "not available"} / 100. This is not a hiring prediction.</p>}
                   <label className="block max-w-md text-sm font-medium text-ink-700">
                     Saved version name
                     <input value={variantName} onChange={(event) => setVariantName(event.target.value)} maxLength={80} className="mt-1 block w-full rounded-xl border border-ink-200 px-3 py-2.5" />
                   </label>
-                  <div className="block max-w-md text-sm font-medium text-ink-700">
-                    <label htmlFor="resume-template">Resume template</label>
-                    <select id="resume-template" aria-describedby="resume-template-help" value={templateId} onChange={(event) => setTemplateId(event.target.value)} className="mt-1 block w-full rounded-xl border border-ink-200 bg-white px-3 py-2.5">
-                      {RESUME_TEMPLATES.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
-                    </select>
-                    <p id="resume-template-help" className="mt-1 text-xs font-normal text-ink-500">The template changes document styling, not your source evidence or factual review.</p>
-                  </div>
-                  <ResumeDocumentPreview sections={sections} templateId={templateId} />
+                  <p className="text-sm text-ink-600">
+                    Template: <strong>Reference A4</strong> · single column, one page, embedded Caladea.
+                    Every export uses this template so the preview and the download match exactly.
+                  </p>
+                  <ResumeDocumentPreview
+                    preview={pdfPreview}
+                    loading={pdfLoading}
+                    error={pdfError}
+                    onRefresh={loadServerPdf}
+                  />
                   <div className="grid gap-5 lg:grid-cols-2">
                     <section>
                       <h3 className="font-semibold text-ink-950">Original source · read only</h3>

@@ -20,6 +20,8 @@ import {
   loginUser,
   registerUser,
   previewResumeDraft,
+  previewResumePdf,
+  previewVersionPdf,
   saveResumeVersion,
   sendCopilotMessage,
   updateMyApplication,
@@ -207,5 +209,58 @@ describe("API client", () => {
     expect(localStorage.getItem("access_token")).toBeNull()
     expect(onExpired).toHaveBeenCalledTimes(1)
     window.removeEventListener("auth:session-expired", onExpired)
+  })
+
+  it("requests the server-rendered draft PDF with auth and reads parity headers", async () => {
+    const blob = new Blob(["%PDF-1.7"], { type: "application/pdf" })
+    fetchMock.mockResolvedValue({
+      status: 200,
+      ok: true,
+      blob: vi.fn().mockResolvedValue(blob),
+      headers: {
+        get: (name) => ({
+          "X-Resume-Sha256": "b".repeat(64),
+          "X-Resume-Pages": "1",
+          "X-Resume-Tier": "2",
+          "X-Resume-Adjustments": JSON.stringify([
+            { section: "PROJECTS", index: 1, reason: "omitted_low_relevance" },
+          ]),
+          "X-Resume-Summary-Source": "deterministic",
+        }[name] || null),
+      },
+    })
+
+    const result = await previewResumePdf({
+      sourceResumeId: "7",
+      jobDescription: "A long enough job description.",
+    })
+
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/resume-versions/preview.pdf")
+    expect(fetchMock.mock.calls[0][1].method).toBe("POST")
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe("Bearer test-jwt")
+    expect(result.pages).toBe(1)
+    expect(result.sha256).toBe("b".repeat(64))
+    expect(result.tier).toBe(2)
+    expect(result.adjustments).toHaveLength(1)
+    expect(result.blob).toBe(blob)
+  })
+
+  it("surfaces overflow details from a rejected PDF preview", async () => {
+    fetchMock.mockResolvedValue({
+      status: 422,
+      ok: false,
+      text: vi.fn().mockResolvedValue(JSON.stringify({
+        detail: {
+          status: "overflow",
+          message: "The protected sections cannot fit on a single A4 page.",
+          protected_sections: ["EDUCATION"],
+        },
+      })),
+      headers: { get: () => null },
+    })
+
+    await expect(previewVersionPdf(9)).rejects.toMatchObject({
+      message: "The protected sections cannot fit on a single A4 page.",
+    })
   })
 })

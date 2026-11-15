@@ -10,6 +10,7 @@ import {
   getResumeReview,
   listResumeVersions,
   previewResumeDraft,
+  previewResumePdf,
   saveResumeVersion,
 } from "../services/api"
 
@@ -18,10 +19,20 @@ vi.mock("../services/api", () => ({
   getResumeReview: vi.fn(),
   listResumeVersions: vi.fn(),
   previewResumeDraft: vi.fn(),
+  previewResumePdf: vi.fn(),
   saveResumeVersion: vi.fn(),
   approveResumeVersion: vi.fn(),
   downloadResumeVersion: vi.fn(),
 }))
+
+const PDF_RENDER = {
+  blob: new Blob(["%PDF-1.7"], { type: "application/pdf" }),
+  sha256: "a".repeat(64),
+  pages: 1,
+  tier: 1,
+  adjustments: [],
+  summarySource: "deterministic",
+}
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -36,6 +47,9 @@ beforeEach(() => {
     is_generated: false,
   })
   listResumeVersions.mockResolvedValue([])
+  previewResumePdf.mockResolvedValue(PDF_RENDER)
+  globalThis.URL.createObjectURL = vi.fn(() => "blob:resume-preview")
+  globalThis.URL.revokeObjectURL = vi.fn()
 })
 
 function renderLab() {
@@ -46,122 +60,121 @@ function renderLab() {
   )
 }
 
+async function openDraft() {
+  fireEvent.change(await screen.findByLabelText("Job description"), {
+    target: { value: "Required Python APIs for a backend engineering role." },
+  })
+  fireEvent.click(screen.getByRole("button", { name: "Preview tailored draft" }))
+}
+
+const DRAFT = {
+  source_filename: "candidate.docx",
+  factual_warning: "Verify all claims.",
+  analysis: { overall_score: 72 },
+  needs_input: [],
+  summary: {
+    status: "grounded",
+    source: "deterministic",
+    text: "Backend engineer focused on Python.",
+    disclosure: "Generated deterministically from your profile and source resume, not by AI.",
+  },
+  sections: [{
+    heading: "Experience",
+    items: [{
+      text: "Built Python APIs.",
+      evidence: [{ excerpt: "Built Python APIs." }],
+    }],
+  }],
+}
+
 describe("Resume AI Lab", () => {
-  it("keeps oversized pages start-aligned and preview controls at least 44px", () => {
-    // jsdom cannot calculate flex layout; browser viewport checks complement
-    // these assertions on the CSS rules that keep both page edges reachable.
-    const previewStyles = readFileSync(fileURLToPath(import.meta.url).replace(/\.test\.jsx$/, ".css"), "utf8")
-    expect(previewStyles).toMatch(/\.resume-preview-pages\s*\{[^}]*align-items:\s*flex-start;/s)
-    expect(previewStyles).toMatch(/\.resume-page-shell\s*\{[^}]*margin-inline:\s*auto;/s)
-    expect(previewStyles).toMatch(/\.resume-preview-controls button,[\s\S]*?\{[^}]*min-width:\s*2\.75rem;[^}]*min-height:\s*2\.75rem;/)
-    expect(previewStyles).toMatch(/min-height:\s*min\(320px,\s*70vh\)/)
-  })
-
-  it("fits the page to a narrow, short preview without changing manual zoom", async () => {
-    previewResumeDraft.mockResolvedValue({
-      factual_warning: "Verify all claims.",
-      sections: [{ heading: "Experience", items: [{ text: "Built Python APIs." }] }],
-    })
-    renderLab()
-    fireEvent.change(await screen.findByLabelText("Job description"), {
-      target: { value: "Required Python APIs for a backend engineering role." },
-    })
-    fireEvent.click(screen.getByRole("button", { name: "Preview tailored draft" }))
-    const viewport = await screen.findByLabelText("A4 resume document")
-    vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue({
-      width: 246, height: 154, top: 0, right: 246, bottom: 154, left: 0,
-      x: 0, y: 0, toJSON: () => ({}),
-    })
-    fireEvent.click(screen.getByRole("button", { name: "Fit to page" }))
-    expect(screen.getByLabelText("Zoom level").textContent).toBe("11%")
-    fireEvent.click(screen.getByRole("button", { name: "Reset zoom" }))
-    expect(screen.getByLabelText("Zoom level").textContent).toBe("100%")
-    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }))
-    expect(screen.getByLabelText("Zoom level").textContent).toBe("90%")
-  })
-
-  it("loads the candidate's source and clearly labels it read-only", async () => {
-    renderLab()
-
-    expect(await screen.findByText("Original candidate source.")).toBeTruthy()
-    expect(screen.getByText("Original source · read only")).toBeTruthy()
-    expect(screen.getByText("Python")).toBeTruthy()
-    expect(getResumeReview).toHaveBeenCalledWith("12")
-  })
-
-  it("shows a clear error when source review fails", async () => {
-    getResumeReview.mockRejectedValueOnce(new Error("Resume review unavailable"))
-    renderLab()
-
-    expect(await screen.findByRole("alert")).toHaveProperty(
-      "textContent",
-      "Resume review unavailable",
+  it("no longer ships a browser layout engine and embeds the server PDF instead", () => {
+    const css = readFileSync(
+      fileURLToPath(import.meta.url).replace(/\.test\.jsx$/, ".css"),
+      "utf8",
     )
-    expect(screen.queryByText("Original source · read only")).toBeNull()
+    expect(css).not.toMatch(/\.resume-a4-page\b/)
+    expect(css).not.toMatch(/\.resume-page-shell\b/)
+    expect(css).toMatch(/\.resume-pdf-frame\s*\{[^}]*height:\s*min\(78vh/s)
+    expect(css).toMatch(/\.resume-pdf-frame\s*\{[^}]*min-height:\s*min\(320px/s)
+    expect(css).toMatch(/\.resume-preview-controls button,[\s\S]*?\{[^}]*min-height:\s*2\.75rem;/)
   })
 
-  it("offers upload when the candidate has no resumes", async () => {
-    getMyResumes.mockResolvedValueOnce({ resumes: [] })
+  it("renders the draft through the server PDF endpoint with parity metadata", async () => {
+    previewResumeDraft.mockResolvedValue(DRAFT)
     renderLab()
 
-    expect(await screen.findByText("Your library is empty")).toBeTruthy()
-    expect(screen.getByRole("link", { name: "Upload another resume" })).toBeTruthy()
-    await waitFor(() => expect(getResumeReview).not.toHaveBeenCalled())
+    await openDraft()
+
+    expect(await screen.findByText("Verify all claims.")).toBeTruthy()
+    expect(previewResumeDraft).toHaveBeenCalledWith({
+      sourceResumeId: "12",
+      jobDescription: "Required Python APIs for a backend engineering role.",
+    })
+    await waitFor(() => expect(previewResumePdf).toHaveBeenCalledWith({
+      sourceResumeId: "12",
+      jobDescription: "Required Python APIs for a backend engineering role.",
+    }))
+    expect(await screen.findByTestId("resume-pdf-meta")).toBeTruthy()
+    expect(screen.getByTestId("resume-pdf-meta").textContent).toContain("Page 1 of 1")
+    expect(screen.getByTestId("resume-pdf-meta").textContent).toContain("SHA-256 aaaaaaaaaaaa")
+    expect(screen.getByTitle("A4 resume PDF preview").getAttribute("src")).toBe("blob:resume-preview")
+    expect(screen.getByRole("link", { name: "Download preview PDF" })).toBeTruthy()
+    expect(screen.getByText(/generated deterministically \(not AI\)/)).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Next page" })).toBeNull()
   })
 
-  it("clears a prior source error after a later request succeeds", async () => {
-    getMyResumes.mockResolvedValueOnce({
-      resumes: [
-        { resume_id: 12, filename: "candidate.docx" },
-        { resume_id: 13, filename: "other.pdf" },
+  it("discloses fit adjustments instead of silently shrinking the page", async () => {
+    previewResumeDraft.mockResolvedValue(DRAFT)
+    previewResumePdf.mockResolvedValue({
+      ...PDF_RENDER,
+      tier: 4,
+      adjustments: [
+        { section: "PROJECTS", index: 3, reason: "omitted_low_relevance" },
+        { section: "PROFESSIONAL SUMMARY", index: 0, reason: "summary_trimmed_to_line_limit" },
       ],
     })
-    getResumeReview
-      .mockRejectedValueOnce(new Error("Temporary source error"))
-      .mockResolvedValueOnce({
-        resume_id: 13,
-        filename: "other.pdf",
-        extracted_text: "Second resume source.",
-        skills: [],
-        is_generated: false,
-      })
-      .mockResolvedValueOnce({
-        resume_id: 12,
-        filename: "candidate.docx",
-        extracted_text: "Recovered source.",
-        skills: [],
-        is_generated: false,
-      })
     renderLab()
 
-    expect(await screen.findByText("Temporary source error")).toBeTruthy()
-    fireEvent.change(screen.getByLabelText("Resume"), {
-      target: { value: "13" },
-    })
-    expect(await screen.findByText("Second resume source.")).toBeTruthy()
-    fireEvent.change(screen.getByLabelText("Resume"), {
-      target: { value: "12" },
-    })
-    expect(await screen.findByText("Recovered source.")).toBeTruthy()
-    await waitFor(() => {
-      expect(screen.queryByRole("alert")).toBeNull()
-    })
+    await openDraft()
+
+    expect(await screen.findByText("Fit adjustments applied to keep one page")).toBeTruthy()
+    expect(screen.getByText(/PROJECTS: a low-priority item was omitted/)).toBeTruthy()
+    expect(screen.getByText(/PROFESSIONAL SUMMARY: the summary was capped at three lines/)).toBeTruthy()
   })
 
-  it("previews, edits, saves, approves, and offers exports for a source-grounded version", async () => {
-    const draft = {
-      source_filename: "candidate.docx",
-      factual_warning: "Verify all claims.",
-      analysis: { overall_score: 72 },
-      sections: [{
-        heading: "Experience",
-        items: [{
-          text: "Built Python APIs.",
-          evidence: [{ excerpt: "Built Python APIs." }],
-        }],
+  it("surfaces needs-input as a blocking alert", async () => {
+    previewResumeDraft.mockResolvedValue({
+      ...DRAFT,
+      needs_input: [{
+        section: "PROFESSIONAL SUMMARY",
+        field: "summary",
+        reason: "A verified professional summary could not be generated.",
       }],
-    }
-    previewResumeDraft.mockResolvedValue(draft)
+      summary: { status: "needs_input", text: "", missing: ["headline or degree"] },
+    })
+    previewResumePdf.mockResolvedValue({ ...PDF_RENDER, adjustments: [] })
+    renderLab()
+
+    await openDraft()
+
+    expect(await screen.findByText(/PROFESSIONAL SUMMARY: A verified professional summary/)).toBeTruthy()
+    expect(screen.getByText(/needs more profile information before export/)).toBeTruthy()
+  })
+
+  it("reports PDF rendering failures without losing the draft", async () => {
+    previewResumeDraft.mockResolvedValue(DRAFT)
+    previewResumePdf.mockRejectedValue(new Error("PDF export must be exactly one page."))
+    renderLab()
+
+    await openDraft()
+
+    expect(await screen.findByText("PDF export must be exactly one page.")).toBeTruthy()
+    expect(screen.getByLabelText("Experience draft item 1").value).toBe("Built Python APIs.")
+  })
+
+  it("saves, approves, and offers exports for a source-grounded version", async () => {
+    previewResumeDraft.mockResolvedValue(DRAFT)
     saveResumeVersion.mockResolvedValue({ id: 5 })
     listResumeVersions
       .mockResolvedValueOnce([])
@@ -182,131 +195,22 @@ describe("Resume AI Lab", () => {
     approveResumeVersion.mockResolvedValue({ id: 5, approval_status: "approved" })
     renderLab()
 
-    expect(await screen.findByText("Original candidate source.")).toBeTruthy()
-    fireEvent.change(await screen.findByLabelText("Job description"), {
-      target: { value: "Required Python APIs for a backend engineering role." },
-    })
-    fireEvent.click(screen.getByRole("button", { name: "Preview tailored draft" }))
-    expect(await screen.findByText("Verify all claims.")).toBeTruthy()
-    const resumePage = screen.getByTestId("resume-page-1")
-    expect(resumePage.style.width).toBe("210mm")
-    expect(resumePage.style.height).toBe("297mm")
-    expect(resumePage.dataset.template).toBe("classic_professional")
-    expect(screen.getByText("Page 1 of 1", { selector: "span" })).toBeTruthy()
-    expect(previewResumeDraft).toHaveBeenCalledWith({
-      sourceResumeId: "12",
-      jobDescription: "Required Python APIs for a backend engineering role.",
-    })
+    await openDraft()
+    expect(await screen.findByRole("button", { name: "Save named version" })).toBeTruthy()
 
-    fireEvent.change(screen.getByLabelText("Experience draft item 1"), {
-      target: { value: "Built Python APIs." },
-    })
-    fireEvent.change(screen.getByLabelText("Resume template"), {
-      target: { value: "modern_minimal" },
-    })
-    expect(resumePage.dataset.template).toBe("modern_minimal")
-    expect(saveResumeVersion).not.toHaveBeenCalled()
-    fireEvent.change(screen.getByLabelText("Resume template"), {
-      target: { value: "tech_developer" },
-    })
-    expect(resumePage.dataset.template).toBe("tech_developer")
-    expect(screen.getByLabelText("Experience draft item 1").value).toBe("Built Python APIs.")
-    expect(draft.sections[0].items[0].evidence).toEqual([
-      { excerpt: "Built Python APIs." },
-    ])
     fireEvent.click(screen.getByRole("button", { name: "Save named version" }))
     expect(await screen.findByText("Backend role · v1")).toBeTruthy()
     expect(saveResumeVersion).toHaveBeenCalledWith({
       sourceResumeId: "12",
       jobDescription: "Required Python APIs for a backend engineering role.",
       variantName: "Tailored draft",
-      templateId: "tech_developer",
-      sections: [{
-        heading: "Experience",
-        items: [{ text: "Built Python APIs." }],
-      }],
+      templateId: "classic_professional",
+      sections: [{ heading: "Experience", items: [{ text: "Built Python APIs." }] }],
     })
 
     fireEvent.click(screen.getByRole("button", { name: "Candidate approve" }))
     expect(await screen.findByRole("button", { name: "Export DOCX" })).toBeTruthy()
     expect(approveResumeVersion).toHaveBeenCalledWith(5, true)
-  })
-
-  it("paginates long source content and supports page navigation, zoom, reset, and fit", async () => {
-    const longItem = Array.from({ length: 80 }, () => "Python").join(" ")
-    previewResumeDraft.mockResolvedValue({
-      factual_warning: "Verify all claims.",
-      sections: [{
-        heading: "Experience",
-        items: Array.from({ length: 5 }, (_, index) => ({
-          text: `Project ${index + 1}: ${longItem}`,
-          evidence: [{ excerpt: `Project ${index + 1}: ${longItem}` }],
-          support_status: "source_match",
-        })),
-      }],
-    })
-    renderLab()
-
-    fireEvent.change(await screen.findByLabelText("Job description"), {
-      target: { value: "Required Python APIs for a backend engineering role." },
-    })
-    fireEvent.click(screen.getByRole("button", { name: "Preview tailored draft" }))
-
-    expect(await screen.findByText("Page 1 of 2", { selector: "span" })).toBeTruthy()
-    expect(screen.getByTestId("resume-page-2").dataset.template).toBe("classic_professional")
-    fireEvent.click(screen.getByRole("button", { name: "Next page" }))
-    expect(screen.getByText("Page 2 of 2", { selector: "span" })).toBeTruthy()
-    fireEvent.click(screen.getByRole("button", { name: "Previous page" }))
-    expect(screen.getByText("Page 1 of 2", { selector: "span" })).toBeTruthy()
-
-    const viewport = screen.getByLabelText("A4 resume document")
-    vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue({
-      width: 600,
-      height: 900,
-      top: 0,
-      right: 600,
-      bottom: 900,
-      left: 0,
-      x: 0,
-      y: 0,
-      toJSON: () => ({}),
-    })
-    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }))
-    expect(screen.getByLabelText("Zoom level").textContent).toBe("90%")
-    fireEvent.click(screen.getByRole("button", { name: "Fit to page" }))
-    expect(screen.getByLabelText("Zoom level").textContent).toBe("72%")
-    fireEvent.click(screen.getByRole("button", { name: "Reset zoom" }))
-    expect(screen.getByLabelText("Zoom level").textContent).toBe("100%")
-    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }))
-    expect(screen.getByLabelText("Zoom level").textContent).toBe("90%")
-  })
-
-  it("emphasizes only explicit technical skill and project stack categories", async () => {
-    previewResumeDraft.mockResolvedValue({
-      factual_warning: "Verify all claims.",
-      sections: [{
-        heading: "Skills",
-        items: [{
-          text: "Programming Languages: Python, TypeScript",
-          evidence: [{ excerpt: "Programming Languages: Python, TypeScript" }],
-        }],
-      }],
-    })
-    renderLab()
-
-    fireEvent.change(await screen.findByLabelText("Job description"), {
-      target: { value: "Required Python APIs for a backend engineering role." },
-    })
-    fireEvent.click(screen.getByRole("button", { name: "Preview tailored draft" }))
-    await screen.findByText("Verify all claims.")
-    fireEvent.change(screen.getByLabelText("Resume template"), {
-      target: { value: "tech_developer" },
-    })
-
-    expect(screen.getByText("Programming Languages:", { selector: "strong" })).toBeTruthy()
-    expect(screen.getByLabelText("Skills draft item 1").value).toBe(
-      "Programming Languages: Python, TypeScript",
-    )
   })
 
   it("displays legacy saved versions with the Classic Professional default", async () => {

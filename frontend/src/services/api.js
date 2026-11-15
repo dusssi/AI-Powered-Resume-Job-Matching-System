@@ -169,6 +169,65 @@ export async function previewResumeDraft({ sourceResumeId, jobDescription }) {
   })
 }
 
+function parseAdjustments(value) {
+  if (!value) return []
+  try {
+    const parsed = JSON.parse(value)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+async function binaryResumeRequest(path, options = {}) {
+  const token = localStorage.getItem("access_token")
+  if (!token) throw new Error("You must be logged in to preview resumes.")
+  let response
+  try {
+    response = await fetch(apiUrl(path), {
+      ...options,
+      headers: { ...(options.headers || {}), Authorization: `Bearer ${token}` },
+    })
+  } catch {
+    throw new Error("Unable to reach the server. Check your connection and try again.")
+  }
+  if (!response.ok) {
+    if (response.status === 401) notifySessionExpired()
+    let data
+    try { data = JSON.parse(await response.text()) } catch { data = null }
+    const detail = data && data.detail
+    const message = typeof detail === "string"
+      ? detail
+      : (detail && (detail.message || detail.status)) || "Could not render the resume PDF."
+    const error = new Error(message)
+    if (detail && typeof detail === "object") error.details = detail
+    throw error
+  }
+  return {
+    blob: await response.blob(),
+    sha256: response.headers.get("X-Resume-Sha256") || "",
+    pages: Number(response.headers.get("X-Resume-Pages") || "1") || 1,
+    tier: Number(response.headers.get("X-Resume-Tier") || "1") || 1,
+    adjustments: parseAdjustments(response.headers.get("X-Resume-Adjustments")),
+    summarySource: response.headers.get("X-Resume-Summary-Source") || "deterministic",
+  }
+}
+
+export async function previewResumePdf({ sourceResumeId, jobDescription }) {
+  return binaryResumeRequest("/resume-versions/preview.pdf", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      source_resume_id: Number(sourceResumeId),
+      job_description: jobDescription,
+    }),
+  })
+}
+
+export async function previewVersionPdf(versionId) {
+  return binaryResumeRequest(`/resume-versions/${versionId}/preview.pdf`)
+}
+
 export async function listResumeVersions(sourceResumeId) {
   return resumeVersionRequest(`/resume-versions?source_resume_id=${Number(sourceResumeId)}`)
 }

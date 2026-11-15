@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from collections import Counter
 from functools import lru_cache
 from io import BytesIO
+import json
 import re
 import zipfile
 import xml.etree.ElementTree as ET
@@ -19,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from ..database.connection import get_db
 from ..models.matched_job import MatchedJob
+from ..models.profile import CandidateProfile
 from ..models.resume import Resume
 from ..models.resume_version import ResumeVersion
 from ..models.user import User
@@ -34,6 +36,19 @@ from ..services.resume_templates import (
     template_id_from_content,
     template_metadata,
 )
+from ..services.resume_content import (
+    contact_lines as profile_contact_lines,
+    document_from_sections,
+)
+from ..services.resume_layout import canonical_key
+from ..services.resume_pdf import (
+    ResumeNeedsInput,
+    ResumePdfOverflow,
+    fingerprint,
+    render_document,
+    render_saved_version,
+    with_summary,
+)
 from ..services.resume_tailoring import preview_resume_draft, validate_draft_sections
 
 router = APIRouter(prefix="/resume-versions", tags=["Resume Versions"])
@@ -43,16 +58,16 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
-def _preview_inputs(db: Session, user_id: int, payload: ResumeDraftRequest):
+def _preview_inputs(db: Session, user: User, payload: ResumeDraftRequest):
     resume = db.scalar(select(Resume).where(
         Resume.id == payload.source_resume_id,
-        Resume.user_id == user_id,
+        Resume.user_id == user.id,
     ))
     if resume is None:
         raise HTTPException(status_code=404, detail="Source resume not found.")
     if payload.external_job_id:
         job = db.scalar(select(MatchedJob).where(
-            MatchedJob.user_id == user_id,
+            MatchedJob.user_id == user.id,
             MatchedJob.resume_id == resume.id,
             MatchedJob.external_id == payload.external_job_id,
         ))
@@ -72,7 +87,87 @@ def _preview_inputs(db: Session, user_id: int, payload: ResumeDraftRequest):
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return resume, title, description, draft
+    profile = _candidate_profile(db, user.id)
+    name = " ".join(str(user.name or "").split()) if user is not None else ""
+    contacts = profile_contact_lines(profile, user)
+    _attach_summary(draft, profile=profile, name=name, contacts=contacts, target=title)
+    return resume, title, description, draft, profile
+
+
+def _candidate_profile(db: Session, user_id: int) -> CandidateProfile | None:
+    return db.scalar(select(CandidateProfile).where(CandidateProfile.user_id == user_id))
+
+
+def _identity(profile: CandidateProfile | None, user: User) -> tuple[str, list[str]]:
+    name = " ".join(str(user.name or "").split())
+    return name, profile_contact_lines(profile, user)
+
+
+def _summary_section(summary: dict) -> dict:
+    evidence = [
+        {
+            "source_type": "profile" if item.get("field") != "source_resume" else "source_resume",
+            "field": item.get("field", ""),
+            "excerpt": item.get("excerpt", ""),
+        }
+        for item in summary.get("evidence", [])
+    ]
+    return {
+        "heading": "Professional Summary",
+        "items": [{
+            "text": summary["text"],
+            "support_status": "profile_match",
+            "evidence": evidence,
+            "editable": True,
+            "generated": "deterministic",
+            "disclosure": summary.get("disclosure", ""),
+        }],
+    }
+
+
+def _attach_summary(
+    draft: dict,
+    *,
+    profile: CandidateProfile | None,
+    name: str,
+    contacts: list[str],
+    target: str,
+) -> dict:
+    """Insert the mandatory, grounded PROFESSIONAL SUMMARY into a draft."""
+
+    document, unmapped = document_from_sections(
+        draft.get("sections", []),
+        name=name,
+        contact_lines_in=contacts,
+        target_title=target if target != "Pasted job description" else "",
+    )
+    try:
+        _, summary = with_summary(
+            document,
+            profile=profile,
+            target_title=target if target != "Pasted job description" else "",
+        )
+    except ResumeNeedsInput as exc:
+        draft["summary"] = {"status": "needs_input", "text": "", "missing": exc.missing}
+        draft["needs_input"] = exc.missing
+        draft["unmapped_sections"] = unmapped
+        return draft
+    sections = [
+        section for section in draft.get("sections", [])
+        if canonical_key(section.get("heading", "")) != "summary"
+    ]
+    summary_section = _summary_section(summary)
+    insert_at = 0
+    for index, section in enumerate(sections):
+        if canonical_key(section.get("heading", "")) == "education":
+            insert_at = index + 1
+            break
+    sections.insert(insert_at, summary_section)
+    draft["sections"] = sections
+    draft["summary"] = summary
+    draft["needs_input"] = []
+    draft["unmapped_sections"] = unmapped
+    return draft
 
 
 @router.post("/preview")
@@ -83,7 +178,7 @@ def preview_resume(
     db: Session = Depends(get_db),
 ):
     response.headers["Cache-Control"] = "no-store"
-    draft = _preview_inputs(db, user.id, payload)[3]
+    draft = _preview_inputs(db, user, payload)[3]
     return draft
 
 
@@ -123,12 +218,25 @@ def save_version(
     db: Session = Depends(get_db),
 ):
     response.headers["Cache-Control"] = "no-store"
-    resume, title, description, generated = _preview_inputs(db, user.id, payload)
+    resume, title, description, generated, profile = _preview_inputs(db, user, payload)
     submitted = [section.model_dump() for section in payload.sections]
+    summary_payload = generated.get("summary") or {}
+    extra_evidence = [
+        {
+            "source_type": item.get("source_type", "profile"),
+            "field": item.get("field", ""),
+            "excerpt": item.get("excerpt", ""),
+        }
+        for item in summary_payload.get("evidence", [])
+        if item.get("excerpt")
+    ]
     try:
-        content = validate_draft_sections(submitted, generated["sections"])[0]
+        content = validate_draft_sections(
+            submitted, generated["sections"], extra_evidence=extra_evidence,
+        )[0]
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    name, contacts = _identity(profile, user)
     db.scalar(select(Resume.id).where(
         Resume.id == resume.id,
         Resume.user_id == user.id,
@@ -146,6 +254,8 @@ def save_version(
         job_description=description,
         content={
             **content,
+            "header": {"name": name, "contact_lines": contacts},
+            "summary": summary_payload,
             "template_metadata": template_metadata(payload.template_id),
         },
         approval_status="draft",
@@ -178,6 +288,16 @@ def approve_version(
         raise HTTPException(
             status_code=422,
             detail="Remove unsupported statements before approval.",
+        )
+    summary = version.content.get("summary") or {}
+    if summary.get("status") != "grounded":
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "status": "needs_input",
+                "message": "A verified professional summary is required before approval.",
+                "needs_input": summary.get("missing") or ["professional summary"],
+            },
         )
     version.approval_status = "approved"
     version.review_confirmed = payload.confirm_reviewed_statements
@@ -314,444 +434,59 @@ _PDF_FONT_ALIASES = {
 _PDF_FALLBACK_AVERAGE_WIDTH = 0.5
 
 
-def _pdf_font(font_name: str):
-    """Return measured metrics for a Standard 14 font, or ``None``."""
-    alias = _PDF_FONT_ALIASES.get(font_name)
-    if alias is None or pymupdf is None:
-        return None
-    try:
-        return pymupdf.Font(alias)
-    except Exception:  # pragma: no cover - only on a broken PyMuPDF build
-        return None
+def _pdf_bytes(
+    _title: str,
+    content: dict,
+    template_id: str,
+    *,
+    name: str = "",
+    contact_lines_in=None,
+    target: str = "",
+) -> bytes:
+    """Render the reference single-page A4 PDF from stored draft content.
 
-
-@lru_cache(maxsize=16)
-def _pdf_measure(text: str, font_name: str, font_size: float) -> float:
-    """Width of ``text`` in points using the font that will render it."""
-    if not text:
-        return 0.0
-    font = _pdf_font(font_name)
-    if font is None:  # pragma: no cover - defensive fallback
-        return len(text) * font_size * _PDF_FALLBACK_AVERAGE_WIDTH
-    try:
-        return float(font.text_length(text, fontsize=font_size))
-    except Exception:  # pragma: no cover - defensive fallback
-        return len(text) * font_size * _PDF_FALLBACK_AVERAGE_WIDTH
-
-
-def _pdf_wrap_text(
-    value: str,
-    font_name: str,
-    font_size: float,
-    max_width: float = _PAGE_CONTENT_WIDTH_PT,
-) -> list[str]:
-    """Wrap text greedily against measured glyph widths.
-
-    Words are never split: the renderer condenses an over-long word instead,
-    so the extracted text keeps every original token intact for export
-    validation. Blank paragraphs are preserved as empty lines so the source
-    structure survives.
+    Kept as a thin wrapper so callers cannot accidentally reach a second layout
+    engine: ``template_id`` is recorded in the content metadata only, because
+    every export now uses the one approved reference template.
     """
-    lines: list[str] = []
-    for paragraph in value.splitlines() or [""]:
-        words = paragraph.split()
-        if not words:
-            lines.append("")
-            continue
-        current = words[0]
-        for word in words[1:]:
-            candidate = f"{current} {word}"
-            if _pdf_measure(candidate, font_name, font_size) <= max_width:
-                current = candidate
-            else:
-                lines.append(current)
-                current = word
-        lines.append(current)
-    return lines or [""]
 
-
-def _pdf_section_is_centered(section: dict) -> bool:
-    """Contact-style sections read better centered than as a text block."""
-    heading = section["heading"]
-    if re.search(
-        r"contact|personal details|personal information",
-        heading,
-        re.IGNORECASE,
-    ):
-        return True
-    return heading == "Original Content" and any(
-        re.search(
-            r"@|https?://|linkedin\.com|\+?\d[\d\s().-]{8,}\d",
-            item["text"],
-            re.IGNORECASE,
-        )
-        for item in section["items"]
+    document, _unmapped = document_from_sections(
+        content.get("sections", []),
+        name=name,
+        contact_lines_in=contact_lines_in or [],
+        target_title=target,
     )
+    result, _summary = render_document(document, title=_title, target_title=target)
+    return result.pdf
 
 
-def _pdf_layout_units(content: dict, template_id: str) -> list[dict]:
-    """Flatten sections into measured, page-agnostic layout blocks."""
-    template = TEMPLATES[template_id]
-    heading_font = template["pdf_fonts"][1]
-    body_font = template["pdf_fonts"][2]
-    units: list[dict] = []
+def _pdf_text(payload: bytes) -> str:
+    """Validate the PDF envelope (one A4 page, embedded Caladea) and extract text."""
 
-    for section in content.get("sections", []):
-        heading = section["heading"]
-        centered = _pdf_section_is_centered(section)
-        display_heading = (
-            heading.upper() if template_id == "classic_professional" else heading
-        )
-        heading_lines = _pdf_wrap_text(
-            display_heading,
-            heading_font,
-            _HEADING_FONT_SIZE,
-        )
-        units.append({
-            "type": "heading",
-            "heading": heading,
-            "lines": heading_lines,
-            "center": centered,
-            # Section spacing sits above the heading and keeps the rule with it.
-            "height": (
-                _SECTION_GAP_PT
-                + len(heading_lines) * _HEADING_LEADING_PT
-                + _HEADING_RULE_GAP_PT
-            ),
-        })
-        items = section.get("items", [])
-        for position, item in enumerate(items):
-            lines = _pdf_wrap_text(item["text"], body_font, _BODY_FONT_SIZE)
-            units.append({
-                "type": "paragraph",
-                "heading": heading,
-                "lines": lines,
-                "center": centered,
-                "first_in_section": position == 0,
-                "height": len(lines) * _BODY_LEADING_PT + _ITEM_GAP_PT,
-            })
-    return units
-
-
-def _pdf_paginate(units: list[dict]) -> list[list[dict]]:
-    """Distribute measured blocks across pages without orphan headings.
-
-    A heading is moved with its first paragraph, paragraphs taller than the
-    remaining space are split at a line boundary, and a trailing empty page is
-    dropped so the document never ends in a blank page.
-    """
-    pages: list[list[dict]] = [[]]
-    used = 0.0
-    pending = list(units)
-
-    while pending:
-        unit = pending.pop(0)
-        available = _PAGE_CONTENT_HEIGHT_PT - used
-
-        if pages[-1] and unit["type"] == "heading":
-            keeps_with_next = unit["height"] + (
-                pending[0]["height"]
-                if pending and pending[0]["type"] == "paragraph"
-                else 0.0
+    if pymupdf is None:  # pragma: no cover - requirements pin PyMuPDF
+        raise HTTPException(status_code=500, detail="PDF support is unavailable.")
+    try:
+        document = pymupdf.open(stream=payload, filetype="pdf")
+    except Exception as exc:  # noqa: BLE001 - any parse failure is a bad export
+        raise HTTPException(status_code=422, detail="PDF export validation failed.") from exc
+    try:
+        if document.page_count != 1:
+            raise HTTPException(
+                status_code=422,
+                detail="PDF export must be exactly one page.",
             )
-            if keeps_with_next > available:
-                pages.append([])
-                used = 0.0
-                available = _PAGE_CONTENT_HEIGHT_PT
-
-        if unit["height"] > available and unit["type"] == "paragraph":
-            capacity = int((available - _ITEM_GAP_PT) // _BODY_LEADING_PT)
-            if 1 <= capacity < len(unit["lines"]):
-                pages[-1].append({
-                    **unit,
-                    "lines": unit["lines"][:capacity],
-                    "height": capacity * _BODY_LEADING_PT,
-                })
-                pending.insert(0, {
-                    **unit,
-                    "lines": unit["lines"][capacity:],
-                    "first_in_section": False,
-                    "height": (
-                        (len(unit["lines"]) - capacity) * _BODY_LEADING_PT
-                        + _ITEM_GAP_PT
-                    ),
-                })
-                pages.append([])
-                used = 0.0
-                continue
-
-        if unit["height"] > available and pages[-1]:
-            pages.append([])
-            used = 0.0
-            pending.insert(0, unit)
-            continue
-
-        pages[-1].append(unit)
-        used += unit["height"]
-
-    populated = [page for page in pages if page]
-    return populated or [[]]
-
-
-def _pdf_color(color: str) -> tuple[float, float, float]:
-    return tuple(
-        int(color[offset:offset + 2], 16) / 255
-        for offset in (0, 2, 4)
-    )
-
-
-# WinAnsiEncoding already carries the typographic punctuation resumes use
-# (curly quotes, en/em dashes, ellipsis, bullets). Only invisible spacing
-# characters need normalizing before encoding; wording is never altered, so
-# export validation still compares the candidate's exact text.
-_PDF_TEXT_SUBSTITUTIONS = {
-    "\u00a0": " ",
-    "\u2007": " ",
-    "\u2009": " ",
-    "\u202f": " ",
-    "\u200b": "",
-    "\u200c": "",
-    "\u200d": "",
-    "\ufeff": "",
-    "\u00ad": "",
-}
-_PDF_TEXT_TRANSLATIONS = str.maketrans(_PDF_TEXT_SUBSTITUTIONS)
-
-
-def _pdf_safe_text(value: str) -> str:
-    return value.translate(_PDF_TEXT_TRANSLATIONS)
-
-
-def _pdf_text_hex(value: str) -> str:
-    try:
-        return _pdf_safe_text(value).encode("cp1252").hex().upper()
-    except UnicodeEncodeError as exc:
-        raise ValueError(
-            "PDF export cannot preserve these characters; use DOCX."
-        ) from exc
-
-
-def _pdf_line_operation(
-    text: str,
-    font_key: str,
-    font_size: float,
-    color: tuple[float, float, float],
-    x: float,
-    baseline: float,
-    scale: float = 100.0,
-) -> str:
-    red, green, blue = color
-    return (
-        f"BT /{font_key} {font_size:.2f} Tf {scale:.2f} Tz "
-        f"{red:.3f} {green:.3f} {blue:.3f} rg "
-        f"{x:.2f} {baseline:.2f} Td <{_pdf_text_hex(text)}> Tj ET"
-    )
-
-
-def _pdf_line_placement(
-    text: str,
-    font_name: str,
-    font_size: float,
-    centered: bool,
-) -> tuple[float, float]:
-    """Return ``(x, horizontal_scale)`` so the line fits the text column.
-
-    Lines wider than the column are condensed horizontally (``Tz``) rather
-    than clipped or broken, which keeps every word intact for validation.
-    """
-    width = _pdf_measure(text, font_name, font_size)
-    scale = 100.0
-    if width > _PAGE_CONTENT_WIDTH_PT and width > 0:
-        scale = max(_MIN_HORIZONTAL_SCALE, _PAGE_CONTENT_WIDTH_PT / width * 100)
-    rendered_width = width * scale / 100
-    x = _PAGE_SIDE_MARGIN_PT
-    if centered:
-        x += max(0.0, (_PAGE_CONTENT_WIDTH_PT - rendered_width) / 2)
-    return x, scale
-
-
-def _pdf_bytes(_title: str, content: dict, template_id: str) -> bytes:
-    template = TEMPLATES[template_id]
-    pages = _pdf_paginate(_pdf_layout_units(content, template_id)) or [[]]
-    first_font_id = 3 + 2 * len(pages)
-    font_ids = (first_font_id, first_font_id + 1, first_font_id + 2)
-    objects = {
-        1: b"<< /Type /Catalog /Pages 2 0 R >>",
-        2: b"<< /Type /Pages /Kids [" + b" ".join(
-            f"{3 + 2 * index} 0 R".encode() for index in range(len(pages))
-        ) + f"] /Count {len(pages)} >>".encode(),
-    }
-    for font_id, font_name in zip(font_ids, template["pdf_fonts"]):
-        objects[font_id] = (
-            f"<< /Type /Font /Subtype /Type1 /BaseFont /{font_name} "
-            "/Encoding /WinAnsiEncoding >>"
-        ).encode()
-
-    heading_font = template["pdf_fonts"][1]
-    body_font = template["pdf_fonts"][2]
-    heading_color = _pdf_color(template["color"])
-    body_color = _pdf_color(template["body_color"])
-
-    for index, page_units in enumerate(pages):
-        page_id = 3 + 2 * index
-        content_id = page_id + 1
-        stream_lines = []
-        cursor = _A4_HEIGHT_PT - _PAGE_TOP_MARGIN_MM * _MM_TO_PT
-
-        for position, unit in enumerate(page_units):
-            if unit["type"] == "heading":
-                # Section spacing is skipped at the top of a page so the first
-                # heading sits flush with the margin.
-                if position:
-                    cursor -= _SECTION_GAP_PT
-                for line in unit["lines"]:
-                    x, scale = _pdf_line_placement(
-                        line,
-                        heading_font,
-                        _HEADING_FONT_SIZE,
-                        unit["center"],
-                    )
-                    stream_lines.append(_pdf_line_operation(
-                        line,
-                        "F2",
-                        _HEADING_FONT_SIZE,
-                        heading_color,
-                        x,
-                        cursor - _HEADING_FONT_SIZE * _BASELINE_RATIO,
-                        scale,
-                    ))
-                    cursor -= _HEADING_LEADING_PT
-                red, green, blue = heading_color
-                rule_y = cursor + _HEADING_LEADING_PT * 0.30
-                stream_lines.append(
-                    f"q {red:.3f} {green:.3f} {blue:.3f} RG 0.35 w "
-                    f"{_PAGE_SIDE_MARGIN_PT:.2f} {rule_y:.2f} m "
-                    f"{_A4_WIDTH_PT - _PAGE_SIDE_MARGIN_PT:.2f} "
-                    f"{rule_y:.2f} l S Q"
-                )
-                cursor -= _HEADING_RULE_GAP_PT
-                continue
-
-            for line_index, line in enumerate(unit["lines"]):
-                if not line.strip():
-                    cursor -= _BODY_LEADING_PT
-                    continue
-                baseline = cursor - _BODY_FONT_SIZE * _BASELINE_RATIO
-                category = (
-                    _TECH_CATEGORY_LABEL.match(line)
-                    if template_id == "tech_developer"
-                    and line_index == 0
-                    and unit.get("first_in_section")
-                    and re.search(
-                        r"skills|projects",
-                        unit["heading"],
-                        re.IGNORECASE,
-                    )
-                    else None
-                )
-                if category is None:
-                    x, scale = _pdf_line_placement(
-                        line,
-                        body_font,
-                        _BODY_FONT_SIZE,
-                        unit["center"],
-                    )
-                    stream_lines.append(_pdf_line_operation(
-                        line,
-                        "F3",
-                        _BODY_FONT_SIZE,
-                        body_color,
-                        x,
-                        baseline,
-                        scale,
-                    ))
-                else:
-                    prefix = category.group(0)
-                    # The label is drawn in the heading font, so it must be
-                    # measured with that font's metrics or the run after it
-                    # overlaps the label.
-                    prefix_width = _pdf_measure(
-                        prefix,
-                        heading_font,
-                        _BODY_FONT_SIZE,
-                    )
-                    stream_lines.append(_pdf_line_operation(
-                        prefix,
-                        "F2",
-                        _BODY_FONT_SIZE,
-                        heading_color,
-                        _PAGE_SIDE_MARGIN_PT,
-                        baseline,
-                    ))
-                    remainder = line[len(prefix):]
-                    remainder_x = _PAGE_SIDE_MARGIN_PT + prefix_width
-                    available = max(
-                        1.0,
-                        _PAGE_CONTENT_WIDTH_PT - prefix_width,
-                    )
-                    remainder_width = _pdf_measure(
-                        remainder,
-                        body_font,
-                        _BODY_FONT_SIZE,
-                    )
-                    scale = 100.0
-                    if remainder_width > available:
-                        scale = max(
-                            _MIN_HORIZONTAL_SCALE,
-                            available / remainder_width * 100,
-                        )
-                    stream_lines.append(_pdf_line_operation(
-                        remainder,
-                        "F3",
-                        _BODY_FONT_SIZE,
-                        body_color,
-                        remainder_x,
-                        baseline,
-                        scale,
-                    ))
-                cursor -= _BODY_LEADING_PT
-            cursor -= _ITEM_GAP_PT
-
-        footer_color = (
-            "62676D" if template_id == "classic_professional"
-            else template["color"]
-        )
-        footer = f"Page {index + 1} of {len(pages)}"
-        footer_width = _pdf_measure(footer, body_font, _FOOTER_FONT_SIZE)
-        stream_lines.append(_pdf_line_operation(
-            footer,
-            "F3",
-            _FOOTER_FONT_SIZE,
-            _pdf_color(footer_color),
-            (_A4_WIDTH_PT - footer_width) / 2,
-            _FOOTER_Y_PT,
-        ))
-        stream = "\n".join(stream_lines).encode("ascii")
-        objects[page_id] = (
-            f"<< /Type /Page /Parent 2 0 R /MediaBox "
-            f"[0 0 {_A4_WIDTH_PT} {_A4_HEIGHT_PT}] "
-            f"/Resources << /Font << /F1 {font_ids[0]} 0 R "
-            f"/F2 {font_ids[1]} 0 R /F3 {font_ids[2]} 0 R >> >> "
-            f"/Contents {content_id} 0 R >>"
-        ).encode("ascii")
-        objects[content_id] = (
-            f"<< /Length {len(stream)} >>\nstream\n".encode()
-            + stream
-            + b"\nendstream"
-        )
-    output = bytearray(b"%PDF-1.4\n")
-    offsets = [0]
-    for index in range(1, max(objects) + 1):
-        offsets.append(len(output))
-        output.extend(f"{index} 0 obj\n".encode() + objects[index] + b"\nendobj\n")
-    xref_offset = len(output)
-    output.extend(f"xref\n0 {len(offsets)}\n0000000000 65535 f \n".encode())
-    for offset in offsets[1:]:
-        output.extend(f"{offset:010d} 00000 n \n".encode())
-    output.extend(
-        f"trailer\n<< /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n".encode()
-    )
-    return bytes(output)
+        page = document[0]
+        if abs(page.rect.width - 595.276) > 0.5 or abs(page.rect.height - 841.890) > 0.5:
+            raise HTTPException(status_code=422, detail="PDF export is not A4.")
+        fonts = {entry[3] for entry in page.get_fonts(full=True)}
+        if not any("Caladea" in font_name for font_name in fonts):
+            raise HTTPException(
+                status_code=422,
+                detail="PDF export is missing the embedded reference font.",
+            )
+        return page.get_text("text")
+    finally:
+        document.close()
 
 
 def _validate_export(payload: bytes, export_format: str, expected_text: str) -> None:
@@ -769,14 +504,7 @@ def _validate_export(payload: bytes, export_format: str, expected_text: str) -> 
         except (KeyError, OSError, ET.ParseError, zipfile.BadZipFile) as exc:
             raise HTTPException(status_code=422, detail="DOCX export validation failed.") from exc
     else:
-        values = re.findall(rb"<([0-9A-F]+)> Tj", payload)
-        try:
-            extracted = "\n".join(
-                bytes.fromhex(value.decode("ascii")).decode("cp1252")
-                for value in values
-            )
-        except (UnicodeDecodeError, ValueError) as exc:
-            raise HTTPException(status_code=422, detail="PDF export validation failed.") from exc
+        extracted = _pdf_text(payload)
     expected = Counter(token.casefold() for token in re.findall(r"\w+", expected_text))
     actual = Counter(token.casefold() for token in re.findall(r"\w+", extracted))
     if not expected or expected - actual:
@@ -808,14 +536,13 @@ def export_version(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if not text.strip():
         raise HTTPException(status_code=422, detail="Saved version has no exportable text.")
+    extra_headers: dict[str, str] = {}
     if export_format == "docx":
         payload = _docx_bytes(version.variant_name, version.content, template_id)
         media_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     elif export_format == "pdf":
-        try:
-            payload = _pdf_bytes(version.variant_name, version.content, template_id)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        result, extra_headers = _render_version_pdf(db, user, version)
+        payload = result.pdf
         media_type = "application/pdf"
     else:
         raise HTTPException(status_code=404, detail="Export format not found.")
@@ -828,5 +555,136 @@ def export_version(
             "Content-Disposition": f'attachment; filename="{name}-v{version.version_number}.{export_format}"',
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
+            **extra_headers,
+        },
+    )
+
+
+def _render_version_pdf(db: Session, user: User, version: ResumeVersion):
+    """Render the exact bytes used by both the preview and the download."""
+
+    profile = _candidate_profile(db, user.id)
+    default_name, default_contacts = _identity(profile, user)
+    header = version.content.get("header") or {}
+    name = " ".join(str(header.get("name") or default_name).split())
+    contacts = [str(line) for line in (header.get("contact_lines") or default_contacts)][:3]
+    stored_summary = (version.content.get("summary") or {})
+    try:
+        result, summary, _unmapped = render_saved_version(
+            version.content,
+            name=name,
+            contact_lines_in=contacts,
+            title=version.variant_name,
+            profile=profile,
+            target_title=version.job_title or "",
+        )
+    except ResumePdfOverflow as exc:
+        detail = dict(exc.details)
+        detail.setdefault("status", "overflow")
+        detail.setdefault("version_id", version.id)
+        raise HTTPException(status_code=422, detail=detail) from exc
+    except ResumeNeedsInput as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "status": "needs_input",
+                "message": "This resume needs additional information before it can be rendered.",
+                "needs_input": exc.missing,
+                "version_id": version.id,
+            },
+        ) from exc
+    adjustments = [
+        adjustment.as_dict() if hasattr(adjustment, "as_dict") else dict(adjustment)
+        for adjustment in result.adjustments
+    ]
+    headers = {
+        "X-Resume-Sha256": result.sha256,
+        "X-Resume-Pages": str(result.page_count),
+        "X-Resume-Tier": str(result.tier),
+        "X-Resume-Adjustments": json.dumps(adjustments, separators=(",", ":"))[:4000],
+        "X-Resume-Summary-Source": str(summary.get("source", "deterministic")),
+    }
+    if stored_summary.get("status") == "needs_input":
+        headers["X-Resume-Summary-Status"] = "needs_input"
+    return result, headers
+
+
+@router.get("/{version_id}/preview.pdf")
+def preview_version_pdf(
+    version_id: int,
+    user: User = Depends(require_candidate),
+    db: Session = Depends(get_db),
+):
+    """Server-rendered preview: byte-identical to the approved PDF download."""
+
+    version = db.scalar(select(ResumeVersion).where(
+        ResumeVersion.id == version_id,
+        ResumeVersion.user_id == user.id,
+    ))
+    if version is None:
+        raise HTTPException(status_code=404, detail="Resume version not found.")
+    result, headers = _render_version_pdf(db, user, version)
+    return BinaryResponse(
+        content=result.pdf,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": "inline; filename=\"resume-preview.pdf\"",
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            **headers,
+        },
+    )
+
+
+@router.post("/preview.pdf")
+def preview_draft_pdf(
+    payload: ResumeDraftRequest,
+    user: User = Depends(require_candidate),
+    db: Session = Depends(get_db),
+):
+    """Render a not-yet-saved draft with the same server-side engine."""
+
+    resume, title, _description, draft, profile = _preview_inputs(db, user, payload)
+    name, contacts = _identity(profile, user)
+    document, _unmapped = document_from_sections(
+        draft.get("sections", []),
+        name=name,
+        contact_lines_in=contacts,
+        target_title=title if title != "Pasted job description" else "",
+    )
+    try:
+        result, summary = render_document(
+            document,
+            title="Resume preview",
+            profile=profile,
+            target_title=title if title != "Pasted job description" else "",
+        )
+    except ResumePdfOverflow as exc:
+        detail = dict(exc.details)
+        detail.setdefault("status", "overflow")
+        raise HTTPException(status_code=422, detail=detail) from exc
+    except ResumeNeedsInput as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "status": "needs_input",
+                "message": "This draft needs additional information before rendering.",
+                "needs_input": exc.missing,
+            },
+        ) from exc
+    return BinaryResponse(
+        content=result.pdf,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": "inline; filename=\"resume-preview.pdf\"",
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "X-Resume-Sha256": result.sha256,
+            "X-Resume-Pages": str(result.page_count),
+            "X-Resume-Tier": str(result.tier),
+            "X-Resume-Adjustments": json.dumps(
+                [a.as_dict() for a in result.adjustments], separators=(",", ":")
+            )[:4000],
+            "X-Resume-Summary-Source": str(summary.get("source", "deterministic")),
         },
     )

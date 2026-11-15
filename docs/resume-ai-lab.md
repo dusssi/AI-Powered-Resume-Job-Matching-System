@@ -140,6 +140,36 @@ PostgreSQL migration: `backend/migrations/20261117_resume_versions.sql` (additiv
 feature on PostgreSQL — the app does not create PostgreSQL tables at startup).
 SQLite test databases create the schema from SQLAlchemy metadata.
 
+
+## Implementation status — Phase 1 (rendering core)
+
+Shipped in code (tests: `backend/tests/test_resume_layout.py`,
+`test_professional_summary.py`, `test_resume_content.py`,
+`test_resume_versions_api.py`):
+
+* `backend/app/services/resume_layout.py` — the single reference renderer:
+  A4 geometry, embedded Caladea (Regular/Bold/Italic subset with `ToUnicode`),
+  canonical section order including the mandatory PROFESSIONAL SUMMARY, 0.48 pt
+  heading rules, right-aligned dates, the four-step fit ladder and a per-item
+  adjustment report. It refuses (HTTP 422 payload) rather than emitting a
+  second page, and refuses characters the font cannot draw instead of printing
+  empty boxes.
+* `backend/app/services/professional_summary.py` — deterministic, fact-grounded
+  summary generation with token-level traceability (`verify_summary_traceability`),
+  a `needs_input` outcome when evidence is missing, a non-AI disclosure, and the
+  same gate for optional LLM rewrites (`validate_llm_summary`).
+* `backend/app/services/resume_content.py` — profile- and source-resume-to-canonical
+  document mapping, including the "unmapped section" report so content is never
+  silently dropped.
+* `backend/app/services/resume_pdf.py` — one render path for preview and export,
+  SHA-256 fingerprinting, overflow/needs-input exceptions.
+* `GET /resume-versions/{id}/preview.pdf`, `POST /resume-versions/preview.pdf`,
+  and `GET /resume-versions/{id}/export/pdf` all return the same bytes; exports
+  carry `X-Resume-Sha256`, `X-Resume-Pages`, `X-Resume-Tier` and
+  `X-Resume-Adjustments`.
+* The browser no longer lays out pages: the Lab embeds the server PDF and
+  discloses fit adjustments instead of shrinking type.
+
 ## 8. Tests
 
 | Suite | Coverage |
