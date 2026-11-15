@@ -1,0 +1,177 @@
+# Resume AI Lab — as-built contract
+
+**Status:** implemented and verified on this branch (see §9). This document records what the code actually
+does; it is not a wish list. Known requirement gaps are listed in §10 and tracked in
+[`audit-resume-ai-lab-copilot.md`](audit-resume-ai-lab-copilot.md).
+
+**Authoritative PRD:** [`PRD_v3_ATS_Resume_SkillGap_Fixes.md`](PRD_v3_ATS_Resume_SkillGap_Fixes.md), section
+*"New feature: automatic ATS-oriented resume generation"* and defects BUG-05 / BUG-06.
+
+**What this feature is not.** It is **not** an LLM rewriter. It assembles and reorders **exact lines from the
+candidate's own uploaded resume** and never creates new candidate claims. That is a deliberate, disclosure-first
+baseline permitted by the PRD ("clearly labelled deterministic template baseline"); see §6.
+
+---
+
+## 1. Candidate experience
+
+Route `/resume-ai` (candidate-only; role checks are UX-only, the API authorises every request).
+
+1. **Choose a source resume.** Only the signed-in candidate's resumes are listed (`GET /resumes/my`).
+   States: loading, empty library (with an upload link), library error, source-review loading, source-review error.
+2. **Review the source.** Extracted text is shown read-only with detected skills and an explicit warning that
+   parser output is not proof of proficiency.
+3. **Tailor.** The candidate pastes a job description (≥ 30, ≤ 20 000 characters) and requests a preview.
+   The preview returns a factual warning, the ATS comparison score (labelled as *not* a hiring prediction),
+   a named-version field, a template selector, an A4 document preview, and a side-by-side
+   **original (read-only) vs proposed (editable)** comparison.
+4. **Edit and save.** Every item is an editable textarea. Each edit is labelled either
+   "Source excerpt matched; candidate verification still required." or
+   "Factual warning: this edit no longer exactly matches the source excerpt."
+5. **Approve, then export.** Saved versions start as `draft`; the candidate approves, then exports DOCX or PDF.
+
+Keyboard/accessibility: labelled controls, `role="status"` / `role="alert"` regions, the document preview is a
+`role="region"` with page navigation, zoom, reset and fit-to-viewport controls, all ≥ 44 px targets.
+
+## 2. API contract
+
+Router `backend/app/api/resume_versions.py`, prefix `/resume-versions`, tag `Resume Versions`.
+All routes require a bearer JWT via `require_candidate` (recruiters are denied) and set `Cache-Control: no-store`.
+
+| Method | Path | Body / query | Success | Errors |
+| --- | --- | --- | --- | --- |
+| POST | `/resume-versions/preview` | `ResumeDraftRequest` | `200` draft | `404` source resume / matched job not owned · `422` no extracted text |
+| GET | `/resume-versions` | `?source_resume_id=N` | `200 list[ResumeVersionOut]`, newest first | `404` source resume not owned |
+| POST | `/resume-versions` | `ResumeVersionCreate` | `201 ResumeVersionOut` | `404`, `422` (bad sections / unsupported headings / size caps) |
+| POST | `/resume-versions/{id}/approve` | `{"confirm_reviewed_statements": bool}` | `200 ResumeVersionOut` | `404`, `409` already approved, `422` unsupported statements |
+| GET | `/resume-versions/{id}/export/{docx\|pdf}` | — | file stream | `404` version or format, `409` not approved, `422` unexportable content |
+
+`ResumeDraftRequest` (`schemas/resume_version.py`) is `extra="forbid"` and requires **exactly one** job source:
+either `job_description` or `external_job_id` (a `MatchedJob.external_id` owned by the caller for that resume).
+
+`ResumeVersionCreate` adds `variant_name` (1–80 chars), `sections` (1–20 sections × 1–100 items × 1–5 000 chars)
+and `template_id` ∈ `classic_professional` | `modern_minimal` | `tech_developer` (default `classic_professional`).
+
+`ResumeVersionOut` returns `id, user_id, source_resume_id, version_number, variant_name, job_title, content,
+approval_status, review_confirmed, created_at, approved_at`. Legacy rows without `template_metadata` are
+back-filled with the classic default on read.
+
+## 3. Provenance model
+
+`preview_resume_draft()` (`services/resume_tailoring.py`) returns:
+
+| Field | Meaning |
+| --- | --- |
+| `source_resume_id`, `source_filename` | the immutable source |
+| `job_title`, `sections[]` | target label and ordered sections |
+| `sections[].items[].support_status` | `source_match` (exact source line) or, after editing, `unsupported` |
+| `sections[].items[].evidence[]` | `{source_type: "source_resume", source_id, field: "extracted_text", excerpt}` |
+| `sections[].items[].editable` | always `true` |
+| `generated_claims` | always `false` |
+| `source_preserved` | always `true` |
+| `factual_warning` | fixed disclosure shown in the UI |
+| `analysis` | deterministic ATS comparison of source text vs. target description |
+
+Section headings are constrained to the source document's headings (`Summary`, `Experience`, `Education`,
+`Skills`, `Projects`, `Certifications`, or `Original Content`). Sections are ordered by keyword overlap with the
+target description. On save, `validate_draft_sections()` re-checks every submitted item against the source,
+recomputes `support_status`, and stores `unsupported_count`. Caps: 300 items / 200 000 characters.
+
+**Invariants (tested):**
+
+* the uploaded resume row is never written — versions are separate rows with
+  `source_resume_id` `ON DELETE RESTRICT`;
+* no invented skills, employers, degrees, dates, certifications, achievements or metrics can reach an approved
+  file: text that does not match a source excerpt is marked `unsupported` and blocks approval;
+* missing target skills are never added as possessed skills — nothing is added at all.
+
+## 4. Version lifecycle
+
+```
+preview (nothing stored)
+   └─> save  ──> draft  ──approve──> approved ──> export DOCX/PDF
+                    │
+                    └─ unsupported_count > 0  ⇒  approve returns 422
+                                                 export returns 409
+```
+
+Versions are numbered `1..n` per `(user, source_resume)` with a DB unique constraint, allocated under a
+row lock on the source resume (`SELECT … FOR UPDATE`; a no-op under SQLite, which serialises writes).
+
+**Known limitation (AL-05):** versions are immutable and there is no `DELETE`/`PATCH` route. A candidate who
+saves an edit that no longer matches the source creates a row that can never be approved or exported. The UI
+offers no delete or "revert to source". Fix planned in Phase 2 of the audit.
+
+**Known limitation (AL-06):** `confirm_reviewed_statements` defaults to `false` and approval succeeds
+regardless; the server-side gate is `unsupported_count == 0`. The UI always sends `true`.
+
+## 5. Templates and export
+
+* Three templates (`services/resume_templates.py`); the template changes **styling only**, never evidence or
+  review state, and is recorded in `content.template_metadata` so a later change cannot silently restyle an
+  existing version.
+* DOCX: Office Open XML written directly (no third-party writer), single-column, standard headings, real
+  bullet glyphs, selectable text.
+* PDF: A4, multi-page with page numbering, Standard-14 width tables from PyMuPDF for wrapping/pagination.
+* Both exports are validated before streaming (`_validate_export`): the produced file is re-opened and its
+  text compared with the stored content; filename is sanitised; `X-Content-Type-Options: nosniff` and
+  `Cache-Control: no-store` are set.
+
+## 6. Honesty rules
+
+* The UI states that the draft "reorders exact source lines; it does not generate new candidate claims".
+* The score shown with the draft is a **source-text comparison**, explicitly "not a hiring prediction".
+* No ATS pass rate, hiring outcome, or "beat the ATS" claim exists anywhere in the product copy
+  (`grep -ri "guarantee|pass rate|ats score"` → only disclaimers).
+* Template selection is described as styling, not as an ATS optimisation.
+
+**Known limitation (AL-08):** there is no explicit capability banner distinguishing "deterministic baseline"
+from "LLM rewriting", and no detection of a configured LLM. The feature name implies AI; the microcopy is
+accurate but the state is not surfaced.
+
+## 7. Data model
+
+`backend/app/models/resume_version.py` → table `resume_versions`
+(`id, user_id → users.id ON DELETE CASCADE, source_resume_id → resumes.id ON DELETE RESTRICT,
+version_number, variant_name, job_title, job_description, content JSON/JSONB, approval_status, review_confirmed,
+created_at, approved_at`, unique `(user_id, source_resume_id, version_number)`).
+
+PostgreSQL migration: `backend/migrations/20261117_resume_versions.sql` (additive; apply before enabling the
+feature on PostgreSQL — the app does not create PostgreSQL tables at startup).
+SQLite test databases create the schema from SQLAlchemy metadata.
+
+## 8. Tests
+
+| Suite | Coverage |
+| --- | --- |
+| `backend/tests/test_resume_versions_api.py` (5) | owner-scoped source-grounded preview + disclosure; save→approve→export of an unchanged version; A4 pagination/page numbering for long resumes; template metadata persistence + legacy default; unsupported claim cannot be approved and a recruiter is denied |
+| `backend/tests/test_resume_pdf_layout.py` | PDF layout/wrapping/pagination units |
+| `frontend/src/pages/ResumeAILab.test.jsx` (10) | read-only source labelling, source error/clear, empty library, full preview→edit→save→approve→export path, pagination/zoom/reset/fit, oversized-page alignment, skill-category emphasis, legacy template default |
+
+## 9. Verification (measured, 2026-11-15)
+
+```sh
+python -m pytest            # 518 passed (whole backend suite), SQLite, real JWT
+cd frontend && npm test     # 41 files / 288 tests passed, jsdom
+npm run lint                # clean
+npm run build               # production build OK (one >500 kB chunk warning)
+```
+
+**Not verified:** PostgreSQL runtime (migrations `20261020`, `20261117`, `20261118` are exercised on SQLite
+only in CI), real browser automation, live job-provider data.
+
+## 10. Open requirement gaps
+
+| ID | Gap | Phase |
+| --- | --- | --- |
+| AL-01 | Saved profile is not used to build the draft (PRD: resume **+ profile**) | 1 |
+| AL-02 | Only the pasted-description input mode is reachable; matched-job mode is API-only; role/domain mode missing | 1 |
+| AL-03 | No persisted target role/domain; versions are distinguished by free-text `variant_name` only | 1 |
+| AL-04 | No "verified skills" section from confirmed profile skills | 1 |
+| AL-05 | Immutable versions + no delete/edit → permanently un-approvable rows | 2 |
+| AL-06 | Approval confirmation flag not enforced server-side | 2 |
+| AL-07 | ATS comparison score placed next to the draft/export flow | 2 |
+| AL-08 | No deterministic-vs-LLM capability disclosure | 2 |
+| AL-09 | ATS formatting claimed but only text round-trip is tested | 2 |
+
+See [`audit-resume-ai-lab-copilot.md`](audit-resume-ai-lab-copilot.md) for evidence and the phased plan.

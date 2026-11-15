@@ -108,6 +108,71 @@ The dashboard displays:
 * Job location
 * External job link
 
+## Candidate Profile
+
+* Structured profile (basics, preferences, education, experience, projects, certifications, skills)
+* Server-calculated completeness score (ceiling 83%; the UI never recalculates it)
+* Manual skills with server-controlled provenance (`candidate`)
+* Read-only resume skill suggestions, confirmed explicitly and atomically (`resume_confirmed`)
+* Unicode/case/whitespace duplicate rejection (`409`) and a 100-skill cap
+
+## Skill Gap and Learning
+
+* Per-job skill gap panel on the candidate dashboard (keyboard accessible, `aria-expanded`/`aria-controls`)
+* Comparison of confirmed profile skills with skills detected in the job description; falls back to
+  resume-extracted skills when the profile has none
+* Grounded in a stored match snapshot first, then the same provider page the matcher used
+* Curated first-party learning resources; skills without a verified resource get guidance and **no link**
+* Distinct states for provider outage (`503`), `job_unavailable`, `no_requirements` and empty candidate skills
+
+## ATS Analysis
+
+* Deterministic text comparison of a resume against a pasted job description
+* Disclosed dimensions and weights; explicitly **not** an employer ATS score or a hiring prediction
+
+## Resume AI Lab
+
+* Source-grounded resume drafts from an uploaded resume and a pasted job description
+* Deterministic assembly of exact source lines — no invented skills, employers, dates, metrics or achievements
+* Original-vs-proposed comparison, per-item factual warnings, editable items, named versions, approval gate
+* Three templates and validated DOCX/PDF export (export requires approval)
+* See [`docs/resume-ai-lab.md`](docs/resume-ai-lab.md)
+
+## Career Copilot
+
+* Candidate-only chat assistant grounded in the caller's own resumes, stored matches and skill gaps
+* Fixed allowlist of three read-only tools; bounded rounds and tool calls; fail-closed runtime
+* "Sources used" provenance per answer; conversations are user-owned and deletable
+* Requires `COPILOT_API_KEY` + `COPILOT_MODEL`; without them the UI reports "Copilot is not configured"
+* See [`docs/career-copilot.md`](docs/career-copilot.md)
+
+## Applications
+
+* Save a matched job and track its lifecycle status
+* Candidate-only, owner-scoped; recruiters only see applications for their own postings
+
+## Recruiter Workspace
+
+* Job postings (CRUD) owned by the authenticated recruiter
+* Candidate directory, ranked candidates for a posting, and shortlists
+* Candidate profile view read through recruiter-scoped endpoints, never raw candidate records
+
+---
+
+# Documentation
+
+| Document | Subject |
+| --- | --- |
+| [`docs/PRD_v3_ATS_Resume_SkillGap_Fixes.md`](docs/PRD_v3_ATS_Resume_SkillGap_Fixes.md) | PRD v3: ATS resume generation, skill-gap, resume history, defect register |
+| [`docs/resume-ai-lab.md`](docs/resume-ai-lab.md) | Resume AI Lab — as-built contract |
+| [`docs/career-copilot.md`](docs/career-copilot.md) | Career Copilot — proposed contract (no earlier PRD existed) |
+| [`docs/audit-resume-ai-lab-copilot.md`](docs/audit-resume-ai-lab-copilot.md) | Audit: baseline, requirement matrices, findings, phased plan |
+| [`docs/phase4-skill-gap-learning.md`](docs/phase4-skill-gap-learning.md) | Skill gap + learning recommendations |
+| [`docs/phase3-profile-frontend.md`](docs/phase3-profile-frontend.md) | Candidate Profile frontend |
+| [`docs/stage2-pr2a-api.md`](docs/stage2-pr2a-api.md) / [`stage2-pr2b-api.md`](docs/stage2-pr2b-api.md) | Profile API and skills contracts |
+| [`docs/job-description-retrieval.md`](docs/job-description-retrieval.md) | Provider description excerpt provenance |
+| [`backend/migrations/README.md`](backend/migrations/README.md) | PostgreSQL migration notes |
+
 ---
 
 # System Architecture
@@ -298,68 +363,51 @@ AI-Powered-Resume-Job-Matching-System/
 │
 ├── backend/
 │   ├── app/
-│   │   ├── ai/
-│   │   │   └── skill_extractor.py
-│   │   │
-│   │   ├── api/
-│   │   │   ├── auth.py
-│   │   │   ├── matching.py
-│   │   │   └── resume.py
-│   │   │
-│   │   ├── database/
-│   │   │   └── connection.py
-│   │   │
-│   │   ├── jobs/
-│   │   │   ├── live_job_search.py
-│   │   │   └── query_builder.py
-│   │   │
-│   │   ├── models/
-│   │   │   ├── user.py
-│   │   │   ├── resume.py
-│   │   │   └── job.py
-│   │   │
-│   │   ├── schemas/
-│   │   │   └── auth.py
-│   │   │
-│   │   ├── services/
-│   │   │   ├── auth.py
-│   │   │   └── security.py
-│   │   │
-│   │   └── main.py
+│   │   ├── ai/               # spaCy skill extraction, Sentence-BERT + FAISS matching
+│   │   ├── api/              # auth, resume, matching, profile, skill_gap, learning,
+│   │   │                     #   learning_progress, ats, resume_versions,
+│   │   │                     #   career_copilot, applications, recruiter
+│   │   ├── data/             # curated static data (learning resources)
+│   │   ├── database/         # engine, session, declarative Base
+│   │   ├── integrations/     # Greenhouse client
+│   │   ├── jobs/             # Adzuna fetch/normalize, query builder, live index, snapshots
+│   │   ├── models/           # user, resume, resume_version, job, matched_job, profile,
+│   │   │                     #   learning, recruiter, application, copilot
+│   │   ├── schemas/          # Pydantic request/response contracts
+│   │   ├── services/         # auth, security, ATS, skill gap, learning, tailoring,
+│   │   │                     #   templates, PDF, recruiter, copilot runtime/provider/orchestrator
+│   │   ├── utils/
+│   │   └── main.py           # application factory, routers, CORS
 │   │
-│   ├── uploads/
-│   │   └── resumes/
-│   │
-│   └── .venv/
+│   ├── migrations/           # reviewed PostgreSQL SQL migrations (not auto-applied)
+│   ├── tests/                # pytest suite (SQLite, real JWT, ML stubbed)
+│   ├── uploads/resumes/      # local resume storage (git-ignored)
+│   ├── requirements.txt
+│   └── requirements-dev.txt
 │
-├── database/
-├── datasets/
-├── docs/
+├── docs/                     # PRDs, phase contracts, feature contracts, audit
 │
 ├── frontend/
 │   ├── src/
-│   │   ├── components/
-│   │   │   └── Navbar.jsx
-│   │   │
-│   │   ├── pages/
-│   │   │   ├── Home.jsx
-│   │   │   ├── Login.jsx
-│   │   │   ├── Register.jsx
-│   │   │   ├── UploadResume.jsx
-│   │   │   └── CandidateDashboard.jsx
-│   │   │
-│   │   ├── services/
-│   │   │   └── api.js
-│   │   │
+│   │   ├── components/       # UI primitives, Navbar, profile/, recruiter/, SkillGapPanel
+│   │   ├── context/          # AuthProvider, MotionProvider
+│   │   ├── pages/            # Home, Login, Register, Settings, UploadResume,
+│   │   │                     #   CandidateDashboard, CandidateProfile, ResumeAILab,
+│   │   │                     #   ATSAnalysis, CareerCopilot, Learning, JobDetail,
+│   │   │                     #   Applications, recruiter/*
+│   │   ├── services/         # api client, auth/profile/recruiter/learning/skill-gap services
+│   │   ├── test/             # fixtures and jsdom setup
+│   │   ├── utils/            # routing, scores, forms, links
 │   │   ├── App.jsx
-│   │   └── routes.jsx
-│   │
-│   └── package.json
+│   │   └── routes.jsx        # router + role-aware guards
+│   ├── public/
+│   ├── package.json
+│   └── vite.config.js        # /api dev proxy to the backend
 │
-├── tests/
-├── .env
-├── .gitignore
+├── .github/workflows/ci.yml  # backend tests, frontend tests, lint, production build
+├── .env.example
 ├── docker-compose.yml
+├── pytest.ini
 └── README.md
 ```
 
@@ -716,6 +764,28 @@ Returns ranked live job matches.
 
 ---
 
+# Additional API Groups
+
+All routes below require `Authorization: Bearer <access_token>` and enforce ownership server-side.
+Full contracts live in the linked documents.
+
+| Group | Routes |
+| --- | --- |
+| Candidate Profile | `GET /profile/options`; `GET, PUT /profile/me`; `GET, PUT /profile/me/preferences`; `POST, PATCH, DELETE` on `/profile/me/education`, `/profile/me/experience`, `/profile/me/projects`, `/profile/me/certifications`; `GET, POST /profile/me/skills`; `GET, PATCH, DELETE /profile/me/skills/{id}`; `GET /profile/me/skill-suggestions`; `POST /profile/me/skills/from-resume` |
+| Skill Gap | `GET /jobs/skill-gap/{resume_id}?job_external_id=…` |
+| Job Details | `GET /jobs/{external_id}/details?resume_id=…` |
+| Learning | `POST /learning/recommendations`; `GET, POST /learning/items`; `PATCH, DELETE /learning/items/{id}` |
+| ATS Analysis | `POST /ats/analyze` |
+| Resume AI Lab | `POST /resume-versions/preview`; `GET /resume-versions?source_resume_id=…`; `POST /resume-versions`; `POST /resume-versions/{id}/approve`; `GET /resume-versions/{id}/export/{docx,pdf}` |
+| Career Copilot | `POST, GET /copilot/conversations`; `GET, DELETE /copilot/conversations/{id}`; `POST /copilot/chat` |
+| Applications | `GET /applications/available-jobs`; `GET, POST /applications`; `PATCH /applications/{id}` |
+| Recruiter | `GET, POST /recruiter/jobs`; `GET, PATCH, DELETE /recruiter/jobs/{id}`; `GET /recruiter/candidates`; `GET /recruiter/jobs/{id}/candidates`; `GET /recruiter/candidates/{id}`; `GET /recruiter/jobs/{id}/shortlist`; `POST, DELETE /recruiter/jobs/{id}/shortlist/{candidate_id}`; `GET /recruiter/applications`; `PATCH /recruiter/applications/{id}` |
+
+Candidate-only and recruiter-only routes are separated by role at the API layer; the frontend role guard is
+UX only. Private responses are sent with `Cache-Control: no-store`.
+
+---
+
 # Swagger Documentation
 
 When the backend is running:
@@ -743,11 +813,43 @@ ADZUNA_APP_KEY=your_adzuna_app_key
 DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5433/resume_match
 
 JWT_SECRET_KEY=your_long_random_secret
+
+# Optional: Career Copilot (leave blank to keep the feature disabled)
+COPILOT_API_KEY=
+COPILOT_MODEL=
+COPILOT_API_BASE_URL=https://openrouter.ai/api/v1
+OPENROUTER_HTTP_REFERER=
+OPENROUTER_APP_TITLE=CareerMatch AI
+
+# Optional: Greenhouse integration (recruiter job import)
+GREENHOUSE_CLIENT_ID=
+GREENHOUSE_CLIENT_SECRET=
+GREENHOUSE_AUTHORIZING_USER_ID=
 ```
 
 The `.env` file contains sensitive configuration and must not be committed to Git.
 
 The repository includes `.env` in `.gitignore`.
+
+`COPILOT_API_KEY` and `COPILOT_MODEL` are the only switches needed to enable Career Copilot. When either is
+missing the `/copilot/chat` route returns `503` and the UI states that Copilot is not configured — it never
+fabricates an answer. `COPILOT_API_BASE_URL` must use `https://`.
+
+## Database migrations
+
+SQLite (tests, local demo) creates its schema from SQLAlchemy metadata. PostgreSQL does **not** auto-create
+tables; apply the reviewed migrations in [`backend/migrations/`](backend/migrations/) before enabling:
+
+| Migration | Tables |
+| --- | --- |
+| `001_recruiter_learning_snapshots.sql` | `users` columns, `matched_jobs`, `job_postings`, `shortlists`, `learning_items` |
+| `002_greenhouse_mappings.sql` | `greenhouse_record_mappings`, `greenhouse_application_mappings` |
+| `20261020_copilot_conversations.sql` | `copilot_conversations`, `copilot_messages` |
+| `20261117_resume_versions.sql` | `resume_versions` |
+| `20261118_applications.sql` | saved jobs and application lifecycle records |
+
+`AUTO_CREATE_SCHEMA=true` is a development-only escape hatch; it is intentionally not the default for
+PostgreSQL.
 
 ---
 
@@ -850,18 +952,26 @@ Upload Resume
   ↓
 Resume Processing
   ↓
-Dashboard
+Dashboard ────────────────┬──────────────────────────────┐
+  ↓                       ↓                              ↓
+Resume History        My Profile                    Resume AI Lab
+  ↓                       ↓                              ↓
+Select Resume         Skills / collections          Source review
+  ↓                       ↓                              ↓
+AI Job Matching       Skill gap + learning          Draft → edit → save
+  ↓                       ↓                              ↓
+Live Job Results      Learning progress             Approve → DOCX/PDF
   ↓
-Resume History
-  ↓
-Select Resume
-  ↓
-AI Job Matching
-  ↓
-Live Job Results
+Per-job actions: skill gap · job details · ATS analysis · Copilot · save/apply
   ↓
 Logout
 ```
+
+Candidate routes: `/dashboard`, `/profile`, `/upload-resume`, `/resume-ai`, `/ats`, `/copilot`,
+`/learning`, `/jobs/:externalId`, `/applications`. Recruiter routes: `/recruiter`,
+`/recruiter/applications`, `/recruiter/candidates`, `/recruiter/jobs/:jobId`,
+`/recruiter/jobs/:jobId/candidates/:candidateId`. Every route except `/`, `/login` and `/register` is
+guarded by `ProtectedRoute`, and the backend re-authorises every request.
 
 ---
 
@@ -1164,9 +1274,18 @@ Current limitations include:
 * AI model loading may generate unauthenticated Hugging Face warnings.
 * Development configuration is currently optimized for local execution.
 * Production deployment infrastructure is not yet configured.
-* Automated test coverage is still limited.
+* Test coverage is substantial but not exhaustive: 518 backend tests and 288 frontend tests pass, using SQLite
+  and a stubbed ML harness. PostgreSQL runtime behaviour and the three newest migrations are **not** covered by
+  CI, and no browser E2E automation exists.
 * Production monitoring and logging are not yet implemented.
-* Rate limiting is not yet implemented.
+* Rate limiting exists only for Career Copilot, and it is per-IP and in-process (not shared across workers);
+  no other endpoint is rate limited.
+* Resume AI Lab drafts are deterministic and source-grounded: they reorder exact resume lines and do not
+  rewrite wording. Saved versions are immutable and cannot yet be deleted or edited.
+* Career Copilot requires an external model provider (OpenRouter) and was never exercised against a live
+  provider in CI; grounding relies on a fixed read-only tool allowlist plus prompt instructions.
+* ATS Analysis and match scores are compatibility/comparison signals, never employer ATS results or hiring
+  probabilities.
 * Additional production-level security hardening is planned.
 
 ---
@@ -1189,6 +1308,24 @@ The project currently provides a functional end-to-end MVP covering:
 - Hybrid job ranking
 - Candidate dashboard
 - Protected frontend routes
+- Structured candidate profile with server-calculated completeness
+- Per-job skill gap analysis with curated learning resources
+- Deterministic ATS-oriented resume analysis and Resume AI Lab draft generation
+- Source-grounded Career Copilot with read-only tools and persisted conversations
+- Saved jobs / application tracking and a recruiter workspace (postings, shortlists, applications)
+
+Verified on branch `arena/da06e582-ai-powered-resume-job-matching` (base `f4b9558`), 2026-11-15:
+
+```sh
+python -m pytest            # 518 passed
+cd frontend && npm test     # 288 passed (41 files)
+npm run lint                # clean
+npm run build               # production build OK
+```
+
+PostgreSQL runtime behaviour, browser E2E and live provider/LLM calls were **not** verified in that
+environment. See [`docs/audit-resume-ai-lab-copilot.md`](docs/audit-resume-ai-lab-copilot.md) for the measured
+baseline, the requirement matrices, and the open findings.
 
 The system is currently implemented as an academic MVP and can be extended with additional production, testing, deployment, and performance features.
 
@@ -1198,17 +1335,21 @@ The system is currently implemented as an academic MVP and can be extended with 
 
 Planned improvements include:
 
-- Advanced resume management
-- Improved job filtering
+- Advanced resume management (profile-grounded drafts, editable/deletable versions)
+- Improved job filtering and candidate-selected role/domain discovery
 - Better recommendation explanations
 - Improved matching accuracy
-- Automated API and unit testing
+- PostgreSQL-verified migrations and cross-dialect test coverage
+- Browser end-to-end test automation
 - Enhanced UI/UX
 - Production deployment
 - Monitoring and logging
-- Rate limiting
+- Per-user, shared rate limiting across endpoints
 - Performance optimization
 - Additional security hardening
+
+The concrete, evidence-backed work items are tracked as AL/CP/X findings in
+[`docs/audit-resume-ai-lab-copilot.md`](docs/audit-resume-ai-lab-copilot.md).
 
 ---
 
