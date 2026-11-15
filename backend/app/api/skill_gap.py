@@ -44,7 +44,7 @@ from ..jobs.query_builder import build_job_query
 from ..models.profile import CandidateProfile
 from ..models.resume import Resume
 from ..schemas.skill_gap import SkillGapOut
-from ..services.auth import get_current_user_id
+from ..services.auth import get_current_user_id, require_candidate
 from ..services.match_snapshot import (
     find_job_snapshot,
     snapshot_as_job,
@@ -71,7 +71,7 @@ def _no_store(response: Response) -> None:
 router = APIRouter(
     prefix="/jobs",
     tags=["Skill Gap"],
-    dependencies=[Depends(_no_store)],
+    dependencies=[Depends(_no_store), Depends(require_candidate)],
 )
 
 

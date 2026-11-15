@@ -6,7 +6,7 @@ import Button from "../components/ui/Button"
 import Card from "../components/ui/Card"
 import Skeleton from "../components/ui/Skeleton"
 import SkillGapPanel from "../components/SkillGapPanel"
-import { getMatchedJobs } from "../services/api"
+import { createApplication, getMatchedJobs } from "../services/api"
 import { formatScore, scoreBarWidth } from "../utils/scores"
 import { safeExternalUrl } from "../utils/externalLinks"
 
@@ -46,6 +46,7 @@ function JobDetailPage() {
     found: false,
   })
   const [retryKey, setRetryKey] = useState(0)
+  const [applicationState, setApplicationState] = useState({ busy: false, error: "", message: "" })
 
   useEffect(() => {
     let active = true
@@ -94,6 +95,28 @@ function JobDetailPage() {
   }, [resumeId, externalId, retryKey])
 
   const { loading, error, job, found } = matchState
+
+  async function saveMatchedJob(action) {
+    setApplicationState({ busy: true, error: "", message: "" })
+    try {
+      await createApplication({
+        external_job_id: job.external_id,
+        resume_id: Number(resumeId),
+        action,
+      })
+      setApplicationState({
+        busy: false,
+        error: "",
+        message: action === "save" ? "Job saved to your applications." : "Application submitted.",
+      })
+    } catch (requestError) {
+      setApplicationState({
+        busy: false,
+        error: requestError?.message || "Unable to update this application.",
+        message: "",
+      })
+    }
+  }
 
   // A stable object identity so the skill-gap panel's
   // effect does not re-run on every match update. The
@@ -196,6 +219,40 @@ function JobDetailPage() {
                   <p className="text-sm text-ink-500">External listing link unavailable</p>
                 )}
               </div>
+            </Card>
+
+            <Card className="mt-4 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h2 className="font-semibold text-ink-950">Track this matched job</h2>
+                  <p className="mt-1 text-sm text-ink-600">
+                    Save it for later or record that you submitted an application.
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    loading={applicationState.busy}
+                    onClick={() => saveMatchedJob("save")}
+                  >
+                    Save job
+                  </Button>
+                  <Button
+                    size="sm"
+                    loading={applicationState.busy}
+                    onClick={() => saveMatchedJob("apply")}
+                  >
+                    Mark as applied
+                  </Button>
+                </div>
+              </div>
+              {applicationState.error && (
+                <p role="alert" className="mt-3 text-sm text-rose-700">{applicationState.error}</p>
+              )}
+              {applicationState.message && (
+                <p role="status" className="mt-3 text-sm text-emerald-700">{applicationState.message}</p>
+              )}
             </Card>
 
             <Card className="mt-4 p-6">

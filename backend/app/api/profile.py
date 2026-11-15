@@ -89,7 +89,7 @@ from ..schemas.profile import (
     WorkMode,
     merge_patch,
 )
-from ..services.auth import get_current_user_id
+from ..services.auth import get_current_user_id, require_candidate
 from ..services.completeness import compute_completeness
 from ..services.skills import (
     is_genuine_rename,
@@ -109,7 +109,7 @@ def _no_store(response: Response) -> None:
 router = APIRouter(
     prefix="/profile",
     tags=["Candidate Profile"],
-    dependencies=[Depends(_no_store)],
+    dependencies=[Depends(_no_store), Depends(require_candidate)],
 )
 
 # Uniform message for item-level 404s (see module docstring).

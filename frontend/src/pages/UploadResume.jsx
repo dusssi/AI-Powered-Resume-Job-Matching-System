@@ -22,9 +22,19 @@ function UploadResume() {
       return
     }
 
-    if (selectedFile.type !== "application/pdf" || !selectedFile.name.toLowerCase().endsWith(".pdf")) {
+    const name = selectedFile.name.toLowerCase()
+    const isPdf = selectedFile.type === "application/pdf" && name.endsWith(".pdf")
+    const isDocx = name.endsWith(".docx") && (
+      !selectedFile.type
+      || [
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/octet-stream",
+      ].includes(selectedFile.type)
+    )
+
+    if (!isPdf && !isDocx) {
       setFile(null)
-      setError("Please upload a PDF resume.")
+      setError("Please upload a PDF or DOCX resume.")
       return
     }
 
@@ -98,7 +108,7 @@ function UploadResume() {
           >
 
             <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-brand-600 text-xl font-bold text-white">
-              PDF
+              PDF / DOCX
             </div>
 
             <p className="mt-5 font-semibold text-gray-900">
@@ -106,15 +116,15 @@ function UploadResume() {
             </p>
 
             <p className="mt-1 text-sm text-gray-500">
-              PDF files only · maximum 5 MB
+              PDF or DOCX files · maximum 5 MB
             </p>
 
             <input
               id="resume"
               ref={fileInputRef}
               type="file"
-              accept=".pdf,application/pdf"
-              aria-label="Choose a PDF resume"
+              accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              aria-label="Choose a PDF or DOCX resume"
               onChange={handleFileChange}
               className="sr-only"
             />
@@ -137,7 +147,7 @@ function UploadResume() {
               </div>
 
               <div className="ml-4 flex shrink-0 items-center gap-3">
-                <span className="rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-800">PDF · {(file.size / (1024 * 1024)).toFixed(2)} MB</span>
+                <span className="rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-800">{file.name.toLowerCase().endsWith(".docx") ? "DOCX" : "PDF"} · {(file.size / (1024 * 1024)).toFixed(2)} MB</span>
                 <button type="button" onClick={() => { setFile(null); if (fileInputRef.current) fileInputRef.current.value = "" }} className="text-sm font-medium text-ink-600 underline underline-offset-2 hover:text-ink-950">Remove</button>
               </div>
 

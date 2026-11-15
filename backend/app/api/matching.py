@@ -9,7 +9,7 @@ from ..database.connection import get_db
 from ..models.resume import Resume
 from ..jobs.live_job_search import rank_live_jobs
 from ..jobs.query_builder import build_job_query
-from ..services.auth import get_current_user_id
+from ..services.auth import get_current_user_id, require_candidate
 from ..services.match_snapshot import save_match_snapshots
 
 
@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(
     prefix="/jobs",
     tags=["Job Matching"],
+    dependencies=[Depends(require_candidate)],
 )
 
 

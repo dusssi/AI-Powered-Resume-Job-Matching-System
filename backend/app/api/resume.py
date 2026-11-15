@@ -1,9 +1,13 @@
+import io
 import logging
 import uuid
+import zipfile
+import zlib
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pymupdf
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -11,7 +15,7 @@ from ..ai.skill_extractor import extract_skills
 from ..database.connection import get_db
 from ..models.resume import Resume
 from ..models.user import User
-from ..services.auth import get_current_user_id
+from ..services.auth import get_current_user_id, require_candidate
 
 
 logger = logging.getLogger(__name__)
@@ -20,6 +24,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(
     prefix="/resumes",
     tags=["Resumes"],
+    dependencies=[Depends(require_candidate)],
 )
 
 
@@ -30,8 +35,40 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 # Maximum accepted resume size: 5 MB.
 MAX_UPLOAD_SIZE_BYTES = 5 * 1024 * 1024
+MAX_DOCX_XML_SIZE_BYTES = 10 * 1024 * 1024
+MAX_DOCX_ARCHIVE_ENTRIES = 256
 
 PDF_MAGIC = b"%PDF-"
+DOCX_CONTENT_TYPE = (
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+)
+
+
+def _extract_docx_text(data: bytes) -> str:
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        entries = archive.infolist()
+        if len(entries) > MAX_DOCX_ARCHIVE_ENTRIES:
+            raise ValueError("DOCX archive contains too many entries.")
+
+        document_info = archive.getinfo("word/document.xml")
+        if document_info.file_size > MAX_DOCX_XML_SIZE_BYTES:
+            raise ValueError("DOCX document is too large to process.")
+
+        with archive.open(document_info) as document_file:
+            document_xml = document_file.read(MAX_DOCX_XML_SIZE_BYTES + 1)
+
+    if len(document_xml) > MAX_DOCX_XML_SIZE_BYTES:
+        raise ValueError("DOCX document is too large to process.")
+
+    root = ElementTree.fromstring(document_xml)
+    namespace = {
+        "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    }
+    paragraphs = root.findall(".//w:p", namespace)
+    return "\n".join(
+        "".join(text.text or "" for text in paragraph.findall(".//w:t", namespace))
+        for paragraph in paragraphs
+    ).strip()
 
 
 @router.post("/upload")
@@ -51,11 +88,22 @@ async def upload_resume(
             detail="Authenticated user not found.",
         )
 
-    # Validate declared file type
-    if file.content_type != "application/pdf":
+    original_filename = (
+        Path(file.filename or "resume.pdf").name or "resume.pdf"
+    )
+    extension = Path(original_filename).suffix.lower()
+    if file.content_type == "application/pdf":
+        file_type = "pdf"
+    elif extension == ".docx" and file.content_type in {
+        DOCX_CONTENT_TYPE,
+        "application/octet-stream",
+        None,
+    }:
+        file_type = "docx"
+    else:
         raise HTTPException(
             status_code=400,
-            detail="Only PDF resume files are supported.",
+            detail="Only PDF and DOCX resume files are supported.",
         )
 
     # Read the upload with a hard size cap before writing
@@ -71,52 +119,60 @@ async def upload_resume(
             ),
         )
 
-    # Validate the actual file signature. The declared MIME type
-    # can be spoofed, so the raw bytes must start with %PDF-.
-    if not data.startswith(PDF_MAGIC):
+    if file_type == "pdf" and not data.startswith(PDF_MAGIC):
         raise HTTPException(
             status_code=400,
-            detail="Only PDF resume files are supported.",
+            detail="The uploaded PDF is invalid or corrupt.",
         )
 
     # Never trust the client-supplied filename as a filesystem path.
     # The original name is kept only for display, while the stored
     # file receives a random name that cannot collide or traverse.
-    original_filename = (
-        Path(file.filename or "resume.pdf").name or "resume.pdf"
-    )
-    file_path = UPLOAD_DIR / f"{uuid.uuid4().hex}.pdf"
+    file_path = UPLOAD_DIR / f"{uuid.uuid4().hex}.{file_type}"
 
     file_path.write_bytes(data)
 
     try:
-        # Extract text using PyMuPDF from in-memory bytes to avoid
-        # retaining a native file handle on Windows for corrupt PDFs.
-        try:
-            document = pymupdf.open(stream=data, filetype="pdf")
-
+        if file_type == "pdf":
+            # Use in-memory bytes to avoid retaining native file handles
+            # on Windows when the PDF is invalid.
             try:
-                extracted_text = []
-
-                for page in document:
-                    text = page.get_text()
-
-                    if text:
-                        extracted_text.append(text)
-            finally:
-                document.close()
-        except Exception:
-            logger.exception(
-                "Failed to read uploaded PDF %s",
-                file_path.name,
-            )
-
-            raise HTTPException(
-                status_code=400,
-                detail="The uploaded PDF is invalid or corrupt.",
-            )
-
-        resume_text = "\n".join(extracted_text).strip()
+                document = pymupdf.open(stream=data, filetype="pdf")
+                try:
+                    extracted_text = [
+                        text
+                        for page in document
+                        if (text := page.get_text())
+                    ]
+                finally:
+                    document.close()
+                resume_text = "\n".join(extracted_text).strip()
+            except Exception:
+                logger.exception("Failed to read uploaded PDF %s", file_path.name)
+                raise HTTPException(
+                    status_code=400,
+                    detail="The uploaded PDF is invalid or corrupt.",
+                )
+        else:
+            try:
+                resume_text = _extract_docx_text(data)
+            except (
+                ElementTree.ParseError,
+                EOFError,
+                KeyError,
+                NotImplementedError,
+                OSError,
+                RuntimeError,
+                ValueError,
+                zipfile.BadZipFile,
+                zipfile.LargeZipFile,
+                zlib.error,
+            ):
+                logger.exception("Failed to read uploaded DOCX %s", file_path.name)
+                raise HTTPException(
+                    status_code=400,
+                    detail="The uploaded DOCX is invalid or corrupt.",
+                )
 
         if not resume_text:
             raise HTTPException(
@@ -253,4 +309,36 @@ def get_resume(
             resume.extracted_text or ""
         ),
         "uploaded_at": resume.uploaded_at,
+    }
+
+
+@router.get("/{resume_id}/review")
+def get_resume_review(
+    resume_id: int,
+    response: Response,
+    user_id: int = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    response.headers["Cache-Control"] = "no-store"
+    resume = db.scalar(
+        select(Resume).where(
+            Resume.id == resume_id,
+            Resume.user_id == user_id,
+        )
+    )
+
+    if resume is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Resume not found for this user.",
+        )
+
+    return {
+        "resume_id": resume.id,
+        "filename": resume.filename,
+        "uploaded_at": resume.uploaded_at,
+        "skills": resume.skills or [],
+        "extracted_text": resume.extracted_text or "",
+        "source": "uploaded_resume",
+        "is_generated": False,
     }

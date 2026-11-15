@@ -7,6 +7,7 @@ import * as api from "../services/api"
 import * as skillGapService from "../services/skillGapService"
 
 vi.mock("../services/api", () => ({
+  createApplication: vi.fn(),
   getMatchedJobs: vi.fn(),
 }))
 
@@ -132,6 +133,25 @@ describe("JobDetail page", () => {
 
     await screen.findByText("Senior Python Developer")
     expect(api.getMatchedJobs).toHaveBeenCalledWith("9", 20)
+  })
+
+  it("can save a matched job to the candidate's application tracker", async () => {
+    api.getMatchedJobs.mockResolvedValueOnce({ matches: [matchJob] })
+    api.createApplication.mockResolvedValueOnce({ id: 11, status: "saved" })
+    skillGapService.getSkillGap.mockResolvedValueOnce(gapOk)
+    skillGapService.getLearningRecommendations.mockResolvedValueOnce(recs)
+
+    renderJobDetail()
+
+    fireEvent.click(await screen.findByRole("button", { name: "Save job" }))
+    await waitFor(() => {
+      expect(api.createApplication).toHaveBeenCalledWith({
+        external_job_id: "IN-PY-1",
+        resume_id: 9,
+        action: "save",
+      })
+    })
+    expect(await screen.findByRole("status")).toBeTruthy()
   })
 
   it("renders the skill-gap panel for the job", async () => {

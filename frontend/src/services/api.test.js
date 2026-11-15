@@ -1,5 +1,30 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { bootstrapSupabaseUser, getCurrentUser, getMatchedJobs, getMyResumes, getResume, uploadResume } from "./api"
+import {
+  approveResumeVersion,
+  createApplication,
+  listResumeVersions,
+  createCopilotConversation,
+  analyzeResumeATS,
+  deleteCopilotConversation,
+  getCopilotConversation,
+  getCopilotConversations,
+  getCurrentUser,
+  getMatchedJobs,
+  getMyResumes,
+  getMyApplications,
+  getAvailableJobs,
+  getRecruiterApplications,
+  getResume,
+  getResumeReview,
+  loginUser,
+  registerUser,
+  previewResumeDraft,
+  saveResumeVersion,
+  sendCopilotMessage,
+  updateMyApplication,
+  updateRecruiterApplication,
+  uploadResume,
+} from "./api"
 
 function reply(body, status = 200, raw = false) {
   return {
@@ -16,22 +41,33 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock)
 })
 
-describe("Supabase-backed API client", () => {
-  it("bootstraps the app identity with the Supabase bearer token", async () => {
-    await bootstrapSupabaseUser("supabase-jwt", "Candidate")
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/auth/supabase/bootstrap")
+describe("API client", () => {
+  it("registers a local candidate account through the API", async () => {
+    await registerUser({ name: "Candidate", email: "candidate@example.test", password: "secret123" })
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/auth/register")
     expect(fetchMock.mock.calls[0][1].method).toBe("POST")
-    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe("Bearer supabase-jwt")
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ name: "Candidate" })
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      name: "Candidate", email: "candidate@example.test", password: "secret123",
+    })
   })
 
-  it("keeps resume upload, history, detail, and matching endpoints", async () => {
+  it("logs into the local API and sends credentials as JSON", async () => {
+    await loginUser({ email: "candidate@example.test", password: "secret123" })
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/auth/login")
+    expect(fetchMock.mock.calls[0][1].method).toBe("POST")
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      email: "candidate@example.test", password: "secret123",
+    })
+  })
+
+  it("keeps resume upload, history, detail, review, and matching endpoints", async () => {
     await uploadResume(new File(["%PDF-1.7"], "resume.pdf", { type: "application/pdf" }))
     await getMyResumes()
     await getResume(9)
+    await getResumeReview(9)
     await getMatchedJobs(9, 5)
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      "/api/resumes/upload", "/api/resumes/my", "/api/resumes/9", "/api/jobs/match/9?top_k=5",
+      "/api/resumes/upload", "/api/resumes/my", "/api/resumes/9", "/api/resumes/9/review", "/api/jobs/match/9?top_k=5",
     ])
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe("Bearer test-jwt")
     expect(fetchMock.mock.calls[0][1].body.get("file").name).toBe("resume.pdf")
@@ -41,6 +77,90 @@ describe("Supabase-backed API client", () => {
     await getCurrentUser()
     expect(fetchMock.mock.calls[0][0]).toBe("/api/auth/me")
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe("Bearer test-jwt")
+  })
+
+  it("uses authenticated conversation and chat endpoints", async () => {
+    await getCopilotConversations()
+    await createCopilotConversation("Career plan")
+    await getCopilotConversation(7)
+    await sendCopilotMessage(7, "Summarize my resume")
+    await deleteCopilotConversation(7)
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/copilot/conversations",
+      "/api/copilot/conversations",
+      "/api/copilot/conversations/7",
+      "/api/copilot/chat",
+      "/api/copilot/conversations/7",
+    ])
+    expect(fetchMock.mock.calls.every(([, options]) => options.headers.Authorization === "Bearer test-jwt")).toBe(true)
+    expect(JSON.parse(fetchMock.mock.calls[3][1].body)).toEqual({
+      conversation_id: 7,
+      message: "Summarize my resume",
+    })
+    expect(fetchMock.mock.calls[4][1].method).toBe("DELETE")
+  })
+
+  it("sends ATS analysis with the authenticated token", async () => {
+    await analyzeResumeATS({
+      resumeId: "7",
+      jobDescription: "A detailed job description for an engineering role.",
+    })
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/ats/analyze")
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe("Bearer test-jwt")
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      resume_id: 7,
+      job_description: "A detailed job description for an engineering role.",
+    })
+  })
+
+  it("uses authenticated resume preview, version, and approval endpoints", async () => {
+    await previewResumeDraft({ sourceResumeId: "7", jobDescription: "A long enough job description." })
+    await listResumeVersions(7)
+    await saveResumeVersion({
+      sourceResumeId: "7",
+      jobDescription: "A long enough job description.",
+      variantName: "Backend",
+      sections: [{ heading: "Experience", items: [{ text: "Built APIs." }] }],
+      templateId: "modern_minimal",
+    })
+    await approveResumeVersion(4, true)
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/resume-versions/preview",
+      "/api/resume-versions?source_resume_id=7",
+      "/api/resume-versions",
+      "/api/resume-versions/4/approve",
+    ])
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).source_resume_id).toBe(7)
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body).variant_name).toBe("Backend")
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body).template_id).toBe("modern_minimal")
+    expect(JSON.parse(fetchMock.mock.calls[3][1].body)).toEqual({
+      confirm_reviewed_statements: true,
+    })
+  })
+
+  it("uses owner-scoped candidate and recruiter application endpoints", async () => {
+    await getMyApplications()
+    await getAvailableJobs()
+    await createApplication({ job_posting_id: 3, action: "apply" })
+    await updateMyApplication(8, { status: "withdrawn" })
+    await getRecruiterApplications()
+    await updateRecruiterApplication(8, "interview")
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/applications",
+      "/api/applications/available-jobs",
+      "/api/applications",
+      "/api/applications/8",
+      "/api/recruiter/applications",
+      "/api/recruiter/applications/8",
+    ])
+    expect(fetchMock.mock.calls.every(([, options]) => options.headers.Authorization === "Bearer test-jwt")).toBe(true)
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({
+      job_posting_id: 3,
+      action: "apply",
+    })
+    expect(JSON.parse(fetchMock.mock.calls[5][1].body)).toEqual({ status: "interview" })
   })
 
   it("rejects authenticated requests without a token", async () => {

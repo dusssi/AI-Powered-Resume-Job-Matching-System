@@ -19,7 +19,7 @@ JWT Authentication
    ↓
 Upload Resume
    ↓
-PDF Text Extraction (PyMuPDF)
+PDF / DOCX Text Extraction
    ↓
 Technical Skill Extraction
    ↓
@@ -57,8 +57,10 @@ The prototype is currently suitable for academic demonstration and viva presenta
 * User registration
 * User login
 * Secure password hashing using Argon2
+* Eight-character minimum for new passwords (enforced by the API and UI)
 * JWT-based authentication
 * JWT token expiry
+* Candidate and recruiter roles with role-based backend authorization
 * Protected frontend routes
 * Protected backend APIs
 * Logout and session clearing
@@ -66,15 +68,16 @@ The prototype is currently suitable for academic demonstration and viva presenta
 
 ## Resume Processing
 
-* PDF resume upload
-* PDF validation
-* Resume text extraction using PyMuPDF
+* PDF and DOCX resume upload
+* Format validation and bounded upload size
+* PDF text extraction using PyMuPDF; DOCX text extraction from document XML
 * Technical skill extraction using spaCy and a controlled skill vocabulary
 * Resume storage in PostgreSQL
 * Resume metadata storage
 * Resume upload timestamp
 * Multiple resumes per user
 * Resume history
+* Private, read-only review of extracted resume text and detected skills
 
 ## AI Job Matching
 
@@ -147,11 +150,11 @@ The dashboard displays:
 # Resume Processing Pipeline
 
 ```text
-Resume PDF
+Resume PDF or DOCX
     ↓
-PDF Validation
+Format and size validation
     ↓
-PyMuPDF
+PyMuPDF (PDF) / OpenXML document text (DOCX)
     ↓
 Text Extraction
     ↓
@@ -162,7 +165,8 @@ Resume Record
 PostgreSQL
 ```
 
-The system currently supports PDF resumes.
+The system supports PDF and DOCX resumes. Resume source review is read-only and
+does not currently generate or export a modified resume.
 
 ---
 
@@ -643,7 +647,7 @@ Requires:
 Authorization: Bearer <access_token>
 ```
 
-Currently accepts PDF resumes.
+Accepts PDF and DOCX resumes.
 
 ---
 
@@ -1155,7 +1159,7 @@ The current system is an academic MVP/prototype and is not yet intended to be co
 
 Current limitations include:
 
-* PDF is currently the supported resume format.
+* PDF and DOCX are the supported resume formats.
 * Job data depends on live external job-search availability.
 * AI model loading may generate unauthenticated Hugging Face warnings.
 * Development configuration is currently optimized for local execution.

@@ -12,13 +12,14 @@ returned.
 from fastapi import APIRouter, Depends
 
 from ..schemas.skill_gap import RecommendationsIn, RecommendationsOut
-from ..services.auth import get_current_user_id
+from ..services.auth import get_current_user_id, require_candidate
 from ..services.learning import build_recommendations
 
 
 router = APIRouter(
     prefix="/learning",
     tags=["Learning"],
+    dependencies=[Depends(require_candidate)],
 )
 
 

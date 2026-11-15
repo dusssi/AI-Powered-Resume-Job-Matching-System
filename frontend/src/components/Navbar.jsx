@@ -42,7 +42,11 @@ function Navbar() {
                 {isCandidate ? (
                   <>
                     <Link to="/upload-resume" className={linkClass("/upload-resume")} aria-current={isActive("/upload-resume") ? "page" : undefined}>Resume</Link>
+                    <Link to="/resume-ai" className={linkClass("/resume-ai")} aria-current={isActive("/resume-ai") ? "page" : undefined}>Resume AI Lab</Link>
+                    <Link to="/ats" className={linkClass("/ats")} aria-current={isActive("/ats") ? "page" : undefined}>ATS Analysis</Link>
+                    <Link to="/copilot" className={linkClass("/copilot")} aria-current={isActive("/copilot") ? "page" : undefined}>Copilot</Link>
                     <Link to="/dashboard" className={linkClass("/dashboard")} aria-current={isActive("/dashboard") ? "page" : undefined}>Matches</Link>
+                    <Link to="/applications" className={linkClass("/applications")} aria-current={isActive("/applications") ? "page" : undefined}>Applications</Link>
                     <Link to="/learning" className={linkClass("/learning")} aria-current={isActive("/learning") ? "page" : undefined}>Learning</Link>
                     <Link to="/profile" className={linkClass("/profile")} aria-current={isActive("/profile") ? "page" : undefined}>Profile</Link>
                   </>
@@ -50,6 +54,7 @@ function Navbar() {
                   <>
                     <Link to="/recruiter" className={linkClass("/recruiter")} aria-current={isActive("/recruiter") ? "page" : undefined}>Workspace</Link>
                     <Link to="/recruiter/candidates" className={linkClass("/recruiter/candidates")} aria-current={isActive("/recruiter/candidates") ? "page" : undefined}>Candidates</Link>
+                    <Link to="/recruiter/applications" className={linkClass("/recruiter/applications")} aria-current={isActive("/recruiter/applications") ? "page" : undefined}>Applications</Link>
                   </>
                 )}
                 <span className="hidden max-w-40 truncate px-3 text-xs font-medium text-ink-500 xl:inline" title={user?.email}>{user?.name || (isCandidate ? "Candidate" : "Recruiter")}</span>

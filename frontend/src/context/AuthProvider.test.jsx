@@ -4,9 +4,9 @@ import { MemoryRouter } from "react-router-dom"
 import { AuthProvider } from "./AuthProvider"
 import { useAuth } from "./authContext"
 import { getAccessToken, getStoredUser } from "../services/authService"
+import { getCurrentUser } from "../services/api"
 
-vi.mock("../services/supabase", () => ({ supabase: null }))
-vi.mock("../services/api", () => ({ bootstrapSupabaseUser: vi.fn() }))
+vi.mock("../services/api", () => ({ getCurrentUser: vi.fn() }))
 
 function Probe() {
   const { user, isAuthenticated, isReady, login, logout } = useAuth()
@@ -21,10 +21,10 @@ function Probe() {
 function renderAuth() {
   return render(<MemoryRouter><AuthProvider><Probe /></AuthProvider></MemoryRouter>)
 }
-beforeEach(() => { vi.clearAllMocks(); localStorage.clear() })
+beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); getCurrentUser.mockResolvedValue(null) })
 
 describe("AuthProvider", () => {
-  it("starts ready and unauthenticated when Supabase is not configured", () => {
+  it("starts ready and unauthenticated when no local token is stored", () => {
     renderAuth()
     expect(screen.getByTestId("ready").textContent).toBe("true")
     expect(screen.getByTestId("authenticated").textContent).toBe("false")
@@ -44,5 +44,17 @@ describe("AuthProvider", () => {
     fireEvent.click(screen.getByRole("button", { name: "logout" }))
     await waitFor(() => expect(screen.getByTestId("authenticated").textContent).toBe("false"))
     expect(getAccessToken()).toBeNull()
+  })
+  it("restores a locally stored token by validating it with the backend", async () => {
+    localStorage.setItem("access_token", "stored-token")
+    getCurrentUser.mockResolvedValue({
+      user_id: 12, name: "Candidate", email: "candidate@example.test", role: "candidate",
+    })
+
+    renderAuth()
+
+    await waitFor(() => expect(screen.getByTestId("authenticated").textContent).toBe("true"))
+    expect(getCurrentUser).toHaveBeenCalledOnce()
+    expect(getStoredUser()).toMatchObject({ user_id: 12, role: "candidate" })
   })
 })

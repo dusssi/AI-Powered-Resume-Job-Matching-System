@@ -283,12 +283,11 @@ def test_empty_candidate_skill_list(client, monkeypatch):
     body = client.get(_gap_path(resume.id), headers=_auth(user)).json()
 
     assert body["status"] == "ok"
-    assert body["candidate_skill_count"] == 0
-    assert body["matched_skills"] == []
-    assert body["missing_skills"] == sorted(
-        ["python", "docker", "kubernetes", "sql"]
-    )
-    assert "no skills yet" in body["summary"]
+    assert body["candidate_skill_count"] == 1
+    assert body["candidate_skills"] == ["python"]
+    assert body["matched_skills"] == ["python"]
+    assert body["missing_skills"] == ["docker", "kubernetes", "sql"]
+    assert "profile" in body["summary"].lower()
 
 
 def test_job_with_no_recognized_skills_is_no_requirements(client, monkeypatch):
@@ -393,15 +392,19 @@ def test_resume_without_extracted_text_is_400(client, monkeypatch):
     assert response.json()["detail"] == "Resume does not contain extracted text."
 
 
-def test_missing_profile_is_404(client, monkeypatch):
+def test_missing_profile_falls_back_to_resume_skills(client, monkeypatch):
     user = _seed_user()
     resume = _seed_resume(user)
     _patch_jobs(monkeypatch, [PYTHON_JOB])
 
     response = client.get(_gap_path(resume.id), headers=_auth(user))
 
-    assert response.status_code == 404
-    assert response.json()["detail"] == "Profile not found."
+    assert response.status_code == 200
+    body = response.json()
+    assert body["candidate_skill_count"] == 1
+    assert body["candidate_skills"] == ["python"]
+    assert body["matched_skills"] == ["python"]
+    assert body["missing_skills"] == ["docker", "kubernetes", "sql"]
 
 
 def test_missing_job_external_id_is_422(client, monkeypatch):

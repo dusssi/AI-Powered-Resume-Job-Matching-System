@@ -24,6 +24,7 @@ this module verifies.
 import sys
 import types
 import uuid
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
@@ -172,6 +173,31 @@ PR_2B_SKILL_OPERATIONS = {
     ("post", "/profile/me/skills/from-resume"),
 }
 
+COPILOT_OPERATIONS = {
+    ("post", "/copilot/conversations"),
+    ("get", "/copilot/conversations"),
+    ("get", "/copilot/conversations/{conversation_id}"),
+    ("delete", "/copilot/conversations/{conversation_id}"),
+    ("post", "/copilot/tools/execute"),
+    ("post", "/copilot/chat"),
+}
+ATS_OPERATIONS = {("post", "/ats/analyze")}
+RESUME_VERSION_OPERATIONS = {
+    ("post", "/resume-versions/preview"),
+    ("get", "/resume-versions"),
+    ("post", "/resume-versions"),
+    ("post", "/resume-versions/{version_id}/approve"),
+    ("get", "/resume-versions/{version_id}/export/{export_format}"),
+}
+APPLICATION_OPERATIONS = {
+    ("get", "/applications/available-jobs"),
+    ("get", "/applications"),
+    ("post", "/applications"),
+    ("patch", "/applications/{application_id}"),
+    ("get", "/recruiter/applications"),
+    ("patch", "/recruiter/applications/{application_id}"),
+}
+
 
 def _registered_operations():
     """Return the set of (method, path) pairs the real app exposes."""
@@ -189,7 +215,7 @@ def _registered_operations():
 # --- Seed helpers -----------------------------------------------------------
 
 
-def _seed_user(name="Integration User"):
+def _seed_user(name="Integration User", role="candidate"):
     """Create a committed user in an isolated, promptly closed session.
 
     The session is closed before returning so no read transaction is
@@ -204,6 +230,7 @@ def _seed_user(name="Integration User"):
             name=name,
             email=f"user-{uuid.uuid4().hex}@example.test",
             password_hash="not-a-real-hash",
+            role=role,
         )
         session.add(user)
         session.commit()
@@ -282,6 +309,25 @@ def test_existing_mvp_routes_are_still_registered():
         "Pre-existing MVP routes missing from the real application: "
         f"{sorted(missing)}"
     )
+
+
+def test_career_copilot_routes_are_registered_on_the_real_app():
+    operations = _registered_operations()
+    missing = COPILOT_OPERATIONS - operations
+
+    assert not missing, f"Career Copilot routes missing: {sorted(missing)}"
+
+
+def test_ats_route_is_registered_on_the_real_app():
+    assert ATS_OPERATIONS <= _registered_operations()
+
+
+def test_resume_version_workflow_routes_are_registered_on_the_real_app():
+    assert RESUME_VERSION_OPERATIONS <= _registered_operations()
+
+
+def test_candidate_and_recruiter_application_routes_are_registered():
+    assert APPLICATION_OPERATIONS <= _registered_operations()
 
 
 def test_pr_2b_skill_routes_are_registered():
@@ -378,6 +424,188 @@ def test_profile_responses_are_not_cached():
 
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
+
+
+def test_candidate_endpoints_reject_recruiters():
+    recruiter = _seed_user(role="recruiter")
+    headers = _auth_headers(recruiter)
+
+    assert client.get("/profile/options", headers=headers).status_code == 403
+    assert client.get("/resumes/my", headers=headers).status_code == 403
+    assert client.get("/jobs/match/1", headers=headers).status_code == 403
+    assert client.post(
+        "/learning/recommendations",
+        headers=headers,
+        json={"skills": ["Python"]},
+    ).status_code == 403
+
+
+def test_resume_review_is_private_and_not_cacheable():
+    from backend.app.models import Resume
+
+    owner = _seed_user()
+    other_user = _seed_user()
+    session = SessionLocal()
+    try:
+        resume = Resume(
+            user_id=owner.id,
+            filename="candidate.docx",
+            file_path="/tmp/not-a-real-file.docx",
+            extracted_text="Source text that belongs to the candidate.",
+            skills=["Python", "SQL"],
+        )
+        session.add(resume)
+        session.commit()
+        resume_id = resume.id
+    finally:
+        session.close()
+
+    response = client.get(
+        f"/resumes/{resume_id}/review",
+        headers=_auth_headers(owner),
+    )
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json()["extracted_text"] == (
+        "Source text that belongs to the candidate."
+    )
+    assert response.json()["is_generated"] is False
+
+    forbidden = client.get(
+        f"/resumes/{resume_id}/review",
+        headers=_auth_headers(other_user),
+    )
+    assert forbidden.status_code == 404
+
+
+def test_upload_docx_extracts_text_and_saves_owned_resume(
+    monkeypatch, tmp_path
+):
+    import io
+    import zipfile
+
+    from backend.app.api import resume as resume_api
+    from backend.app.models import Resume
+
+    monkeypatch.setattr(resume_api, "UPLOAD_DIR", tmp_path)
+    user = _seed_user()
+    document_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+      <w:body>
+        <w:p><w:r><w:t>Experienced in Python and SQL.</w:t></w:r></w:p>
+      </w:body>
+    </w:document>"""
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as docx:
+        docx.writestr("word/document.xml", document_xml)
+
+    response = client.post(
+        "/resumes/upload",
+        headers=_auth_headers(user),
+        files={
+            "file": (
+                "candidate.docx",
+                archive.getvalue(),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["filename"] == "candidate.docx"
+    assert response.json()["skills"] == ["python", "sql"]
+    session = SessionLocal()
+    stored_path = None
+    try:
+        resume = session.get(Resume, response.json()["resume_id"])
+        assert resume is not None
+        stored_path = Path(resume.file_path)
+        assert resume.extracted_text == "Experienced in Python and SQL."
+        assert stored_path.suffix == ".docx"
+        session.delete(resume)
+        session.commit()
+    finally:
+        session.close()
+        if stored_path is not None:
+            stored_path.unlink(missing_ok=True)
+
+
+def test_invalid_docx_upload_is_rejected_without_leaving_a_file(
+    monkeypatch, tmp_path
+):
+    from backend.app.api import resume as resume_api
+
+    monkeypatch.setattr(resume_api, "UPLOAD_DIR", tmp_path)
+    user = _seed_user()
+    response = client.post(
+        "/resumes/upload",
+        headers=_auth_headers(user),
+        files={
+            "file": (
+                "broken.docx",
+                b"not a zip file",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "The uploaded DOCX is invalid or corrupt."
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_pdf_upload_keeps_using_pdf_text_extraction(monkeypatch, tmp_path):
+    from backend.app.api import resume as resume_api
+    from backend.app.models import Resume
+
+    class Page:
+        def get_text(self):
+            return "Experienced Python developer."
+
+    class Document:
+        def __iter__(self):
+            return iter([Page()])
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(resume_api, "UPLOAD_DIR", tmp_path)
+    monkeypatch.setattr(
+        resume_api.pymupdf,
+        "open",
+        lambda **_kwargs: Document(),
+    )
+    user = _seed_user()
+    response = client.post(
+        "/resumes/upload",
+        headers=_auth_headers(user),
+        files={
+            "file": (
+                "candidate.pdf",
+                b"%PDF-1.7 test content",
+                "application/pdf",
+            )
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["filename"] == "candidate.pdf"
+    assert response.json()["skills"] == ["python"]
+    session = SessionLocal()
+    stored_path = None
+    try:
+        resume = session.get(Resume, response.json()["resume_id"])
+        assert resume is not None
+        stored_path = Path(resume.file_path)
+        assert stored_path.is_file()
+        assert resume.extracted_text == "Experienced Python developer."
+        session.delete(resume)
+        session.commit()
+    finally:
+        session.close()
+        if stored_path is not None:
+            stored_path.unlink(missing_ok=True)
+    assert list(tmp_path.iterdir()) == []
 
 
 # --- Phase 3 frontend-shaped requests against the genuine app ---------------

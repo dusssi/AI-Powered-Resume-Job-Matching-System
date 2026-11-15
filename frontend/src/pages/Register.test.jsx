@@ -2,12 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import Register from "./Register"
+import { registerUser } from "../services/api"
 
-const { signUp } = vi.hoisted(() => ({ signUp: vi.fn() }))
-vi.mock("../services/supabase", () => ({
-  supabase: null,
-  requireSupabase: () => ({ auth: { signUp } }),
-}))
+vi.mock("../services/api", () => ({ registerUser: vi.fn() }))
 
 function renderRegister() {
   return render(
@@ -22,7 +19,7 @@ function renderRegister() {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  signUp.mockResolvedValue({ data: { session: null }, error: null })
+  registerUser.mockResolvedValue({ message: "Account created." })
 })
 
 function fillRequiredFields() {
@@ -32,17 +29,19 @@ function fillRequiredFields() {
   fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "secret123" } })
 }
 
-describe("Supabase registration", () => {
-  it("signs up with the name metadata and requires email confirmation", async () => {
+describe("Local registration", () => {
+  it("registers the name, email, password, and selected role", async () => {
     renderRegister()
     fillRequiredFields()
+    fireEvent.change(screen.getByLabelText("Account type"), { target: { value: "recruiter" } })
     fireEvent.click(screen.getByRole("button", { name: "Create account" }))
-    await waitFor(() => expect(signUp).toHaveBeenCalledWith(expect.objectContaining({
+    await waitFor(() => expect(registerUser).toHaveBeenCalledWith({
+      name: "Taylor Candidate",
       email: "taylor@example.test",
       password: "secret123",
-      options: expect.objectContaining({ data: { name: "Taylor Candidate" } }),
-    })))
-    expect((await screen.findByRole("status")).textContent).toMatch(/check your inbox and verify your email/i)
+      role: "recruiter",
+    }))
+    expect((await screen.findByRole("status")).textContent).toMatch(/account created/i)
   })
 
   it("does not submit if password confirmation differs", async () => {
@@ -51,14 +50,14 @@ describe("Supabase registration", () => {
     fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "different123" } })
     fireEvent.click(screen.getByRole("button", { name: "Create account" }))
     expect((await screen.findByRole("alert")).textContent).toMatch("Passwords do not match.")
-    expect(signUp).not.toHaveBeenCalled()
+    expect(registerUser).not.toHaveBeenCalled()
   })
 
-  it("shows Supabase signup errors accessibly", async () => {
-    signUp.mockResolvedValueOnce({ data: {}, error: new Error("Email already registered") })
+  it("shows registration errors accessibly", async () => {
+    registerUser.mockRejectedValueOnce(new Error("An account with this email already exists."))
     renderRegister()
     fillRequiredFields()
     fireEvent.click(screen.getByRole("button", { name: "Create account" }))
-    expect((await screen.findByRole("alert")).textContent).toMatch("Email already registered")
+    expect((await screen.findByRole("alert")).textContent).toMatch("An account with this email already exists.")
   })
 })

@@ -15,8 +15,23 @@ async function request(path, { method = "GET", headers = {}, body, errorMessage,
   return data
 }
 
-export async function bootstrapSupabaseUser(accessToken, name = "") {
-  return request("/auth/supabase/bootstrap", { method:"POST", headers:{"Content-Type":"application/json", Authorization:`Bearer ${accessToken}`}, body:JSON.stringify({name}), errorMessage:"Could not link your account to CareerMatch AI.", authenticated:false })
+export async function registerUser({ name, email, password, role }) {
+  return request("/auth/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, email, password, ...(role ? { role } : {}) }),
+    errorMessage: "Registration failed.",
+    authenticated: false,
+  })
+}
+export async function loginUser({ email, password }) {
+  return request("/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+    errorMessage: "Login failed.",
+    authenticated: false,
+  })
 }
 export async function getCurrentUser() {
   const token = localStorage.getItem("access_token")
@@ -43,4 +58,190 @@ export async function getMyResumes() {
   const token = localStorage.getItem("access_token")
   if (!token) throw new Error("You must be logged in to view your resumes.")
   return request("/resumes/my", {headers:{Authorization:`Bearer ${token}`},errorMessage:"Failed to fetch resumes"})
+}
+
+export async function getResumeReview(resumeId) {
+  const token = localStorage.getItem("access_token")
+  if (!token) throw new Error("You must be logged in to review this resume.")
+  return request(`/resumes/${resumeId}/review`, {headers:{Authorization:`Bearer ${token}`},errorMessage:"Failed to load resume source for review"})
+}
+
+function copilotRequest(path, options = {}) {
+  const token = localStorage.getItem("access_token")
+  if (!token) throw new Error("You must be logged in to use Career Copilot.")
+  return request(path, {
+    ...options,
+    headers: { ...(options.headers || {}), Authorization: `Bearer ${token}` },
+    errorMessage: options.errorMessage || "Career Copilot request failed.",
+  })
+}
+
+export async function getCopilotConversations() {
+  return copilotRequest("/copilot/conversations")
+}
+
+export async function createCopilotConversation(title = "New conversation") {
+  return copilotRequest("/copilot/conversations", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title }),
+  })
+}
+
+export async function getCopilotConversation(conversationId) {
+  return copilotRequest(`/copilot/conversations/${conversationId}`)
+}
+
+export async function deleteCopilotConversation(conversationId) {
+  return copilotRequest(`/copilot/conversations/${conversationId}`, {
+    method: "DELETE",
+  })
+}
+
+export async function sendCopilotMessage(conversationId, message) {
+  return copilotRequest("/copilot/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ conversation_id: conversationId, message }),
+  })
+}
+
+export async function analyzeResumeATS({ resumeId, resumeText, jobDescription }) {
+  const body = {
+    job_description: jobDescription,
+    ...(resumeId ? { resume_id: Number(resumeId) } : { resume_text: resumeText }),
+  }
+  return copilotRequest("/ats/analyze", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    errorMessage: "ATS analysis failed.",
+  })
+}
+
+function resumeVersionRequest(path, options = {}) {
+  const token = localStorage.getItem("access_token")
+  if (!token) throw new Error("You must be logged in to edit resume versions.")
+  return request(path, {
+    ...options,
+    headers: { ...(options.headers || {}), Authorization: `Bearer ${token}` },
+    errorMessage: options.errorMessage || "Resume version request failed.",
+  })
+}
+
+export async function previewResumeDraft({ sourceResumeId, jobDescription }) {
+  return resumeVersionRequest("/resume-versions/preview", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      source_resume_id: Number(sourceResumeId),
+      job_description: jobDescription,
+    }),
+  })
+}
+
+export async function listResumeVersions(sourceResumeId) {
+  return resumeVersionRequest(`/resume-versions?source_resume_id=${Number(sourceResumeId)}`)
+}
+
+export async function saveResumeVersion({
+  sourceResumeId,
+  jobDescription,
+  variantName,
+  sections,
+  templateId = "classic_professional",
+}) {
+  return resumeVersionRequest("/resume-versions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      source_resume_id: Number(sourceResumeId),
+      job_description: jobDescription,
+      variant_name: variantName,
+      sections,
+      template_id: templateId,
+    }),
+  })
+}
+
+export async function approveResumeVersion(versionId, confirmReviewedStatements = false) {
+  return resumeVersionRequest(`/resume-versions/${versionId}/approve`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ confirm_reviewed_statements: confirmReviewedStatements }),
+  })
+}
+
+export async function downloadResumeVersion(versionId, format) {
+  const token = localStorage.getItem("access_token")
+  if (!token) throw new Error("You must be logged in to export resume versions.")
+  let response
+  try {
+    response = await fetch(apiUrl(`/resume-versions/${versionId}/export/${format}`), {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+  } catch {
+    throw new Error("Unable to reach the server. Check your connection and try again.")
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => null)
+    if (response.status === 401) notifySessionExpired()
+    throw new Error(data?.detail || "Resume export failed.")
+  }
+  const blob = await response.blob()
+  const filename = response.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1]
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement("a")
+  link.href = url
+  link.download = filename || `resume-version.${format}`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
+
+function applicationRequest(path, options = {}) {
+  const token = localStorage.getItem("access_token")
+  if (!token) throw new Error("You must be logged in to manage applications.")
+  return request(path, {
+    ...options,
+    headers: { ...(options.headers || {}), Authorization: `Bearer ${token}` },
+    errorMessage: options.errorMessage || "Application request failed.",
+  })
+}
+
+export async function getMyApplications() {
+  return applicationRequest("/applications")
+}
+
+export async function getAvailableJobs() {
+  return applicationRequest("/applications/available-jobs")
+}
+
+export async function createApplication(payload) {
+  return applicationRequest("/applications", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function updateMyApplication(applicationId, payload) {
+  return applicationRequest(`/applications/${applicationId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function getRecruiterApplications() {
+  return applicationRequest("/recruiter/applications")
+}
+
+export async function updateRecruiterApplication(applicationId, status) {
+  return applicationRequest(`/recruiter/applications/${applicationId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status }),
+  })
 }

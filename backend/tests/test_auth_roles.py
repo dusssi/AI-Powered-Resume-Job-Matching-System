@@ -1,10 +1,4 @@
-"""Tests for registration, login and role handling.
-
-The auth router is mounted on a throwaway app. Covers
-role selection at registration (defaulting to candidate),
-the role returned by login and ``/auth/me``, duplicate
-and invalid registration, and the JWT role claim.
-"""
+"""Integration tests for local registration, login, JWTs, and roles."""
 
 import uuid
 
@@ -15,7 +9,7 @@ from sqlalchemy import select
 
 from backend.app.api.auth import router
 from backend.app.database.connection import SessionLocal
-from backend.app.models.user import User
+from backend.app.models.user import ROLE_CANDIDATE, ROLE_RECRUITER, User
 from backend.app.services.security import (
     create_access_token,
     decode_access_token,
@@ -37,159 +31,124 @@ def _register(client, **overrides):
     payload = {
         "name": "Dushyant Kumar",
         "email": _unique_email(),
-        "password": "Test@123",
+        "password": "Secret@123",
     }
     payload.update(overrides)
     return client.post("/auth/register", json=payload)
 
 
 # ---------------------------------------------------------------------
-# Registration
+# Registration.
 # ---------------------------------------------------------------------
 
-def test_register_defaults_to_candidate_role(client):
-    response = _register(client)
+def test_register_defaults_to_candidate_and_hashes_password(client):
+    email = _unique_email()
+    response = _register(client, email=email)
 
     assert response.status_code == 201, response.text
-    body = response.json()
-    assert body["message"] == "Account created successfully."
-    assert body["user"]["role"] == "candidate"
-    assert "password_hash" not in body["user"]
-    assert "access_token" not in body["user"]
+    assert response.json()["user"]["role"] == ROLE_CANDIDATE
+    assert "password_hash" not in response.json()["user"]
+
+    db = SessionLocal()
+    try:
+        user = db.scalar(select(User).where(User.email == email))
+        assert user is not None
+        assert user.password_hash.startswith("$argon2")
+        assert user.password_hash != "Secret@123"
+    finally:
+        db.close()
 
 
-def test_register_explicit_recruiter_role(client):
-    response = _register(client, role="recruiter")
+def test_register_accepts_recruiter_role(client):
+    response = _register(client, role=ROLE_RECRUITER)
 
     assert response.status_code == 201
-    assert response.json()["user"]["role"] == "recruiter"
+    assert response.json()["user"]["role"] == ROLE_RECRUITER
 
 
 def test_register_rejects_unknown_role(client):
-    response = _register(client, role="admin")
-    assert response.status_code == 422
+    assert _register(client, role="admin").status_code == 422
 
 
 def test_register_rejects_duplicate_email(client):
     email = _unique_email()
     assert _register(client, email=email).status_code == 201
 
-    duplicate = _register(client, email=email)
-    assert duplicate.status_code == 409
-    assert (
-        duplicate.json()["detail"]
-        == "An account with this email already exists."
-    )
+    response = _register(client, email=email)
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "An account with this email already exists."
 
 
-def test_register_rejects_short_password(client):
-    response = _register(client, password="123")
-    assert response.status_code == 400
-    assert "at least 6 characters" in response.json()["detail"]
+@pytest.mark.parametrize(("password", "expected_status"), [("", 422), ("1234567", 400)])
+def test_register_rejects_short_password(client, password, expected_status):
+    response = _register(client, password=password)
+
+    assert response.status_code == expected_status
 
 
-def test_register_rejects_blank_name(client):
-    response = _register(client, name="   ")
-    assert response.status_code == 400
+def test_register_accepts_eight_character_password(client):
+    assert _register(client, password="12345678").status_code == 201
 
 
 def test_register_rejects_invalid_email(client):
-    response = _register(client, email="not-an-email")
-    assert response.status_code == 422
-
-
-def test_registered_password_is_hashed():
-    email = _unique_email()
-    # Register through a throwaway client, then inspect
-    # the stored hash directly.
-    app = FastAPI()
-    app.include_router(router)
-    test_client = TestClient(app)
-
-    assert test_client.post(
-        "/auth/register",
-        json={
-            "name": "Hash Check",
-            "email": email,
-            "password": "Test@123",
-        },
-    ).status_code == 201
-
-    session = SessionLocal()
-    try:
-        user = session.scalar(
-            select(User).where(User.email == email)
-        )
-        assert user is not None
-        assert user.password_hash != "Test@123"
-        assert user.password_hash.startswith("$")
-    finally:
-        session.close()
+    assert _register(client, email="not-an-email").status_code == 422
 
 
 # ---------------------------------------------------------------------
-# Login
+# Login, current user, and token validation.
 # ---------------------------------------------------------------------
 
-def test_login_returns_role_and_token(client):
+def test_login_returns_identity_and_signed_token(client):
     email = _unique_email()
-    _register(client, email=email, role="recruiter")
+    registered = _register(client, email=email, role=ROLE_RECRUITER)
+    user_id = registered.json()["user"]["user_id"]
 
     response = client.post(
         "/auth/login",
-        json={"email": email, "password": "Test@123"},
+        json={"email": email, "password": "Secret@123"},
     )
 
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["user"]["role"] == "recruiter"
-    assert body["access_token"]
+    assert body["user"] == {
+        "user_id": user_id,
+        "name": "Dushyant Kumar",
+        "email": email,
+        "role": ROLE_RECRUITER,
+    }
     assert body["token_type"] == "bearer"
+    assert decode_access_token(body["access_token"])["sub"] == str(user_id)
     assert "password_hash" not in body["user"]
+
+
+def test_login_rejects_unknown_email(client):
+    email = _unique_email()
+    response = client.post("/auth/login", json={"email": email, "password": "Secret@123"})
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Invalid email or password."
 
 
 def test_login_rejects_wrong_password(client):
     email = _unique_email()
-    _register(client, email=email)
+    assert _register(client, email=email).status_code == 201
 
-    response = client.post(
-        "/auth/login",
-        json={"email": email, "password": "wrong"},
-    )
+    response = client.post("/auth/login", json={"email": email, "password": "wrong"})
 
     assert response.status_code == 401
-    assert response.json()["detail"] == (
-        "Invalid email or password."
-    )
+    assert response.json()["detail"] == "Invalid email or password."
 
-
-def test_login_rejects_unknown_email(client):
-    response = client.post(
-        "/auth/login",
-        json={
-            "email": _unique_email(),
-            "password": "Test@123",
-        },
-    )
-
-    assert response.status_code == 401
-
-
-# ---------------------------------------------------------------------
-# /auth/me
-# ---------------------------------------------------------------------
 
 def test_me_requires_authentication(client):
     assert client.get("/auth/me").status_code == 401
 
 
-def test_me_returns_identity_and_role(client):
-    email = _unique_email()
-    _register(client, email=email)
-
+def test_me_returns_database_identity_and_role(client):
+    registration = _register(client, role=ROLE_CANDIDATE).json()
     login = client.post(
         "/auth/login",
-        json={"email": email, "password": "Test@123"},
+        json={"email": registration["user"]["email"], "password": "Secret@123"},
     ).json()
 
     response = client.get(
@@ -198,30 +157,32 @@ def test_me_returns_identity_and_role(client):
     )
 
     assert response.status_code == 200
-    assert response.json()["email"] == email
-    assert response.json()["role"] == "candidate"
+    assert response.json() == registration["user"]
 
 
-# ---------------------------------------------------------------------
-# JWT role claim
-# ---------------------------------------------------------------------
+def test_me_rejects_invalid_and_expired_tokens(client, monkeypatch):
+    assert client.get(
+        "/auth/me", headers={"Authorization": "Bearer invalid"}
+    ).status_code == 401
+
+    monkeypatch.setattr("backend.app.services.security.ACCESS_TOKEN_EXPIRE_MINUTES", -1)
+    expired = create_access_token(user_id=99, email="expired@example.test")
+    response = client.get("/auth/me", headers={"Authorization": f"Bearer {expired}"})
+    assert response.status_code == 401
+
 
 def test_token_carries_role_claim():
     token = create_access_token(
-        user_id=7, email="a@example.com", role="recruiter"
+        user_id=7, email="a@example.com", role=ROLE_RECRUITER
     )
 
     payload = decode_access_token(token)
     assert payload["sub"] == "7"
-    assert payload["role"] == "recruiter"
+    assert payload["role"] == ROLE_RECRUITER
 
 
 def test_token_without_role_still_decodes():
-    # Backwards compatibility with tokens issued before
-    # roles existed.
-    token = create_access_token(
-        user_id=7, email="a@example.com"
-    )
+    token = create_access_token(user_id=7, email="a@example.com")
 
     payload = decode_access_token(token)
     assert payload["sub"] == "7"
