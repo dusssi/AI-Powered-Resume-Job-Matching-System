@@ -168,6 +168,8 @@ The dashboard displays:
 | [`docs/resume-template-reference.md`](docs/resume-template-reference.md) | Single-page reference resume template — measured spec, A4 adaptation, one-page policy, parity plan |
 | [`docs/career-copilot.md`](docs/career-copilot.md) | Career Copilot — proposed contract (no earlier PRD existed) |
 | [`docs/audit-resume-ai-lab-copilot.md`](docs/audit-resume-ai-lab-copilot.md) | Audit: baseline, requirement matrices, findings, phased plan |
+| [`docs/implementation-status.md`](docs/implementation-status.md) | Six-phase delivery status, verification evidence and open items |
+| [`docs/postgresql-provisioning.md`](docs/postgresql-provisioning.md) | PostgreSQL provisioning, migration workflow, backup and recovery runbook |
 | [`docs/phase4-skill-gap-learning.md`](docs/phase4-skill-gap-learning.md) | Skill gap + learning recommendations |
 | [`docs/phase3-profile-frontend.md`](docs/phase3-profile-frontend.md) | Candidate Profile frontend |
 | [`docs/stage2-pr2a-api.md`](docs/stage2-pr2a-api.md) / [`stage2-pr2b-api.md`](docs/stage2-pr2b-api.md) | Profile API and skills contracts |
@@ -1382,17 +1384,18 @@ The project currently provides a functional end-to-end MVP covering:
 Verified on branch `arena/da06e582-ai-powered-resume-job-matching` (base `f4b9558`), 2026-11-15:
 
 ```sh
-python -m pytest            # 518 passed
-cd frontend && npm test     # 288 passed (41 files)
+python -m pytest            # 572 passed, 6 skipped (PostgreSQL-only module)
+cd frontend && npm test     # 299 passed (42 files)
 npm run lint                # clean
 npm run build               # production build OK
 ```
 
-PostgreSQL 16.2 was additionally verified on a standalone instance: all migrations apply in order, JSONB
-round-trips and database constraints hold, and an API smoke (register → login → resume → profile → resume
-version → DOCX/PDF export → Copilot conversation) passes — but only when the schema is created by
-`create_all`; see [ADR-001](docs/architecture-deployment.md). Browser E2E and live provider/LLM calls were
-**not** verified. See [`docs/audit-resume-ai-lab-copilot.md`](docs/audit-resume-ai-lab-copilot.md) for the
+PostgreSQL 16.2 was additionally verified on a standalone instance: the six migrations build the complete
+schema from empty (baseline + increments, ledgered and idempotent), a second apply is a no-op, every JSON
+column is `jsonb`, the DDL matches the ORM on types/nullability/indexes, and the PostgreSQL schema tests
+pass. `create_all` is no longer needed for PostgreSQL. See
+[`docs/postgresql-provisioning.md`](docs/postgresql-provisioning.md) and
+[ADR-001](docs/architecture-deployment.md). Browser E2E and live provider/LLM calls were **not** verified. See [`docs/audit-resume-ai-lab-copilot.md`](docs/audit-resume-ai-lab-copilot.md) for the
 measured baseline, the requirement matrices, and the open findings.
 
 The system is currently implemented as an academic MVP and can be extended with additional production, testing, deployment, and performance features.
