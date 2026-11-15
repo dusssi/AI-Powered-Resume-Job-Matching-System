@@ -319,18 +319,24 @@ The PDF must embed the font (not reference it by name) so it renders identically
 If a font file cannot be loaded, the request **fails with a clear error**; the product must never silently
 substitute a different typeface (which would break AC-2/AC-12).
 
-## 7. DOCX parity (dependent slice)
+## 7. DOCX parity (implemented — slice T-D)
 
-The DOCX writer currently emits a title, heading and body paragraphs only — no page size, no margins, no
-bullets, no rules, no date alignment. To match this specification it must set:
+**Status: implemented** in `backend/app/services/resume_docx.py`, generated from the same laid-out model as
+the PDF (`_document_blocks` + `_positions`), so the section order, summary, condensation ladder and content
+are identical. Every requirement below is asserted by `backend/tests/test_resume_docx.py`:
 
-* `w:sectPr` with A4 `w:pgSz` (11 906 × 16 838 twips) and the §3 margins;
-* hanging-indent bullets at 18 pt / 36 pt (`w:ind` `left`/`hanging`);
-* a right-aligned tab stop at the type-area right edge for dates;
-* a 0.48 pt bottom border on heading paragraphs instead of a rule;
-* Caladea (`w:rFonts` ascii/hAnsi/cs) at the real type scale (name 24 pt, body 10.45 pt).
-
-DOCX page count is enforced the same way (one page) when the template is `single_page`.
+* `w:sectPr` with A4 `w:pgSz` (11 906 × 16 838 twips) and the §3 margins
+  (`w:pgMar` top 1 169, bottom 1 188, left/right 1 372 twips);
+* hanging-indent bullets at 18 pt / 36 pt (`w:ind` `left="720"` `hanging="360"`, real `•` from
+  `word/numbering.xml`);
+* a right-aligned tab stop at the type-area right edge (`w:tab val="right" pos="9161"`) for dates;
+* a 0.48 pt bottom border (`w:sz="4"`, `w:space="1"`) on heading paragraphs instead of a rule;
+* Caladea (`w:rFonts` ascii/hAnsi/cs) at the real type scale (name 24 pt = `w:sz 48`, contacts 11.05 pt =
+  `w:sz 22`, headings and body 10.45 pt = `w:sz 21`), with `docDefaults` and `Normal` also on Caladea;
+* one page: the fit ladder runs exactly as for the PDF and an over-long document raises the same 422
+  `{status: "overflow", format: "docx"}` instead of paginating;
+* deterministic output: fixed zip member order, fixed member timestamps (1980-01-01), no
+  generated-at metadata, so two renders are byte-identical.
 
 ## 8. Gap analysis against the current implementation
 
@@ -342,7 +348,7 @@ DOCX page count is enforced the same way (one page) when the template is `single
 | **T-04** | Preview ≠ PDF: two engines, character-count wrapping. | `ResumeAILab.jsx:15-27`, `ResumeAILab.css:95-97`, `api/resume_versions.py:317-370` |
 | **T-05** | Font mismatch: preview Georgia, PDF Times. | `ResumeAILab.css:95`, `resume_templates.py` `pdf_fonts` |
 | **T-06** | No overflow policy, no condensation, no disclosure. | absent in `resume_tailoring.py`, `_pdf_layout_units` |
-| **T-07** | DOCX is a different document (no A4, bullets, rules, tabs). | `_docx_bytes`, `api/resume_versions.py:199-265` |
+| **T-07** | ~~DOCX is a different document (no A4, bullets, rules, tabs).~~ **Fixed** by `services/resume_docx.py` (§7, `test_resume_docx.py`). | `_docx_bytes` removed |
 | **T-08** | No page-count validation; `_validate_export` checks text only. | `api/resume_versions.py:757-787` |
 | **T-09** | No ATS-extractability or no-clipping assertions. | `backend/tests/test_resume_pdf_layout.py` |
 | **T-10** | No `SKILLS & INTERESTS` content model (labelled groups / interests). | `models/profile.py`, `schemas/resume_version.py` |
@@ -390,7 +396,7 @@ Legend: **must** = build-blocking. Every criterion is an automated test in the b
 | **T-A** | Reference layout engine on the backend: A4 geometry, Caladea embedding, fixed section order **including the mandatory PROFESSIONAL SUMMARY block (paragraph rendering, 2–3 line cap)**, type scale, measured wrapping, rules, bullets, right-aligned dates, six-step fit ladder, hard page assertion, adjustment report. | product code, font assets + OFL/NOTICE |
 | **T-B** | Preview parity: `preview.pdf` endpoint, byte-identical export, PDF viewer in the Lab, retire the JS preview for this template. | backend + frontend |
 | **T-C** | Content model: **summary generation contract** (deterministic composition, optional LLM rewrite with traceability check, `needs_input` state, tailoring to target), `LEADERSHIP`, `SKILLS & INTERESTS` (labelled groups), section-order enforcement, persisted adjustment report, `accept_content_adjustments` on approval. | product code + schema migration |
-| **T-D** | DOCX parity (§7). | product code |
+| **T-D** | DOCX parity (§7). **Done** — `services/resume_docx.py`, 11 tests. | product code |
 | **T-E** | Test corpus + AC-1…AC-20, sanitised golden fixture (placeholders only). | tests |
 
 Each slice is independently reviewable, keeps the existing 518 backend / 288 frontend tests green, and adds its

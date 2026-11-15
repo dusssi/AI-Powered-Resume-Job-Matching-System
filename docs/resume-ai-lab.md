@@ -110,8 +110,11 @@ regardless; the server-side gate is `unsupported_count == 0`. The UI always send
 * Three templates (`services/resume_templates.py`); the template changes **styling only**, never evidence or
   review state, and is recorded in `content.template_metadata` so a later change cannot silently restyle an
   existing version.
-* DOCX: Office Open XML written directly (no third-party writer), single-column, standard headings, real
-  bullet glyphs, selectable text.
+* DOCX: Office Open XML written directly (no third-party writer) from the **same laid-out model** as the
+  PDF: A4 page size and the §3 margins, Caladea at the reference type scale, bordered uppercase headings,
+  hanging-indent bullets (18 pt glyph / 36 pt text), right-aligned date tabs at the type-area edge,
+  selectable text. One page is enforced with the same fit ladder; an over-long document returns `422`
+  `{status: "overflow", format: "docx"}`. Output is byte-deterministic.
 * PDF: A4, multi-page with page numbering, Standard-14 width tables from PyMuPDF for wrapping/pagination.
 * Both exports are validated before streaming (`_validate_export`): the produced file is re-opened and its
   text compared with the stored content; filename is sanitised; `X-Content-Type-Options: nosniff` and
@@ -211,7 +214,7 @@ and duplicate version numbers are rejected by the database. Note that the same c
 | T-02 | Section vocabulary/order does not match (`LEADERSHIP`, `WORK EXPERIENCE`, `SKILLS & INTERESTS`, fixed placement of the mandatory `PROFESSIONAL SUMMARY`) | T-A/T-C |
 | T-03 | Page geometry deviates from the reference (margins, 12 pt headings, 0.48 pt rules) | T-A |
 | T-04 | Preview and PDF are two independent layout engines and do not match | T-B |
-| T-07 | DOCX has no A4 geometry, bullets, rules or aligned dates | T-D |
+| T-07 | ~~DOCX has no A4 geometry, bullets, rules or aligned dates~~ — fixed in `services/resume_docx.py` | T-D (done) |
 | T-08 | No programmatic page-count validation | T-A/T-E |
 | T-12 | No embedded font, no Caladea assets or licence/NOTICE files | T-A |
 | T-13 | No stored omission/condensation report; approval does not require acknowledging one | T-C |

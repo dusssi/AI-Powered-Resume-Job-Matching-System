@@ -53,6 +53,7 @@ from ..services.resume_pdf import (
 )
 from ..services.professional_summary import validate_llm_summary
 from ..services.resume_tailoring import preview_resume_draft, validate_draft_sections
+from ..services.resume_pdf import render_saved_version_docx
 
 router = APIRouter(prefix="/resume-versions", tags=["Resume Versions"])
 
@@ -603,75 +604,6 @@ def _plain_text(content: dict) -> str:
     )
 
 
-def _docx_bytes(title: str, content: dict, template_id: str) -> bytes:
-    namespace = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-    ET.register_namespace("w", namespace)
-    template = TEMPLATES[template_id]
-    document = ET.Element(f"{{{namespace}}}document")
-    body = ET.SubElement(document, f"{{{namespace}}}body")
-
-    def add_paragraph(text: str, kind: str) -> None:
-        paragraph = ET.SubElement(body, f"{{{namespace}}}p")
-        properties = ET.SubElement(paragraph, f"{{{namespace}}}pPr")
-        spacing = ET.SubElement(properties, f"{{{namespace}}}spacing")
-        spacing.set(f"{{{namespace}}}after", "180" if kind != "body" else "100")
-        if kind == "heading":
-            ET.SubElement(properties, f"{{{namespace}}}keepNext")
-        run = ET.SubElement(paragraph, f"{{{namespace}}}r")
-        run_properties = ET.SubElement(run, f"{{{namespace}}}rPr")
-        ET.SubElement(run_properties, f"{{{namespace}}}rFonts", {
-            f"{{{namespace}}}ascii": (
-                template["heading_font"] if kind == "heading" else template["font"]
-            ),
-            f"{{{namespace}}}hAnsi": (
-                template["heading_font"] if kind == "heading" else template["font"]
-            ),
-        })
-        if kind in {"title", "heading"}:
-            ET.SubElement(run_properties, f"{{{namespace}}}b")
-            ET.SubElement(run_properties, f"{{{namespace}}}color", {
-                f"{{{namespace}}}val": template["color"],
-            })
-        else:
-            ET.SubElement(run_properties, f"{{{namespace}}}color", {
-                f"{{{namespace}}}val": template["body_color"],
-            })
-        ET.SubElement(run_properties, f"{{{namespace}}}sz", {
-            f"{{{namespace}}}val": "32" if kind == "title" else (
-                "24" if kind == "heading" else "20"
-            ),
-        })
-        node = ET.SubElement(
-            run,
-            f"{{{namespace}}}t",
-            {"{http://www.w3.org/XML/1998/namespace}space": "preserve"},
-        )
-        node.text = text
-
-    add_paragraph(title, "title")
-    for section in content.get("sections", []):
-        add_paragraph(section["heading"], "heading")
-        for item in section["items"]:
-            for line in item["text"].splitlines() or [""]:
-                add_paragraph(line, "body")
-    ET.SubElement(body, f"{{{namespace}}}sectPr")
-    output = BytesIO()
-    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr(
-            "[Content_Types].xml",
-            '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
-        )
-        archive.writestr(
-            "_rels/.rels",
-            '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
-        )
-        archive.writestr(
-            "word/document.xml",
-            ET.tostring(document, encoding="utf-8", xml_declaration=True),
-        )
-    return output.getvalue()
-
-
 _MM_TO_PT = 72 / 25.4
 _A4_WIDTH_PT = 595.28
 _A4_HEIGHT_PT = 841.89
@@ -818,14 +750,15 @@ def export_version(
         raise HTTPException(status_code=409, detail="Approve this version before exporting.")
     text = _plain_text(version.content)
     try:
-        template_id = template_id_from_content(version.content)
+        template_id_from_content(version.content)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if not text.strip():
         raise HTTPException(status_code=422, detail="Saved version has no exportable text.")
     extra_headers: dict[str, str] = {}
     if export_format == "docx":
-        payload = _docx_bytes(version.variant_name, version.content, template_id)
+        result, extra_headers = _render_version_docx(db, user, version)
+        payload = result.docx
         media_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     elif export_format == "pdf":
         result, extra_headers = _render_version_pdf(db, user, version)
@@ -845,6 +778,50 @@ def export_version(
             **extra_headers,
         },
     )
+
+
+def _render_version_docx(db: Session, user: User, version: ResumeVersion):
+    """DOCX export with the same content, fit ladder and 422 contract as the PDF."""
+
+    profile = _candidate_profile(db, user.id)
+    default_name, default_contacts = _identity(profile, user)
+    header = version.content.get("header") or {}
+    name = " ".join(str(header.get("name") or default_name).split())
+    contacts = [str(line) for line in (header.get("contact_lines") or default_contacts)][:3]
+    try:
+        result, summary, _unmapped = render_saved_version_docx(
+            version.content,
+            name=name,
+            contact_lines_in=contacts,
+            title=version.variant_name,
+            profile=profile,
+            target_title=version.job_title or "",
+        )
+    except ResumePdfOverflow as exc:
+        detail = dict(exc.details)
+        detail.setdefault("status", "overflow")
+        detail.setdefault("format", "docx")
+        detail.setdefault("version_id", version.id)
+        raise HTTPException(status_code=422, detail=detail) from exc
+    except ResumeNeedsInput as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "status": "needs_input",
+                "message": "This resume needs additional information before it can be exported.",
+                "needs_input": exc.missing,
+                "version_id": version.id,
+            },
+        ) from exc
+    adjustments = [item.as_dict() for item in result.adjustments]
+    headers = {
+        "X-Resume-Sha256": result.sha256,
+        "X-Resume-Pages": str(result.page_count),
+        "X-Resume-Tier": str(result.tier),
+        "X-Resume-Adjustments": json.dumps(adjustments, separators=(",", ":"))[:4000],
+        "X-Resume-Summary-Source": str(summary.get("source", "deterministic")),
+    }
+    return result, headers
 
 
 def _render_version_pdf(db: Session, user: User, version: ResumeVersion):

@@ -20,6 +20,7 @@ from .resume_layout import (
     ResumeLayoutError,
     render_reference_resume,
 )
+from .resume_docx import DocxResult, render_reference_docx
 from .professional_summary import SummaryResult, build_professional_summary
 
 
@@ -217,6 +218,62 @@ def render_saved_version(
     if missing:
         raise ResumeNeedsInput(missing)
     result, summary = render_document(
+        document, title=title, profile=profile, target_title=target_title,
+    )
+    return result, summary, unmapped
+
+
+def render_document_docx(
+    document: dict,
+    *,
+    title: str = "Resume",
+    profile=None,
+    target_title: str = "",
+    summary_text: str = "",
+    summary_source: str = "deterministic",
+) -> tuple[DocxResult, dict]:
+    """Render the same laid-out document as DOCX (§7 parity).
+
+    The summary is added exactly as for the PDF, so both formats share one
+    content model; the one-page fit is enforced by the DOCX writer itself.
+    """
+
+    document, summary = with_summary(
+        document, profile=profile, target_title=target_title,
+        summary_text=summary_text, summary_source=summary_source,
+    )
+    try:
+        result = render_reference_docx(document, target=target_title)
+    except ResumeLayoutError as exc:
+        details = dict(exc.details or {})
+        details.setdefault("status", "overflow")
+        details.setdefault("format", "docx")
+        details.setdefault("message", str(exc))
+        raise ResumePdfOverflow(details) from exc
+    return result, summary
+
+
+def render_saved_version_docx(
+    content: dict,
+    *,
+    name: str,
+    contact_lines_in,
+    title: str = "Resume",
+    profile=None,
+    target_title: str = "",
+) -> tuple[DocxResult, dict, list[dict]]:
+    """DOCX counterpart of :func:`render_saved_version`."""
+
+    document, unmapped = document_from_sections(
+        content.get("sections", []),
+        name=name,
+        contact_lines_in=contact_lines_in,
+        target_title=target_title or content.get("job_title", ""),
+    )
+    missing = missing_sections(document)
+    if missing:
+        raise ResumeNeedsInput(missing)
+    result, summary = render_document_docx(
         document, title=title, profile=profile, target_title=target_title,
     )
     return result, summary, unmapped
