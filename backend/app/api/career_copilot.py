@@ -5,7 +5,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
@@ -16,8 +16,11 @@ from ..models.copilot import CopilotConversation, CopilotMessage
 from ..models.user import User
 from ..services.auth import require_candidate
 from ..services.copilot_orchestrator import (
+    MAX_ASSISTANT_TEXT_CHARS,
+    MAX_HISTORY_CHARS,
     CopilotOrchestrationError,
     CopilotOrchestrator,
+    CopilotProviderError,
 )
 from ..services.copilot_product_tools import build_candidate_read_registry
 from ..services.copilot_provider import (
@@ -74,7 +77,15 @@ class MessageOut(BaseModel):
 
 
 class ConversationDetail(ConversationSummary):
+    """Newest ``limit`` messages in chronological order.
+
+    ``has_more``/``next_cursor`` let the client page backwards through older
+    history; clients that ignore them keep the previous behaviour.
+    """
+
     messages: list[MessageOut]
+    has_more: bool = False
+    next_cursor: int | None = None
 
 
 class ChatResponse(BaseModel):
@@ -101,7 +112,15 @@ def _context_sources(tool_results: tuple[dict[str, Any], ...]) -> list[dict[str,
         if result.get("status") != "ok":
             continue
         source: dict[str, Any] = {"tool": tool_name}
-        if tool_name == "get_resume_summary":
+        if tool_name == "get_candidate_context":
+            resume = result.get("resume") or {}
+            source.update({
+                "resume_id": resume.get("resume_id"),
+                "filename": resume.get("filename"),
+                "match_count": len(result.get("matches") or []),
+                "missing_skill_count": len(result.get("top_missing_skills") or []),
+            })
+        elif tool_name == "get_resume_summary":
             source.update({
                 "resume_id": result.get("resume_id"),
                 "filename": result.get("filename"),
@@ -123,6 +142,38 @@ def _context_sources(tool_results: tuple[dict[str, Any], ...]) -> list[dict[str,
             })
         sources.append(source)
     return sources[:8]
+
+
+def _bounded_history(db: Session, conversation_id: int) -> list[dict[str, str]]:
+    """Newest-first retrieval, then chronological context within the budget.
+
+    Stored messages are never modified: over-long messages are truncated only
+    in the copy handed to the model, and the 20 000 character history budget is
+    enforced by walking backwards from the newest turn.
+    """
+
+    rows = list(db.scalars(
+        select(CopilotMessage)
+        .where(
+            CopilotMessage.conversation_id == conversation_id,
+            CopilotMessage.role.in_(("user", "assistant")),
+        )
+        .order_by(CopilotMessage.id.desc())
+        .limit(100)
+    ))
+    history: list[dict[str, str]] = []
+    used = 0
+    for row in rows:
+        content = row.content or ""
+        if len(content) > MAX_ASSISTANT_TEXT_CHARS:
+            content = content[:MAX_ASSISTANT_TEXT_CHARS]
+        if used + len(content) > MAX_HISTORY_CHARS:
+            break
+        used += len(content)
+        history.append({"role": row.role, "content": content})
+        if len(history) >= 20:
+            break
+    return list(reversed(history))
 
 
 @router.post(
@@ -172,27 +223,43 @@ def list_conversations(
 def load_conversation(
     conversation_id: int,
     response: Response,
+    limit: int = Query(default=50, ge=1, le=100),
+    before_id: int | None = Query(default=None, gt=0),
     user: User = Depends(require_candidate),
     db: Session = Depends(get_db),
 ):
+    """Return the newest messages, in chronological order.
+
+    Retrieval is newest-first so a long conversation never hides recent turns;
+    the page is then reversed for display. ``before_id`` is the ``next_cursor``
+    of the previous page and walks backwards through older messages.
+    """
+
     response.headers["Cache-Control"] = "no-store"
     conversation = _owned_conversation(
         db, conversation_id=conversation_id, user_id=user.id
     )
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found.")
-    messages = list(db.scalars(
-        select(CopilotMessage)
-        .where(CopilotMessage.conversation_id == conversation.id)
-        .order_by(CopilotMessage.created_at.asc(), CopilotMessage.id.asc())
-        .limit(100)
+    query = select(CopilotMessage).where(
+        CopilotMessage.conversation_id == conversation.id
+    )
+    if before_id is not None:
+        query = query.where(CopilotMessage.id < before_id)
+    rows = list(db.scalars(
+        query.order_by(CopilotMessage.id.desc()).limit(limit + 1)
     ))
+    has_more = len(rows) > limit
+    page = rows[:limit]
+    next_cursor = page[-1].id if has_more and page else None
     return ConversationDetail(
         id=conversation.id,
         title=conversation.title,
         created_at=conversation.created_at,
         updated_at=conversation.updated_at,
-        messages=messages,
+        messages=list(reversed(page)),
+        has_more=has_more,
+        next_cursor=next_cursor,
     )
 
 
@@ -274,19 +341,7 @@ def chat(
         db.add(conversation)
         db.flush()
 
-    previous_messages = list(db.scalars(
-        select(CopilotMessage)
-        .where(
-            CopilotMessage.conversation_id == conversation.id,
-            CopilotMessage.role.in_(("user", "assistant")),
-        )
-        .order_by(CopilotMessage.created_at.desc(), CopilotMessage.id.desc())
-        .limit(10)
-    ))
-    history = [
-        {"role": item.role, "content": item.content}
-        for item in reversed(previous_messages)
-    ]
+    history = _bounded_history(db, conversation.id)
     try:
         reply = CopilotOrchestrator().run(
             user_message=data.message,
@@ -295,6 +350,9 @@ def chat(
             model=provider,
             conversation_history=history,
         )
+    except CopilotProviderError as exc:
+        db.rollback()
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     except CopilotOrchestrationError as exc:
         db.rollback()
         raise HTTPException(status_code=502, detail=str(exc)) from exc

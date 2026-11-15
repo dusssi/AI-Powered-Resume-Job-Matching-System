@@ -1,16 +1,31 @@
 services:
   postgres:
+    # PostgreSQL 16 is the supported server. Pin a digest for reproducible
+    # deployments, e.g. postgres:16@sha256:<digest>.
     image: postgres:16
     container_name: resume-match-postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: resume_match
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      # Local development default only. Override in the shell or a .env file;
+      # never commit a real password.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     ports:
+      # 5433 on the host avoids clashing with a locally installed server.
       - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      # Compose reports the service as healthy only when the server accepts
+      # connections, so dependent tooling does not race the first boot.
+      test: ["CMD-SHELL", "pg_isready -U postgres -d resume_match"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
 
 volumes:
   postgres_data:

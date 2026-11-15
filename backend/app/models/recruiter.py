@@ -13,7 +13,6 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
-    JSON,
     Numeric,
     String,
     Text,
@@ -22,6 +21,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..database.connection import Base
+from ..database.types import json_type
 from ..utils.text import normalize_skill_name
 
 
@@ -60,7 +60,7 @@ class JobPosting(Base):
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     required_skills: Mapped[list] = mapped_column(
-        JSON, default=list, nullable=False
+        json_type(), default=list, nullable=False
     )
 
     company: Mapped[str | None] = mapped_column(String(200))

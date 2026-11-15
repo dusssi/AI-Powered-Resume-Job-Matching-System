@@ -82,7 +82,7 @@ CREATE TABLE IF NOT EXISTS learning_items (
     resource_title VARCHAR(200) NOT NULL,
     resource_provider VARCHAR(200) NOT NULL,
     resource_url VARCHAR(500) NOT NULL,
-    resource_type VARCHAR(30),
+    resource_type VARCHAR(30),  -- nullable: older rows may have no resource type
     status VARCHAR(20) NOT NULL DEFAULT 'saved',
     created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL,
     updated_at TIMESTAMP WITHOUT TIME ZONE NOT NULL,

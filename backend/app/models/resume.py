@@ -4,6 +4,7 @@ from sqlalchemy import DateTime, ForeignKey, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..database.connection import Base
+from ..database.types import json_type
 
 
 class Resume(Base):
@@ -36,7 +37,7 @@ class Resume(Base):
     )
 
     skills: Mapped[list[str] | None] = mapped_column(
-        JSON,
+        json_type(),
         nullable=True,
     )
 

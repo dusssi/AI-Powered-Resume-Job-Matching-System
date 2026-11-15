@@ -6,7 +6,6 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
-    JSON,
     String,
     Text,
     UniqueConstraint,
@@ -14,6 +13,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..database.connection import Base
+from ..database.types import json_type
 
 
 def _utcnow() -> datetime:
@@ -50,7 +50,7 @@ class ResumeVersion(Base):
     variant_name: Mapped[str] = mapped_column(String(80), nullable=False)
     job_title: Mapped[str] = mapped_column(String(255), nullable=False)
     job_description: Mapped[str] = mapped_column(Text, nullable=False)
-    content: Mapped[dict] = mapped_column(JSON, nullable=False)
+    content: Mapped[dict] = mapped_column(json_type(), nullable=False)
     approval_status: Mapped[str] = mapped_column(
         String(16), default="draft", nullable=False
     )

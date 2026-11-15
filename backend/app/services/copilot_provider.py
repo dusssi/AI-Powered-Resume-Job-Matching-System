@@ -20,12 +20,49 @@ class ProviderResponseError(Exception):
     """OpenRouter returned a response that does not match the expected shape."""
 
 
+class ProviderError(Exception):
+    """Base class for safe, user-displayable provider failures."""
+
+    safe_message = "Career Copilot is temporarily unavailable. Please try again."
+    http_status = 503
+
+
+class ProviderAuthError(ProviderError):
+    safe_message = (
+        "Career Copilot is unavailable because the model credentials were rejected. "
+        "Ask an administrator to check the provider configuration."
+    )
+
+
+class ProviderRateLimited(ProviderError):
+    safe_message = "Career Copilot is busy right now. Please try again in a moment."
+
+
+class ProviderTimeout(ProviderError):
+    safe_message = "Career Copilot took too long to respond. Please try again."
+    http_status = 504
+
+
+class ProviderUnavailable(ProviderError):
+    safe_message = "Career Copilot could not reach the model provider. Please try again."
+
+
+class ProviderBadRequest(ProviderResponseError):
+    """The provider rejected the request shape; never user-fixable."""
+
+
 class OpenRouterProvider:
     _TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
+        "get_candidate_context": {
+            "type": "object",
+            "properties": {
+                "limit": {"type": "integer", "minimum": 1, "maximum": 10},
+            },
+            "additionalProperties": False,
+        },
         "get_resume_summary": {
             "type": "object",
             "properties": {"resume_id": {"type": "integer", "minimum": 1}},
-            "required": ["resume_id"],
             "additionalProperties": False,
         },
         "explain_job_match": {
@@ -38,7 +75,6 @@ class OpenRouterProvider:
                     "maxLength": 100,
                 },
             },
-            "required": ["resume_id", "job_external_id"],
             "additionalProperties": False,
         },
         "analyze_skill_gap": {
@@ -51,7 +87,6 @@ class OpenRouterProvider:
                     "maxLength": 100,
                 },
             },
-            "required": ["resume_id", "job_external_id"],
             "additionalProperties": False,
         },
     }
@@ -105,7 +140,9 @@ class OpenRouterProvider:
         system_message = {
             "role": "system",
             "content": (
-                "You are Career Copilot, a careful career assistant. Use only the "
+                "You are Career Copilot, a careful career assistant. For any question "
+                "about the candidate's own resume, fit, matches or skill gaps, call "
+                "get_candidate_context first and rely on the IDs it returns. Use only the "
                 "provided tools for personal resume, match, or skill-gap facts. "
                 "Never invent resume facts, jobs, scores, skills, or outcomes. "
                 "Explain that match scores are compatibility signals, not hiring "
@@ -153,20 +190,34 @@ class OpenRouterProvider:
         if self.app_title:
             headers["X-OpenRouter-Title"] = self.app_title
 
-        response = requests.post(
-            f"{self.base_url}/chat/completions",
-            headers=headers,
-            json={
-                "model": self.model,
-                "messages": provider_messages,
-                "tools": self._provider_tools(tools),
-                "tool_choice": "auto",
-                "parallel_tool_calls": False,
-                "temperature": 0.2,
-            },
-            timeout=(5, 45),
-        )
-        response.raise_for_status()
+        try:
+            response = requests.post(
+                f"{self.base_url}/chat/completions",
+                headers=headers,
+                json={
+                    "model": self.model,
+                    "messages": provider_messages,
+                    "tools": self._provider_tools(tools),
+                    "tool_choice": "auto",
+                    "parallel_tool_calls": False,
+                    "temperature": 0.2,
+                },
+                timeout=(5, 45),
+            )
+        except requests.Timeout as exc:
+            raise ProviderTimeout(ProviderTimeout.safe_message) from exc
+        except requests.RequestException as exc:
+            raise ProviderUnavailable(ProviderUnavailable.safe_message) from exc
+
+        status_code = getattr(response, "status_code", 200)
+        if status_code in {401, 403}:
+            raise ProviderAuthError(ProviderAuthError.safe_message)
+        if status_code == 429:
+            raise ProviderRateLimited(ProviderRateLimited.safe_message)
+        if status_code >= 500:
+            raise ProviderUnavailable(ProviderUnavailable.safe_message)
+        if status_code >= 400:
+            raise ProviderResponseError("The model provider rejected this request.")
         try:
             choice = response.json()["choices"][0]["message"]
         except (IndexError, KeyError, TypeError, ValueError) as exc:
