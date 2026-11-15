@@ -159,6 +159,25 @@ Root cause: three models declare plain `JSON` while their migrations declare `JS
 
 These supersede/absorb the earlier audit finding **X-02** ("PostgreSQL unverified") with measured evidence.
 
+### 4.1 Resolution status (Phase 4)
+
+| ID | Status | Resolution |
+| --- | --- | --- |
+| **D-01** | **Fixed** | `backend/migrations/000_baseline_core.sql` creates all 17 ORM tables, generated from `Base.metadata` by `backend/scripts/generate_baseline_sql.py`. `test_postgres_schema.py` asserts no ORM table is missing on a migrations-only database, and that a candidate profile round-trip works. |
+| **D-02** | **Fixed** | `schema_migrations` ledger (`version`, `checksum`, `applied_at`) managed by `backend/scripts/migrate.py`; every migration is idempotent (`IF NOT EXISTS`); a changed checksum aborts instead of guessing. |
+| **D-03** | **Fixed** | `backend/app/database/types.py::json_type()` makes every JSON column `JSONB` on PostgreSQL; `learning_items.resource_type` is nullable in both sources. A test compares types, nullability and indexes for every column against `information_schema`. |
+| **D-04** | **Fixed** | One documented path: migrations only. Startup validation refuses to serve an unmigrated PostgreSQL database, and `AUTO_CREATE_SCHEMA` is now explicitly a development-only escape hatch (skipped on SQLite, logged as unsafe elsewhere). |
+| **D-05** | **Fixed** | Filename order is the documented order (`000` → `001` → `002` → dated files); the runner enforces it and `backend/migrations/README.md` lists it. |
+| **D-06** | **Partially fixed** | `docker-compose.yml` now has a healthcheck, restart policy, configurable password and `no-new-privileges`. Backend/frontend container images are deliberately not added: deployment stays independent and no Docker build could be verified in this environment. |
+| **D-07** | **Fixed** | `validate_database_url()` fails fast with a percent-encoding hint, driver allow-list and database-name check; covered by unit tests. |
+| **D-08** | **Fixed** | CI job `PostgreSQL migrations` runs a `postgres:16` service container: fresh apply, second apply (idempotency), baseline-vs-ORM drift check, then the PostgreSQL test module. |
+| **D-09** | **Partially fixed** | Opt-in PostgreSQL coverage exists through `backend/tests/test_postgres_schema.py` (`POSTGRES_TEST_URL`). Running the whole API suite against PostgreSQL is still not supported because `backend/tests/conftest.py` builds the schema from metadata on SQLite; that remains a documented gap. |
+
+Verification for Phase 4 ran against a local PostgreSQL 16.2 cluster: six migrations
+applied to an empty database, a second apply was a no-op, the ledger held six
+checksummed rows, all twelve JSON columns were `jsonb`, and the six PostgreSQL
+schema tests passed.
+
 ---
 
 ## 5. Proposed target architecture (no new hosting dependency)

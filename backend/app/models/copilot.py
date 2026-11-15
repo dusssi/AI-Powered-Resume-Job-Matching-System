@@ -3,10 +3,10 @@ from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import DateTime, ForeignKey, Index, JSON, String, Text
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..database.connection import Base
+from ..database.types import json_type
 
 
 def _utcnow() -> datetime:
@@ -54,7 +54,7 @@ class CopilotMessage(Base):
     content: Mapped[str] = mapped_column(Text, nullable=False)
     tool_calls_used: Mapped[int] = mapped_column(default=0, nullable=False)
     context_sources: Mapped[list[dict[str, Any]]] = mapped_column(
-        JSON().with_variant(JSONB, "postgresql"),
+        json_type(),
         default=list,
         nullable=False,
     )

@@ -14,6 +14,7 @@ from sqlalchemy import DateTime, ForeignKey, JSON, String, Text, UniqueConstrain
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..database.connection import Base
+from ..database.types import json_type
 
 
 def _utcnow() -> datetime:
@@ -63,7 +64,7 @@ class MatchedJob(Base):
     skill_match: Mapped[float] = mapped_column(nullable=False)
     hybrid_score: Mapped[float] = mapped_column(nullable=False)
     matched_skills: Mapped[list] = mapped_column(
-        JSON, default=list, nullable=False
+        json_type(), default=list, nullable=False
     )
 
     created_at: Mapped[datetime] = mapped_column(

@@ -6,15 +6,14 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
-    JSON,
     String,
     Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
-from sqlalchemy.dialects.postgresql import JSONB
 
 from ..database.connection import Base
+from ..database.types import json_type
 
 APPLICATION_STATUSES = (
     "saved",
@@ -67,7 +66,7 @@ class Application(Base):
     status: Mapped[str] = mapped_column(String(20), default="submitted", nullable=False)
     notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
     status_history: Mapped[list] = mapped_column(
-        JSON().with_variant(JSONB, "postgresql"),
+        json_type(),
         default=list,
         nullable=False,
     )

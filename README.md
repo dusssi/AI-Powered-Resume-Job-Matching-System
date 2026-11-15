@@ -847,8 +847,8 @@ the measured PostgreSQL verification and the open provisioning gaps.
 ### Local PostgreSQL (Docker Compose)
 
 ```sh
-docker compose up -d postgres              # postgres:16 on localhost:5433, volume postgres_data
-psql "postgresql+psycopg://postgres:postgres@localhost:5433/resume_match" -c 'select 1'
+docker compose up -d postgres              # postgres:16 on localhost:5433, volume postgres_data, healthcheck
+psql "postgresql://postgres:postgres@localhost:5433/resume_match" -c 'select 1'
 ```
 
 The Compose file defines **only** the database. Start the backend and frontend yourself:
@@ -858,28 +858,44 @@ cd backend && python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 cd frontend && npm run dev                 # proxies /api -> 127.0.0.1:8000
 ```
 
-### Migration order and current limitation
+### Migrations
 
-Apply the reviewed migrations in dependency order:
+Schema changes are applied only through the checked runner; the application never
+migrates a PostgreSQL database at startup.
 
-| Order | Migration | Tables |
+```sh
+python -m backend.scripts.migrate --status                    # read-only: what is pending?
+python -m backend.scripts.migrate --apply --allow-non-test    # apply in a maintenance window
+```
+
+| Order | Migration | Contents |
 | --- | --- | --- |
-| 1 | `001_recruiter_learning_snapshots.sql` | `users.role`, `matched_jobs`, `job_postings`, `shortlists`, `learning_items` |
-| 2 | `002_greenhouse_mappings.sql` | `greenhouse_record_mappings`, `greenhouse_application_mappings` |
-| 3 | `20261020_copilot_conversations.sql` | `copilot_conversations`, `copilot_messages` |
-| 4 | `20261117_resume_versions.sql` | `resume_versions` |
-| 5 | `20261118_applications.sql` | `applications` |
+| 1 | `000_baseline_core.sql` | all 17 ORM tables, constraints and indexes (generated from the models, idempotent) |
+| 2 | `001_recruiter_learning_snapshots.sql` | recruiter learning snapshots |
+| 3 | `002_greenhouse_mappings.sql` | Greenhouse mapping tables (apply only when the import is enabled) |
+| 4 | `20261020_copilot_conversations.sql` | `copilot_conversations`, `copilot_messages` |
+| 5 | `20261117_resume_versions.sql` | `resume_versions` |
+| 6 | `20261118_applications.sql` | `applications`, `saved_jobs` |
 
-> **Known limitation (ADR-001 D-01/D-02/D-03):** there is no baseline migration. Nine ORM tables — including
-> `candidate_profiles` and its five child tables — exist only in SQLAlchemy metadata, so a database built
-> **only** from these migrations cannot serve `/profile/*`. In addition, the three newest migrations use plain
-> `CREATE TABLE` and therefore cannot be re-run, and `create_all` produces `json` where the migrations produce
-> `jsonb` for three columns.
->
-> Until the baseline migration is approved and added, the supported PostgreSQL bootstrap is a first boot with
-> `AUTO_CREATE_SCHEMA=true` (which creates the complete schema), with migrations reserved for **existing**
-> databases that predate a feature. Never mix the two on the same database: `create_all` runs only on SQLite
-> or when `AUTO_CREATE_SCHEMA=true`, and the migrations will fail against tables it already created.
+The runner records every applied file in `schema_migrations` with its SHA-256
+checksum, refuses to run against a non-PostgreSQL URL, refuses `--apply` without
+`--allow-non-test` unless the database name contains `test`, and aborts if an
+applied file changed. Every statement is `IF NOT EXISTS`, so a re-run is a no-op.
+JSON columns are declared with `json_type()` and stored as `JSONB`; a test asserts
+that the DDL and the ORM agree on types, nullability and indexes.
+
+After changing a model, regenerate the baseline and commit the diff (CI fails if
+it drifts):
+
+```sh
+python -m backend.scripts.generate_baseline_sql
+```
+
+On PostgreSQL the backend validates the schema at startup and stops with an
+actionable message if tables or migrations are missing, instead of failing on the
+first request. `AUTO_CREATE_SCHEMA=true` remains a development-only escape hatch
+and is never used in production. Full runbook (provisioning, backup, recovery):
+[`docs/postgresql-provisioning.md`](docs/postgresql-provisioning.md).
 
 ### `DATABASE_URL` encoding
 
