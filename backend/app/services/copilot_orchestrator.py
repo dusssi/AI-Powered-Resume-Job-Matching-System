@@ -47,6 +47,14 @@ class CopilotOrchestrationError(Exception):
     """Safe, user-displayable orchestration failure."""
 
 
+class CopilotProviderError(CopilotOrchestrationError):
+    """A safe provider failure with the HTTP status the API should return."""
+
+    def __init__(self, message: str, *, status_code: int = 503):
+        super().__init__(message)
+        self.status_code = status_code
+
+
 class CopilotOrchestrator:
     def __init__(
         self,
@@ -98,6 +106,12 @@ class CopilotOrchestrator:
             try:
                 turn = model.complete(messages=messages, tools=registry.describe())
             except Exception as exc:
+                safe_message = getattr(exc, "safe_message", None)
+                if isinstance(safe_message, str) and safe_message:
+                    raise CopilotProviderError(
+                        safe_message,
+                        status_code=getattr(exc, "http_status", 503),
+                    ) from exc
                 raise CopilotOrchestrationError(
                     "Career Copilot is temporarily unavailable. Please try again."
                 ) from exc

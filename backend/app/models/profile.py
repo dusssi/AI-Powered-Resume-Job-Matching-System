@@ -2,7 +2,6 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy import (
-    JSON,
     Boolean,
     Date,
     DateTime,
@@ -17,6 +16,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
 from ..database.connection import Base
+from ..database.types import json_type
 from ..utils.text import normalize_skill_name
 
 
@@ -68,16 +68,16 @@ class CandidateProfile(Base):
     # Career preferences
     career_goals: Mapped[str | None] = mapped_column(Text)
     preferred_domains: Mapped[list] = mapped_column(
-        JSON, default=list, nullable=False
+        json_type(), default=list, nullable=False
     )
     preferred_roles: Mapped[list] = mapped_column(
-        JSON, default=list, nullable=False
+        json_type(), default=list, nullable=False
     )
     preferred_locations: Mapped[list] = mapped_column(
-        JSON, default=list, nullable=False
+        json_type(), default=list, nullable=False
     )
     preferred_work_modes: Mapped[list] = mapped_column(
-        JSON, default=list, nullable=False
+        json_type(), default=list, nullable=False
     )
     open_to_relocation: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False
@@ -239,7 +239,7 @@ class ProfileProject(Base):
     url: Mapped[str | None] = mapped_column(String(500))
     start_date: Mapped[date | None] = mapped_column(Date)
     end_date: Mapped[date | None] = mapped_column(Date)
-    skills: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    skills: Mapped[list] = mapped_column(json_type(), default=list, nullable=False)
     sort_order: Mapped[int] = mapped_column(
         Integer, default=0, nullable=False
     )

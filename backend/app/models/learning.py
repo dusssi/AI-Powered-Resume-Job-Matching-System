@@ -12,6 +12,7 @@ from sqlalchemy import DateTime, ForeignKey, Integer, JSON, String, Text, Unique
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..database.connection import Base
+from ..database.types import json_type
 
 
 def _utcnow() -> datetime:
@@ -74,7 +75,9 @@ class LearningItem(Base):
     resource_url: Mapped[str] = mapped_column(
         String(500), nullable=False
     )
-    resource_type: Mapped[str] = mapped_column(String(30))
+    # Nullable in PostgreSQL: migration 001 created the column without a
+    # NOT NULL constraint, and existing rows may have no resource type.
+    resource_type: Mapped[str | None] = mapped_column(String(30))
 
     status: Mapped[str] = mapped_column(
         String(20), default=LEARNING_SAVED, nullable=False

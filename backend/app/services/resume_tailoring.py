@@ -4,6 +4,8 @@ from __future__ import annotations
 import re
 
 from ..services.ats_analysis import analyze_resume_against_job
+from ..services.professional_summary import verify_summary_traceability
+from ..services.resume_layout import canonical_key
 
 _HEADINGS = {
     "summary": "Summary",
@@ -107,7 +109,10 @@ def preview_resume_draft(
 
 
 def validate_draft_sections(
-    submitted_sections: list[dict], source_sections: list[dict]
+    submitted_sections: list[dict],
+    source_sections: list[dict],
+    *,
+    extra_evidence: list[dict] | None = None,
 ) -> tuple[dict, list[str]]:
     allowed = {section["heading"] for section in source_sections}
     evidence = [
@@ -115,6 +120,17 @@ def validate_draft_sections(
         for section in source_sections
         for item in section["items"]
     ]
+    extra = [
+        {
+            "source_type": item.get("source_type", "profile"),
+            "field": item.get("field", ""),
+            "excerpt": " ".join(str(item.get("excerpt", "")).split()),
+        }
+        for item in (extra_evidence or [])
+        if " ".join(str(item.get("excerpt", "")).split())
+    ]
+    evidence.extend(item["excerpt"] for item in extra)
+    corpus = " ".join(evidence)
     seen: set[str] = set()
     warnings: list[str] = []
     sections = []
@@ -127,16 +143,34 @@ def validate_draft_sections(
         if heading in seen:
             raise ValueError("Resume section headings cannot be duplicated.")
         seen.add(heading)
+        is_summary = canonical_key(heading) == "summary"
         items = []
         for item in section["items"]:
             text = item["text"].strip()
             total_items += 1
             total_characters += len(text)
             normalized = " ".join(text.split()).casefold()
-            exact = bool(normalized) and any(
-                normalized in " ".join(source.split()).casefold()
-                for source in evidence
-            )
+            matches = [
+                source for source in evidence
+                if normalized and normalized in " ".join(source.split()).casefold()
+            ]
+            if is_summary:
+                # The summary is composed from recorded facts, so it is checked
+                # token by token instead of by exact line containment.
+                unsupported_tokens = verify_summary_traceability(text, corpus)
+                exact = not unsupported_tokens and bool(normalized)
+                status = "profile_match" if exact else "unsupported"
+                if not exact:
+                    warnings.append(text)
+                items.append({
+                    "text": text,
+                    "support_status": status,
+                    "evidence": extra if exact else [],
+                    "unsupported_tokens": unsupported_tokens,
+                    "editable": True,
+                })
+                continue
+            exact = bool(matches)
             status = "source_match" if exact else "unsupported"
             if not exact:
                 warnings.append(text)
@@ -148,9 +182,7 @@ def validate_draft_sections(
                         "source_type": "source_resume",
                         "excerpt": source,
                     }
-                    for source in evidence
-                    if exact
-                    and normalized in " ".join(source.split()).casefold()
+                    for source in matches
                 ],
                 "editable": True,
             })

@@ -51,6 +51,65 @@ jobs:
           ADZUNA_APP_KEY: ci-test-app-key
         run: python -m pytest -q
 
+  postgres:
+    name: PostgreSQL migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: .
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      POSTGRES_TEST_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      JWT_SECRET_KEY: ci-only-not-for-production
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r backend/requirements.txt -r backend/requirements-dev.txt
+
+      - name: Apply migrations to an isolated database
+        run: |
+          python -c "import psycopg; c = psycopg.connect('postgresql://postgres:postgres@localhost:5432/postgres', autocommit=True); c.execute('DROP DATABASE IF EXISTS ci_migrate WITH (FORCE)'); c.execute('CREATE DATABASE ci_migrate')"
+          export DATABASE_URL="postgresql://postgres:postgres@localhost:5432/ci_migrate"
+          python -m backend.scripts.migrate --apply --allow-non-test
+          python -m backend.scripts.migrate --status
+          python -m backend.scripts.migrate --apply --allow-non-test
+
+      - name: Verify the baseline matches the ORM metadata
+        run: |
+          DATABASE_URL="sqlite:////tmp/baseline-check.db" \
+            python -m backend.scripts.generate_baseline_sql
+          git diff --exit-code backend/migrations/000_baseline_core.sql
+
+      - name: Run PostgreSQL schema tests
+        run: python -m pytest backend/tests/test_postgres_schema.py -q
+
   frontend:
     name: Frontend tests, lint and build
     runs-on: ubuntu-latest

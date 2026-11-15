@@ -55,223 +55,52 @@
   font-variant-numeric: tabular-nums;
 }
 
-.resume-preview-viewport {
-  position: relative;
-  height: min(78vh, 900px);
-  min-height: min(360px, 78vh);
-  overflow: auto;
-  border: 1px solid #d1d2cb;
-  border-radius: 0.875rem;
-  background: #e8e9e5;
-  padding: 1rem;
-}
-
-.resume-preview-pages {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1rem;
-}
-
-.resume-page-shell {
-  position: relative;
-  flex: none;
-  /* Auto margins center a page when it fits, but never push an oversized
-     page's left edge into the unscrollable area. */
-  margin-inline: auto;
-}
-
-.resume-a4-page {
-  position: relative;
-  display: flex;
-  box-sizing: border-box;
-  flex-direction: column;
-  transform-origin: top left;
-  overflow: visible;
-  background: #fff;
+.resume-preview-download {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid #d4d4d4;
+  padding: 0 0.9rem;
+  font-size: 0.875rem;
+  font-weight: 600;
   color: #171717;
-  padding: 16mm 18mm 18mm;
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 10pt;
-  line-height: 1;
-  box-shadow: 0 3px 14px rgb(17 19 18 / 18%);
 }
 
-.resume-a4-page[data-template="modern_minimal"] {
-  color: #28313d;
-  font-family: Aptos, "Segoe UI", Arial, sans-serif;
+.resume-preview-meta {
+  margin-top: 0.75rem;
+  font-size: 0.75rem;
+  color: #525252;
 }
 
-.resume-a4-page[data-template="tech_developer"] {
-  color: #202938;
-  font-family: Arial, sans-serif;
-}
-
-.resume-page-content {
-  display: flex;
-  min-height: 0;
-  flex: 1 1 auto;
-  flex-direction: column;
-  overflow: visible;
-}
-
-.resume-page-unit {
-  box-sizing: border-box;
-  flex: none;
-  padding-bottom: 3mm;
-}
-
-.resume-section-heading {
-  box-sizing: border-box;
-  margin: 0 0 1mm;
-  border-bottom: 0.3mm solid currentColor;
-  padding: 0 0 0.7mm;
-  color: #171717;
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 12pt;
-  font-weight: 700;
-  line-height: 6mm;
-}
-
-.resume-a4-page[data-template="classic_professional"] .resume-section-heading {
-  letter-spacing: 0.25pt;
-  text-transform: uppercase;
-}
-
-.resume-a4-page[data-template="modern_minimal"] .resume-section-heading {
-  border-bottom-color: #203864;
-  color: #203864;
-  font-family: Aptos, "Segoe UI", Arial, sans-serif;
-}
-
-.resume-a4-page[data-template="tech_developer"] .resume-section-heading {
-  border-bottom-color: #3155a4;
-  color: #3155a4;
-  font-family: Consolas, "Courier New", monospace;
-}
-
-.resume-document-line {
+.resume-pdf-frame {
   display: block;
-  box-sizing: border-box;
-  height: 4.8mm;
-  overflow: visible;
-  white-space: pre;
-  line-height: 4.8mm;
+  width: 100%;
+  height: min(78vh, 960px);
+  min-height: min(320px, 70vh);
+  margin-top: 0.5rem;
+  border: 1px solid #e5e5e5;
+  border-radius: 0.75rem;
+  background: #fff;
 }
 
-.resume-section-heading .resume-document-line {
-  height: 6mm;
-  line-height: 6mm;
+.resume-preview-adjustments {
+  margin-top: 1rem;
+  border-radius: 0.75rem;
+  border: 1px solid #fcd34d;
+  background: #fffbeb;
+  padding: 1rem;
+  font-size: 0.875rem;
+  color: #78350f;
 }
 
-.resume-entry {
-  margin: 0;
-  font-size: 10pt;
-  line-height: 4.8mm;
+.resume-preview-adjustments ul {
+  margin: 0.5rem 0;
+  padding-left: 1.25rem;
+  list-style: disc;
 }
 
-.resume-a4-page[data-template="tech_developer"] .resume-entry strong {
-  color: #3155a4;
-  font-family: Consolas, "Courier New", monospace;
-}
-
-.resume-page-unit--center {
-  text-align: center;
-}
-
-.resume-page-number {
-  position: absolute;
-  right: 18mm;
-  bottom: 7mm;
-  left: 18mm;
-  color: #62676d;
-  font-family: Arial, sans-serif;
-  font-size: 8pt;
-  text-align: center;
-}
-
-.resume-a4-page[data-template="modern_minimal"] .resume-page-number {
-  color: #203864;
-}
-
-.resume-a4-page[data-template="tech_developer"] .resume-page-number {
-  color: #3155a4;
-}
-
-@media (max-width: 640px) {
-  .resume-preview-toolbar {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .resume-preview-viewport {
-    height: 70vh;
-    min-height: min(320px, 70vh);
-    padding: 0.5rem;
-  }
-
-  .resume-preview-controls {
-    width: 100%;
-    justify-content: flex-start;
-  }
-}
-
-@media print {
-  @page {
-    size: A4;
-    margin: 0;
-  }
-
-  body * {
-    visibility: hidden !important;
-  }
-
-  .resume-document-preview,
-  .resume-document-preview * {
-    visibility: visible !important;
-  }
-
-  .resume-document-preview {
-    position: absolute;
-    inset: 0;
-    margin: 0;
-  }
-
-  .resume-preview-toolbar,
-  .resume-preview-page-navigation {
-    display: none !important;
-  }
-
-  .resume-preview-viewport {
-    width: auto;
-    height: auto;
-    min-height: 0;
-    overflow: visible;
-    border: 0;
-    border-radius: 0;
-    background: #fff;
-    padding: 0;
-  }
-
-  .resume-preview-pages {
-    gap: 0;
-  }
-
-  .resume-page-shell {
-    width: 210mm !important;
-    height: 297mm !important;
-    break-after: page;
-    page-break-after: always;
-  }
-
-  .resume-page-shell:last-child {
-    break-after: auto;
-    page-break-after: auto;
-  }
-
-  .resume-a4-page {
-    transform: none !important;
-    box-shadow: none;
-  }
+.resume-preview-adjustments li + li {
+  margin-top: 0.25rem;
 }

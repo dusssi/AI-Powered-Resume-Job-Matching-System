@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import { Link } from "react-router-dom"
 import {
   approveResumeVersion,
@@ -6,284 +6,81 @@ import {
   getMyResumes,
   getResumeReview,
   listResumeVersions,
+  deleteResumeVersion,
   previewResumeDraft,
+  previewResumePdf,
   saveResumeVersion,
+  updateResumeVersion,
 } from "../services/api"
 import "./ResumeAILab.css"
 
-const RESUME_TEMPLATES = [
-  { id: "classic_professional", name: "Classic Professional" },
-  { id: "modern_minimal", name: "Modern Minimal" },
-  { id: "tech_developer", name: "Tech & Developer" },
+const TEMPLATE_ID = "classic_professional"
+
+const INPUT_MODES = [
+  { id: "source_resume", label: "Source resume lines", hint: "Reorder exact lines from the uploaded resume for a pasted or matched job." },
+  { id: "profile", label: "Profile records", hint: "Build the draft from the education, experience and skills saved in your profile." },
+  { id: "target_role", label: "Target role or domain", hint: "Profile records tailored to a target role; the target is saved with the version." },
 ]
 
-const A4_WIDTH_MM = 210
-const A4_HEIGHT_MM = 297
-const PAGE_CONTENT_HEIGHT_MM = 263
-const BODY_LINE_HEIGHT_MM = 4.8
-const HEADING_LINE_HEIGHT_MM = 6
-const PAGE_UNIT_GAP_MM = 3
-const BODY_LINE_WIDTH = 40
-const HEADING_LINE_WIDTH = 32
-const MAX_ENTRY_LINES_PER_UNIT = 36
-const A4_WIDTH_PX = A4_WIDTH_MM * 96 / 25.4
-const A4_HEIGHT_PX = A4_HEIGHT_MM * 96 / 25.4
-const TECH_CATEGORY_LABEL = /^(programming languages?|languages?|frameworks?|databases?|libraries|tools?|platforms?|ai\/ml(?: technologies)?|machine learning|technologies|tech(?:nology)? stack):\s*/i
-
-function wrapDocumentText(value, width) {
-  const paragraphs = String(value || "").split(/\r?\n/)
-  return paragraphs.flatMap((paragraph) => {
-    const words = paragraph.trim().split(/\s+/).filter(Boolean)
-    if (words.length === 0) return [""]
-    const lines = []
-    let current = ""
-    words.forEach((word) => {
-      let remaining = word
-      while (remaining.length > width) {
-        if (current) {
-          lines.push(current)
-          current = ""
-        }
-        lines.push(remaining.slice(0, width))
-        remaining = remaining.slice(width)
-      }
-      if (!remaining) return
-      if (!current) current = remaining
-      else if (current.length + remaining.length + 1 <= width) {
-        current += ` ${remaining}`
-      } else {
-        lines.push(current)
-        current = remaining
-      }
-    })
-    if (current) lines.push(current)
-    return lines
-  })
-}
-
-function createResumeUnits(sections, templateId) {
-  const units = []
-  sections.forEach((section) => {
-    const headingLines = wrapDocumentText(section.heading, HEADING_LINE_WIDTH)
-    const centerSection = templateId === "classic_professional"
-      && (/contact|personal details|personal information/i.test(section.heading)
-        || (section.heading === "Original Content"
-          && section.items.some((item) => /@|https?:\/\/|linkedin\.com|\+?\d[\d\s().-]{8,}\d/i.test(item.text))))
-    const itemGroups = section.items.flatMap((item) => {
-      const lines = wrapDocumentText(item.text, BODY_LINE_WIDTH)
-      const groups = []
-      for (let index = 0; index < lines.length; index += MAX_ENTRY_LINES_PER_UNIT) {
-        groups.push({
-          lines: lines.slice(index, index + MAX_ENTRY_LINES_PER_UNIT),
-          text: lines.slice(index, index + MAX_ENTRY_LINES_PER_UNIT).join(" "),
-        })
-      }
-      return groups
-    })
-    const firstItem = itemGroups.shift()
-    units.push({
-      type: "section",
-      heading: section.heading,
-      headingLines,
-      lines: firstItem?.lines || [],
-      text: firstItem?.text || "",
-      center: centerSection,
-      heightMm: headingLines.length * HEADING_LINE_HEIGHT_MM
-        + 1
-        + (firstItem?.lines.length || 0) * BODY_LINE_HEIGHT_MM
-        + PAGE_UNIT_GAP_MM,
-    })
-    itemGroups.forEach((item) => {
-      units.push({
-        type: "entry",
-        heading: section.heading,
-        lines: item.lines,
-        text: item.text,
-        center: centerSection,
-        heightMm: item.lines.length * BODY_LINE_HEIGHT_MM + PAGE_UNIT_GAP_MM,
-      })
-    })
-  })
-  return units
-}
-
-function paginateResumeUnits(units) {
-  const pages = [[]]
-  let pageHeight = 0
-  units.forEach((unit, index) => {
-    if (pages[pages.length - 1].length
-      && pageHeight + unit.heightMm > PAGE_CONTENT_HEIGHT_MM) {
-      pages.push([])
-      pageHeight = 0
-    }
-    pages[pages.length - 1].push(index)
-    pageHeight += unit.heightMm
-  })
-  return pages
-}
-
-function calculateFitScale(viewport) {
-  if (!viewport) return 0.75
-  const bounds = viewport.getBoundingClientRect()
-  const width = bounds.width || viewport.clientWidth
-  const height = bounds.height || viewport.clientHeight
-  if (!width || !height) return 0.75
-  return Math.max(
-    0.1,
-    Math.min(1, (width - 32) / A4_WIDTH_PX, (height - 32) / A4_HEIGHT_PX),
-  )
-}
-
-const ResumePageUnit = memo(function ResumePageUnit({ unit, templateId }) {
-  const category = templateId === "tech_developer"
-    && /skills|projects/i.test(unit.heading)
-    ? TECH_CATEGORY_LABEL.exec(unit.lines[0] || "")
-    : null
-  return (
-    <div className={`resume-page-unit${unit.center ? " resume-page-unit--center" : ""}`}>
-      {unit.type === "section" && (
-        <h2 className="resume-section-heading">
-          {unit.headingLines.map((line, index) => (
-            <span className="resume-document-line" key={`${index}-${line}`}>{line || "\u00a0"}</span>
-          ))}
-        </h2>
-      )}
-      {unit.lines.length > 0 && (
-        <div className="resume-entry" role="group" aria-label={unit.text}>
-          {unit.lines.map((line, index) => (
-            <span className="resume-document-line" key={`${index}-${line}`}>
-              {index === 0 && category
-                ? <><strong>{category[0]}</strong>{line.slice(category[0].length)}</>
-                : line || "\u00a0"}
-            </span>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-})
-
-function ResumeDocumentPreview({ sections, templateId }) {
-  const units = useMemo(
-    () => createResumeUnits(sections, templateId),
-    [sections, templateId],
-  )
-  const pages = useMemo(() => paginateResumeUnits(units), [units])
-  const [zoom, setZoom] = useState(0.8)
-  const [isFit, setIsFit] = useState(false)
-  const [selectedPage, setSelectedPage] = useState(0)
-  const currentPage = Math.min(selectedPage, pages.length - 1)
-  const viewportRef = useRef(null)
-  const pageRefs = useRef([])
-
-  useEffect(() => {
-    const viewport = viewportRef.current
-    if (!viewport) return undefined
-    const updateFit = () => {
-      if (isFit) setZoom(calculateFitScale(viewport))
-    }
-    if (typeof ResizeObserver === "undefined") {
-      window.addEventListener("resize", updateFit)
-      return () => window.removeEventListener("resize", updateFit)
-    }
-    const observer = new ResizeObserver(updateFit)
-    observer.observe(viewport)
-    return () => observer.disconnect()
-  }, [isFit])
-
-  function changeZoom(amount) {
-    setIsFit(false)
-    setZoom((current) => Math.max(0.5, Math.min(1.5, Math.round((current + amount) * 100) / 100)))
-  }
-
-  function fitToPage() {
-    const scale = calculateFitScale(viewportRef.current)
-    setIsFit(true)
-    setZoom(scale)
-  }
-
-  function goToPage(index) {
-    setSelectedPage(index)
-    const page = pageRefs.current[index]
-    if (page && viewportRef.current) {
-      viewportRef.current.scrollTop = page.offsetTop
-    }
-  }
-
-  function updateCurrentPage() {
-    const viewport = viewportRef.current
-    if (!viewport) return
-    const viewportBounds = viewport.getBoundingClientRect()
-    const viewportCenter = viewportBounds.top + viewportBounds.height / 2
-    let nearestPage = 0
-    let nearestDistance = Infinity
-    pageRefs.current.forEach((page, index) => {
-      if (!page) return
-      const bounds = page.getBoundingClientRect()
-      const distance = Math.abs(bounds.top + bounds.height / 2 - viewportCenter)
-      if (distance < nearestDistance) {
-        nearestDistance = distance
-        nearestPage = index
-      }
-    })
-    setSelectedPage((page) => page === nearestPage ? page : nearestPage)
-  }
-
+function ResumeDocumentPreview({ preview, loading, error, onRefresh }) {
   return (
     <section className="resume-document-preview" aria-labelledby="resume-document-preview-title">
       <div className="resume-preview-toolbar">
         <div>
           <h3 id="resume-document-preview-title" className="font-semibold text-ink-950">A4 resume preview</h3>
-          <p className="text-sm text-ink-600">Preview only. Changing a template does not save a new version.</p>
+          <p className="text-sm text-ink-600">Rendered on the server as one A4 page. This is byte-for-byte the file you download.</p>
         </div>
         <div className="resume-preview-controls" role="group" aria-label="Resume preview controls">
-          <button type="button" aria-label="Zoom out" onClick={() => changeZoom(-0.1)} disabled={zoom <= 0.5}>−</button>
-          <output aria-label="Zoom level">{Math.round(zoom * 100)}%</output>
-          <button type="button" aria-label="Zoom in" onClick={() => changeZoom(0.1)} disabled={zoom >= 1.5}>+</button>
-          <button type="button" aria-label="Reset zoom" onClick={() => { setIsFit(false); setZoom(1) }}>Reset</button>
-          <button type="button" aria-label="Fit to page" onClick={fitToPage}>Fit</button>
+          <button type="button" onClick={onRefresh} disabled={loading} aria-label="Refresh preview">
+            {loading ? "Rendering..." : "Refresh preview"}
+          </button>
+          {preview?.url && (
+            <a className="resume-preview-download" href={preview.url} download="resume-preview.pdf">
+              Download preview PDF
+            </a>
+          )}
         </div>
       </div>
-      <div className="resume-preview-page-navigation">
-        <button type="button" aria-label="Previous page" onClick={() => goToPage(currentPage - 1)} disabled={currentPage === 0}>Previous page</button>
-        <span aria-live="polite">Page {currentPage + 1} of {pages.length}</span>
-        <button type="button" aria-label="Next page" onClick={() => goToPage(currentPage + 1)} disabled={currentPage >= pages.length - 1}>Next page</button>
-      </div>
-      <div className="resume-preview-viewport" role="region" aria-label="A4 resume document" ref={viewportRef} onScroll={updateCurrentPage}>
-        <div className="resume-preview-pages">
-          {pages.map((page, pageIndex) => (
-            <div
-              className="resume-page-shell"
-              key={`page-${pageIndex}`}
-              ref={(node) => { pageRefs.current[pageIndex] = node }}
-              style={{ width: `${A4_WIDTH_MM * zoom}mm`, height: `${A4_HEIGHT_MM * zoom}mm` }}
-            >
-              <article
-                className={`resume-a4-page resume-a4-page--${templateId.replaceAll("_", "-")}`}
-                data-testid={`resume-page-${pageIndex + 1}`}
-                data-template={templateId}
-                aria-label={`Resume page ${pageIndex + 1}`}
-                style={{
-                  width: `${A4_WIDTH_MM}mm`,
-                  height: `${A4_HEIGHT_MM}mm`,
-                  transform: `scale(${zoom})`,
-                }}
-              >
-                <div className="resume-page-content">
-                  {page.map((unitIndex) => (
-                    <ResumePageUnit
-                      key={`${unitIndex}-${units[unitIndex].type}`}
-                      unit={units[unitIndex]}
-                      templateId={templateId}
-                    />
-                  ))}
-                </div>
-                <footer className="resume-page-number">Page {pageIndex + 1} of {pages.length}</footer>
-              </article>
+      {error && (
+        <p role="alert" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+          {error}
+        </p>
+      )}
+      {!preview && !error && (
+        <p role="status" className="mt-3 text-sm text-ink-600">
+          The server renders the draft when you preview it; no page is laid out in the browser.
+        </p>
+      )}
+      {preview?.url && (
+        <>
+          <p className="resume-preview-meta" data-testid="resume-pdf-meta">
+            Page {preview.pages} of {preview.pages}
+            {preview.sha256 ? ` · SHA-256 ${preview.sha256.slice(0, 12)}…` : ""}
+          </p>
+          <iframe
+            className="resume-pdf-frame"
+            title="A4 resume PDF preview"
+            src={preview.url}
+          />
+          {preview.adjustments.length > 0 && (
+            <div role="status" className="resume-preview-adjustments">
+              <strong>Fit adjustments applied to keep one page</strong>
+              <ul>
+                {preview.adjustments.map((adjustment, index) => (
+                  <li key={`${adjustment.section}-${adjustment.index}-${index}`}>
+                    {adjustment.section}: {adjustment.reason === "omitted_low_relevance"
+                      ? "a low-priority item was omitted"
+                      : adjustment.reason === "summary_trimmed_to_line_limit"
+                        ? "the summary was capped at three lines"
+                        : "the item was condensed"}
+                  </li>
+                ))}
+              </ul>
+              <p>Your full content stays in the saved version. Review and approve these adjustments before exporting.</p>
             </div>
-          ))}
-        </div>
-      </div>
+          )}
+        </>
+      )}
     </section>
   )
 }
@@ -296,9 +93,15 @@ function ResumeAILab() {
   const [libraryError, setLibraryError] = useState("")
   const [reviewError, setReviewError] = useState(null)
   const [jobDescription, setJobDescription] = useState("")
+  const [inputMode, setInputMode] = useState("source_resume")
+  const [targetRole, setTargetRole] = useState("")
+  const [targetDomain, setTargetDomain] = useState("")
+  const [editingVersionId, setEditingVersionId] = useState(null)
   const [variantName, setVariantName] = useState("Tailored draft")
-  const [templateId, setTemplateId] = useState("classic_professional")
   const [preview, setPreview] = useState(null)
+  const [pdfPreview, setPdfPreview] = useState(null)
+  const [pdfLoading, setPdfLoading] = useState(false)
+  const [pdfError, setPdfError] = useState("")
   const [sections, setSections] = useState([])
   const [versions, setVersions] = useState([])
   const [tailorLoading, setTailorLoading] = useState(false)
@@ -353,6 +156,31 @@ function ResumeAILab() {
     return () => { active = false }
   }, [selectedId])
 
+  useEffect(() => () => {
+    if (pdfPreview?.url) URL.revokeObjectURL(pdfPreview.url)
+  }, [pdfPreview])
+
+  async function loadServerPdf() {
+    if (!selectedId) return
+    setPdfLoading(true)
+    setPdfError("")
+    try {
+      const result = await previewResumePdf({
+        sourceResumeId: selectedId,
+        jobDescription,
+        inputMode,
+        targetRole,
+        targetDomain,
+      })
+      const url = URL.createObjectURL(result.blob)
+      setPdfPreview({ ...result, url })
+    } catch (err) {
+      setPdfError(err.message || "Could not render the resume PDF.")
+    } finally {
+      setPdfLoading(false)
+    }
+  }
+
   async function handlePreview(event) {
     event.preventDefault()
     setTailorError("")
@@ -362,13 +190,19 @@ function ResumeAILab() {
       const result = await previewResumeDraft({
         sourceResumeId: selectedId,
         jobDescription,
+        inputMode,
+        targetRole,
+        targetDomain,
       })
       setPreview(result)
       setSections(result.sections || [])
+      setPdfPreview(null)
+      setPdfError("")
     } catch (err) {
       setTailorError(err.message || "Could not create a source-grounded draft.")
     } finally {
       setTailorLoading(false)
+      await loadServerPdf()
     }
   }
 
@@ -376,16 +210,28 @@ function ResumeAILab() {
     setTailorError("")
     setVersionLoading(true)
     try {
-      await saveResumeVersion({
-        sourceResumeId: selectedId,
-        jobDescription,
-        variantName,
-        templateId,
-        sections: sections.map((section) => ({
-          heading: section.heading,
-          items: section.items.map((item) => ({ text: item.text })),
-        })),
-      })
+      const payloadSections = sections.map((section) => ({
+        heading: section.heading,
+        items: section.items.map((item) => ({ text: item.text })),
+      }))
+      if (editingVersionId) {
+        await updateResumeVersion(editingVersionId, {
+          sections: payloadSections,
+          variantName,
+        })
+        setEditingVersionId(null)
+      } else {
+        await saveResumeVersion({
+          sourceResumeId: selectedId,
+          jobDescription,
+          inputMode,
+          targetRole,
+          targetDomain,
+          variantName,
+          templateId: TEMPLATE_ID,
+          sections: payloadSections,
+        })
+      }
       setVersions(await listResumeVersions(selectedId))
     } catch (err) {
       setTailorError(err.message || "Could not save this version.")
@@ -402,6 +248,33 @@ function ResumeAILab() {
     } catch (err) {
       setTailorError(err.message || "Could not approve this version.")
     }
+  }
+
+  async function handleDelete(versionId) {
+    setTailorError("")
+    try {
+      await deleteResumeVersion(versionId)
+      if (editingVersionId === versionId) setEditingVersionId(null)
+      setVersions(await listResumeVersions(selectedId))
+    } catch (err) {
+      setTailorError(err.message || "Could not delete this draft.")
+    }
+  }
+
+  function handleEdit(version) {
+    setEditingVersionId(version.id)
+    setVariantName(version.variant_name)
+    setSections(
+      (version.content?.sections || []).map((section) => ({
+        heading: section.heading,
+        items: (section.items || []).map((item) => ({
+          text: item.text,
+          support_status: item.support_status,
+          evidence: item.evidence || [],
+        })),
+      })),
+    )
+    setTailorError("")
   }
 
   async function handleExport(versionId, format) {
@@ -509,34 +382,71 @@ function ResumeAILab() {
               <h2 className="text-xl font-semibold text-ink-950">Tailor using source evidence</h2>
               <p className="mt-1 text-sm text-ink-600">Paste a job description. The draft reorders exact source lines; it does not generate new candidate claims.</p>
               <form onSubmit={handlePreview} className="mt-4 space-y-4">
+                <div className="block max-w-md text-sm font-medium text-ink-700">
+                  <label htmlFor="resume-input-mode">Draft source</label>
+                  <select id="resume-input-mode" value={inputMode} onChange={(event) => { setInputMode(event.target.value); setEditingVersionId(null) }} className="mt-1 block w-full rounded-xl border border-ink-200 bg-white px-3 py-2.5">
+                    {INPUT_MODES.map((mode) => <option key={mode.id} value={mode.id}>{mode.label}</option>)}
+                  </select>
+                  <p className="mt-1 text-xs font-normal text-ink-500">
+                    {INPUT_MODES.find((mode) => mode.id === inputMode)?.hint}
+                  </p>
+                </div>
+                {inputMode === "target_role" && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block text-sm font-medium text-ink-700">
+                      Target role
+                      <input value={targetRole} onChange={(event) => setTargetRole(event.target.value)} maxLength={80} className="mt-1 block w-full rounded-xl border border-ink-200 px-3 py-2.5" placeholder="Data Platform Engineer" />
+                    </label>
+                    <label className="block text-sm font-medium text-ink-700">
+                      Target domain (optional)
+                      <input value={targetDomain} onChange={(event) => setTargetDomain(event.target.value)} maxLength={80} className="mt-1 block w-full rounded-xl border border-ink-200 px-3 py-2.5" placeholder="Fintech" />
+                    </label>
+                  </div>
+                )}
                 <label className="block text-sm font-medium text-ink-700">
-                  Job description
-                  <textarea value={jobDescription} onChange={(event) => setJobDescription(event.target.value)} minLength={30} maxLength={20000} rows={6} className="mt-1 block w-full rounded-xl border border-ink-200 px-3 py-2.5" placeholder="Paste at least 30 characters from the target job..." />
+                  Job description {inputMode === "source_resume" ? "" : "(optional)"}
+                  <textarea value={jobDescription} onChange={(event) => setJobDescription(event.target.value)} maxLength={20000} rows={6} className="mt-1 block w-full rounded-xl border border-ink-200 px-3 py-2.5" placeholder={inputMode === "source_resume" ? "Paste at least 30 characters from the target job..." : "Optional: paste a job description to tailor the wording."} />
                 </label>
-                <button type="submit" disabled={!selectedId || jobDescription.trim().length < 30 || tailorLoading} className="min-h-11 rounded-xl bg-brand-700 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{tailorLoading ? "Preparing draft..." : "Preview tailored draft"}</button>
+                <button type="submit" disabled={!selectedId || tailorLoading || (inputMode === "source_resume" && jobDescription.trim().length < 30) || (inputMode === "target_role" && !targetRole.trim() && !targetDomain.trim())} className="min-h-11 rounded-xl bg-brand-700 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{tailorLoading ? "Preparing draft..." : "Preview draft"}</button>
               </form>
 
               {tailorError && <p role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{tailorError}</p>}
               {tailorLoading && <p role="status" className="mt-4 text-sm text-ink-600">Selecting source sections...</p>}
 
-              {preview && (
+              {(preview || editingVersionId) && (
                 <div className="mt-6 space-y-5">
-                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-                    <strong>Factual warning:</strong> {preview.factual_warning}
-                  </div>
-                  {preview.analysis && <p className="text-sm text-ink-600">Source text comparison score: {preview.analysis.overall_score ?? "not available"} / 100. This is not a hiring prediction.</p>}
+                  {preview?.factual_warning && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+                      <strong>Factual warning:</strong> {preview.factual_warning}
+                    </div>
+                  )}
+                  {preview?.summary && (
+                    <p className="text-sm text-ink-600">
+                      Professional summary: {preview.summary.status === "grounded"
+                        ? `generated deterministically (not AI) — ${preview.summary.text}`
+                        : "needs more profile information before export."}
+                    </p>
+                  )}
+                  {preview?.needs_input?.length > 0 && (
+                    <ul role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+                      {preview.needs_input.map((entry) => <li key={entry.section}>{entry.section}: {entry.reason}</li>)}
+                    </ul>
+                  )}
+                  {preview?.analysis && <p className="text-sm text-ink-600">Source text comparison score: {preview.analysis.overall_score ?? "not available"} / 100. This is not a hiring prediction.</p>}
                   <label className="block max-w-md text-sm font-medium text-ink-700">
                     Saved version name
                     <input value={variantName} onChange={(event) => setVariantName(event.target.value)} maxLength={80} className="mt-1 block w-full rounded-xl border border-ink-200 px-3 py-2.5" />
                   </label>
-                  <div className="block max-w-md text-sm font-medium text-ink-700">
-                    <label htmlFor="resume-template">Resume template</label>
-                    <select id="resume-template" aria-describedby="resume-template-help" value={templateId} onChange={(event) => setTemplateId(event.target.value)} className="mt-1 block w-full rounded-xl border border-ink-200 bg-white px-3 py-2.5">
-                      {RESUME_TEMPLATES.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
-                    </select>
-                    <p id="resume-template-help" className="mt-1 text-xs font-normal text-ink-500">The template changes document styling, not your source evidence or factual review.</p>
-                  </div>
-                  <ResumeDocumentPreview sections={sections} templateId={templateId} />
+                  <p className="text-sm text-ink-600">
+                    Template: <strong>Reference A4</strong> · single column, one page, embedded Caladea.
+                    Every export uses this template so the preview and the download match exactly.
+                  </p>
+                  <ResumeDocumentPreview
+                    preview={pdfPreview}
+                    loading={pdfLoading}
+                    error={pdfError}
+                    onRefresh={loadServerPdf}
+                  />
                   <div className="grid gap-5 lg:grid-cols-2">
                     <section>
                       <h3 className="font-semibold text-ink-950">Original source · read only</h3>
@@ -561,10 +471,15 @@ function ResumeAILab() {
                       </div>
                     </section>
                   </div>
-                  <button type="button" onClick={handleSaveVersion} disabled={versionLoading} className="min-h-11 rounded-xl bg-brand-700 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{versionLoading ? "Saving..." : "Save named version"}</button>
+                  <button type="button" onClick={handleSaveVersion} disabled={versionLoading} className="min-h-11 rounded-xl bg-brand-700 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{versionLoading ? "Saving..." : editingVersionId ? "Update draft" : "Save named version"}</button>
                 </div>
               )}
 
+              {editingVersionId && (
+                <p className="mt-6 rounded-xl border border-brand-200 bg-brand-50 p-4 text-sm text-brand-900">
+                  Editing draft #{editingVersionId}. Saving updates this draft; approved versions stay immutable.
+                </p>
+              )}
               <section className="mt-8">
                 <h3 className="text-lg font-semibold text-ink-950">Saved versions</h3>
                 {versions.length === 0 && <p className="mt-2 text-sm text-ink-600">No saved versions for this resume yet.</p>}
@@ -573,7 +488,13 @@ function ResumeAILab() {
                     <li key={version.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ink-200 p-4">
                       <div><p className="font-semibold text-ink-900">{version.variant_name} · v{version.version_number}</p><p className="text-sm text-ink-600">{version.job_title} · {version.approval_status}</p><p className="text-xs text-ink-500">{version.content?.template_metadata?.name || "Classic Professional"}</p></div>
                       {version.approval_status === "draft"
-                        ? <button type="button" onClick={() => handleApprove(version.id)} className="rounded-lg border border-ink-300 px-3 py-2 text-sm font-medium">Candidate approve</button>
+                        ? (
+                          <div className="flex flex-wrap gap-2">
+                            <button type="button" onClick={() => handleEdit(version)} className="rounded-lg border border-ink-300 px-3 py-2 text-sm font-medium">Edit draft</button>
+                            <button type="button" onClick={() => handleApprove(version.id)} className="rounded-lg border border-ink-300 px-3 py-2 text-sm font-medium">Candidate approve</button>
+                            <button type="button" onClick={() => handleDelete(version.id)} className="rounded-lg border border-red-300 px-3 py-2 text-sm font-medium text-red-700">Delete draft</button>
+                          </div>
+                        )
                         : <div className="flex gap-2"><button type="button" onClick={() => handleExport(version.id, "docx")} className="rounded-lg border border-ink-300 px-3 py-2 text-sm font-medium">Export DOCX</button><button type="button" onClick={() => handleExport(version.id, "pdf")} className="rounded-lg border border-ink-300 px-3 py-2 text-sm font-medium">Export PDF</button></div>}
                     </li>
                   ))}
