@@ -451,3 +451,118 @@ def test_legacy_versions_default_to_the_classic_template_metadata():
         "name": "Classic Professional",
         "revision": 1,
     }
+
+
+def _approved_version_with_header(user, resume_id, header, *, variant_name="Header fit"):
+    """Persist an approved version whose stored header drives the renderer."""
+
+    content = {
+        "sections": [
+            {
+                "heading": "EDUCATION",
+                "items": [{
+                    "text": "Example Institute of Technology",
+                    "support_status": "source_match",
+                    "evidence": [{"source_type": "source_resume", "excerpt": "EDUCATION"}],
+                    "editable": True,
+                }],
+            },
+            {
+                "heading": "PROFESSIONAL SUMMARY",
+                "items": [{
+                    "text": "Backend engineer focused on Python and SQL.",
+                    "support_status": "profile_match",
+                    "evidence": [],
+                    "editable": True,
+                }],
+            },
+        ],
+        "header": header,
+        "summary": {"status": "grounded", "text": "Backend engineer focused on Python and SQL."},
+    }
+    session = SessionLocal()
+    try:
+        version = ResumeVersion(
+            user_id=user.id,
+            source_resume_id=resume_id,
+            version_number=1,
+            variant_name=variant_name,
+            job_title="Backend role",
+            job_description=JOB_DESCRIPTION,
+            content=content,
+            approval_status="approved",
+        )
+        session.add(version)
+        session.commit()
+        return version.id
+    finally:
+        session.close()
+
+
+def test_over_long_name_is_rejected_with_a_typed_422():
+    user = _user()
+    resume_id = _resume(user)
+    version_id = _approved_version_with_header(
+        user, resume_id, {"name": "W" * 200, "contact_lines": ["resume@example.test"]},
+    )
+
+    for fmt in ("pdf", "docx"):
+        exported = client.get(
+            f"/resume-versions/{version_id}/export/{fmt}", headers=_headers(user),
+        )
+        assert exported.status_code == 422, exported.text
+        detail = exported.json()["detail"]
+        assert detail["status"] == "name_overflow"
+        assert detail["size_pt"] == 18.0
+        assert "too long to fit across the resume header" in detail["message"]
+
+
+def test_over_long_contact_block_is_rejected_with_a_typed_422():
+    user = _user()
+    resume_id = _resume(user)
+    long_line = " | ".join(
+        f"https://example.com/candidates/aarav-sharma/portfolio-segment-{index:02d}"
+        for index in range(3)
+    )
+    version_id = _approved_version_with_header(
+        user, resume_id,
+        {"name": "Resume Lab User", "contact_lines": [long_line, long_line, long_line]},
+    )
+
+    for fmt in ("pdf", "docx"):
+        exported = client.get(
+            f"/resume-versions/{version_id}/export/{fmt}", headers=_headers(user),
+        )
+        assert exported.status_code == 422, exported.text
+        detail = exported.json()["detail"]
+        assert detail["status"] == "contact_overflow"
+        assert detail["lines"] > detail["limit"]
+        assert "Shorten your contact details" in detail["message"]
+
+
+def test_wrapped_contact_inside_the_limit_still_exports_and_keeps_every_field():
+    user = _user()
+    resume_id = _resume(user)
+    contact = (
+        "aarav.sharma.career@example-portfolio-domain.com | "
+        "portfolio.example-portfolio-domain.com/candidates/aarav-sharma"
+    )
+    version_id = _approved_version_with_header(
+        user, resume_id, {"name": "Aarav Sharma", "contact_lines": [contact]},
+    )
+
+    exported = client.get(
+        f"/resume-versions/{version_id}/export/pdf", headers=_headers(user),
+    )
+    assert exported.status_code == 200, exported.text
+    assert exported.headers["x-resume-pages"] == "1"
+    adjustments = json.loads(exported.headers["x-resume-adjustments"])
+    assert any(item["reason"] == "contact_wrapped" for item in adjustments)
+
+    document = pymupdf.open(stream=exported.content, filetype="pdf")
+    try:
+        text = " ".join(document[0].get_text("text").split())
+    finally:
+        document.close()
+    for field in contact.split(" | "):
+        assert field in text
