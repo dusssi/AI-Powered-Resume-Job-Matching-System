@@ -205,7 +205,7 @@ function SkillsSection({ profile, options, busy, onMutate, onAuthError }) {
               {skillStatus && <p role="status" className="text-sm text-slate-600">{skillStatus}</p>}
               <div className="flex flex-wrap gap-2">
                 <button type="submit" disabled={!editing && (profile?.skills?.length ?? 0) >= 100}
-                  className="rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50">
+                  className="min-h-11 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50">
                   {busy ? "Saving..." : editing ? "Save skill" : "Add skill"}
                 </button>
                 {editing && <button type="button" onClick={resetSkillForm}

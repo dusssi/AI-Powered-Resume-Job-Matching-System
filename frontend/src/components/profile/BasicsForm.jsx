@@ -50,7 +50,7 @@ function BasicsForm({ profile, options, busy, onSave }) {
           </div>
           <FormErrors errors={errors} />
           <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-5">
-            <button type="submit" className="rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-800 focus-visible:ring-2 focus-visible:ring-teal-500 disabled:opacity-50">
+            <button type="submit" className="min-h-11 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-800 focus-visible:ring-2 focus-visible:ring-teal-500 disabled:opacity-50">
               {busy ? "Saving..." : "Save basics"}
             </button>
             <span className="text-xs text-slate-500">Saving replaces the basics shown here, not other sections.</span>

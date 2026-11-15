@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
@@ -45,6 +47,39 @@ function renderLab() {
 }
 
 describe("Resume AI Lab", () => {
+  it("keeps oversized pages start-aligned and preview controls at least 44px", () => {
+    // jsdom cannot calculate flex layout; browser viewport checks complement
+    // these assertions on the CSS rules that keep both page edges reachable.
+    const previewStyles = readFileSync(fileURLToPath(import.meta.url).replace(/\.test\.jsx$/, ".css"), "utf8")
+    expect(previewStyles).toMatch(/\.resume-preview-pages\s*\{[^}]*align-items:\s*flex-start;/s)
+    expect(previewStyles).toMatch(/\.resume-page-shell\s*\{[^}]*margin-inline:\s*auto;/s)
+    expect(previewStyles).toMatch(/\.resume-preview-controls button,[\s\S]*?\{[^}]*min-width:\s*2\.75rem;[^}]*min-height:\s*2\.75rem;/)
+    expect(previewStyles).toMatch(/min-height:\s*min\(320px,\s*70vh\)/)
+  })
+
+  it("fits the page to a narrow, short preview without changing manual zoom", async () => {
+    previewResumeDraft.mockResolvedValue({
+      factual_warning: "Verify all claims.",
+      sections: [{ heading: "Experience", items: [{ text: "Built Python APIs." }] }],
+    })
+    renderLab()
+    fireEvent.change(await screen.findByLabelText("Job description"), {
+      target: { value: "Required Python APIs for a backend engineering role." },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Preview tailored draft" }))
+    const viewport = await screen.findByLabelText("A4 resume document")
+    vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue({
+      width: 246, height: 154, top: 0, right: 246, bottom: 154, left: 0,
+      x: 0, y: 0, toJSON: () => ({}),
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Fit to page" }))
+    expect(screen.getByLabelText("Zoom level").textContent).toBe("11%")
+    fireEvent.click(screen.getByRole("button", { name: "Reset zoom" }))
+    expect(screen.getByLabelText("Zoom level").textContent).toBe("100%")
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }))
+    expect(screen.getByLabelText("Zoom level").textContent).toBe("90%")
+  })
+
   it("loads the candidate's source and clearly labels it read-only", async () => {
     renderLab()
 

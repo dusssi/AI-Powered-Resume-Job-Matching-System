@@ -114,7 +114,7 @@ function CollectionSection({ collection, items, options, busy, onMutate, number 
           <span className="text-xs font-medium text-slate-500">{items.length} / {limit}</span>
           <button type="button" disabled={busy || items.length >= limit}
             onClick={() => showForm && !editing ? closeForm() : openForm()}
-            className="rounded-xl border border-teal-700 px-4 py-2 text-sm font-semibold text-teal-800 transition hover:bg-teal-50 disabled:cursor-not-allowed disabled:opacity-50">
+            className="min-h-11 rounded-xl border border-teal-700 px-4 py-2 text-sm font-semibold text-teal-800 transition hover:bg-teal-50 disabled:cursor-not-allowed disabled:opacity-50">
             {showForm && !editing ? "Cancel" : `+ Add ${definition.singular}`}
           </button>
         </div>

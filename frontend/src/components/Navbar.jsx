@@ -20,10 +20,8 @@ const RECRUITER_LINKS = [
   { to: "/recruiter/applications", label: "Applications" },
 ]
 
-// The candidate bar carries ten destinations in total. Nine pills plus the
-// account controls do not fit inside the 80rem header at 1024-1440px, so the
-// bar shows the five core destinations from `lg`, the three secondary tools
-// from `2xl`, and the drawer always carries the complete set.
+// Keep the desktop bar compact; the menu remains available at every width
+// so secondary destinations never disappear or crowd the account controls.
 const CANDIDATE_PRIMARY_PATHS = [
   "/dashboard",
   "/upload-resume",
@@ -34,10 +32,6 @@ const CANDIDATE_PRIMARY_PATHS = [
 const CANDIDATE_PRIMARY = CANDIDATE_LINKS.filter((item) =>
   CANDIDATE_PRIMARY_PATHS.includes(item.to)
 )
-const CANDIDATE_SECONDARY = CANDIDATE_LINKS.filter(
-  (item) => !CANDIDATE_PRIMARY_PATHS.includes(item.to)
-)
-
 const DRAWER_LINK_CLASS =
   "flex min-h-11 items-center rounded-(--radius-control) px-3 text-sm font-medium transition-colors"
 
@@ -56,7 +50,6 @@ function Navbar() {
   const isCandidate = user?.role === "candidate"
   const roleLinks = isCandidate ? CANDIDATE_LINKS : RECRUITER_LINKS
   const primaryLinks = isCandidate ? CANDIDATE_PRIMARY : RECRUITER_LINKS
-  const secondaryLinks = isCandidate ? CANDIDATE_SECONDARY : []
 
   const isActive = (path) =>
     path === "/"
@@ -85,19 +78,6 @@ function Navbar() {
     closeMenu()
     navigate("/login", { replace: true })
   }
-
-  // The drawer only exists below `lg`. If the viewport grows past that
-  // breakpoint while it is open, the drawer is hidden by CSS but its scroll
-  // lock would stay on the body, making the whole page unscrollable. Close it.
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") return undefined
-    const desktop = window.matchMedia("(min-width: 1024px)")
-    const handleChange = (event) => {
-      if (event.matches) closeMenu()
-    }
-    desktop.addEventListener("change", handleChange)
-    return () => desktop.removeEventListener("change", handleChange)
-  }, [closeMenu])
 
   useEffect(() => {
     if (!menuOpen) return undefined
@@ -183,18 +163,6 @@ function Navbar() {
                   </Link>
                 ))
               : null}
-            {isAuthenticated
-              ? secondaryLinks.map((item) => (
-                  <Link
-                    key={item.to}
-                    to={item.to}
-                    className={cn(linkClass(item.to), "hidden 2xl:inline-flex")}
-                    aria-current={isActive(item.to) ? "page" : undefined}
-                  >
-                    {item.label}
-                  </Link>
-                ))
-              : null}
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
@@ -255,7 +223,7 @@ function Navbar() {
               aria-expanded={menuOpen}
               aria-controls="primary-navigation-drawer"
               aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-ink-200 bg-surface text-ink-800 shadow-xs transition hover:bg-ink-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 lg:hidden"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-ink-200 bg-surface text-ink-800 shadow-xs transition hover:bg-ink-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
             >
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" className="h-5 w-5">
                 {menuOpen ? <path d="m6 6 12 12M18 6 6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
@@ -271,7 +239,7 @@ function Navbar() {
         overlay inside the 80px tall header.
       */}
       {menuOpen && (
-        <div className="lg:hidden">
+        <div>
           <div
             aria-hidden="true"
             onClick={closeMenu}

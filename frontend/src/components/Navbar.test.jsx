@@ -63,6 +63,9 @@ describe("mobile navigation drawer", () => {
     ).toBe("true")
     expect(drawer().getByRole("link", { name: "Resume AI Lab" })).toBeTruthy()
     expect(drawer().getByRole("link", { name: "Settings" })).toBeTruthy()
+    // The complete menu must remain available at desktop breakpoints too.
+    expect(trigger.className).not.toContain("lg:hidden")
+    expect(document.getElementById("primary-navigation-drawer").parentElement.className).not.toContain("lg:hidden")
   })
 
   it("closes on Escape and returns focus to the trigger", () => {

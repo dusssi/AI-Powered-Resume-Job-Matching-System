@@ -129,7 +129,7 @@ function calculateFitScale(viewport) {
   const height = bounds.height || viewport.clientHeight
   if (!width || !height) return 0.75
   return Math.max(
-    0.3,
+    0.1,
     Math.min(1, (width - 32) / A4_WIDTH_PX, (height - 32) / A4_HEIGHT_PX),
   )
 }
