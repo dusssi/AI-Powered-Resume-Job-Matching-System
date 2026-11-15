@@ -117,8 +117,10 @@ export async function createCopilotConversation(title = "New conversation") {
   })
 }
 
-export async function getCopilotConversation(conversationId) {
-  return copilotRequest(`/copilot/conversations/${conversationId}`)
+export async function getCopilotConversation(conversationId, { limit = 50, beforeId = null } = {}) {
+  const params = new URLSearchParams({ limit: String(limit) })
+  if (beforeId) params.set("before_id", String(beforeId))
+  return copilotRequest(`/copilot/conversations/${conversationId}?${params.toString()}`)
 }
 
 export async function deleteCopilotConversation(conversationId) {

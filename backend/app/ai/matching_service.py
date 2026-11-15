@@ -1,10 +1,12 @@
 from sentence_transformers import util
 
+from ..services.scoring import (  # noqa: F401 - re-exported for existing callers
+    FORMULA,
+    SEMANTIC_WEIGHT,
+    SKILL_WEIGHT,
+    calculate_hybrid_score,
+)
 from .embedding_service import generate_embedding
-
-
-SEMANTIC_WEIGHT = 0.70
-SKILL_WEIGHT = 0.30
 
 
 def calculate_similarity(text1: str, text2: str) -> float:
@@ -67,20 +69,3 @@ def calculate_skill_match(
     )
 
     return (resume_coverage + job_coverage) / 2
-
-
-def calculate_hybrid_score(
-    semantic_score: float,
-    skill_score: float,
-) -> float:
-    """
-    Combine semantic similarity and skill compatibility
-    into a single hybrid score. Semantic input is cosine similarity
-    (which can be negative); skill compatibility is a [0, 1] proportion.
-    The original values and 70/30 weights are intentionally preserved.
-    """
-
-    return (
-        SEMANTIC_WEIGHT * semantic_score
-        + SKILL_WEIGHT * skill_score
-    )

@@ -109,7 +109,7 @@ describe("API client", () => {
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
       "/api/copilot/conversations",
       "/api/copilot/conversations",
-      "/api/copilot/conversations/7",
+      "/api/copilot/conversations/7?limit=50",
       "/api/copilot/chat",
       "/api/copilot/conversations/7",
     ])
