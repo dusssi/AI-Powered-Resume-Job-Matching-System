@@ -14,7 +14,8 @@ import { displayOption } from "../utils/profileForms"
 const sections = [
   ["basics", "The essentials"], ["preferences", "Job preferences"],
   ["education", "Education"], ["experience", "Experience"],
-  ["projects", "Projects"], ["certifications", "Certifications"],
+  ["leadership", "Leadership"], ["projects", "Projects"],
+  ["certifications", "Certifications"], ["languages", "Languages"],
   ["skills", "Skills"],
 ]
 
@@ -203,7 +204,7 @@ function CandidateProfile() {
                 onSave={(body) => onMutate(() => saveProfileBasics(body), "Basics saved.")} />
               <PreferencesForm profile={profile} options={options} busy={busy}
                 onSave={(body) => onMutate(() => saveJobPreferences(body), "Preferences saved.")} />
-              {(["education", "experience", "projects", "certifications"]).map((collection, index) => (
+              {(["education", "experience", "leadership", "projects", "certifications", "languages"]).map((collection, index) => (
                 <CollectionSection key={collection} collection={collection}
                   items={profile?.[collection] ?? []} options={options} busy={busy}
                   number={String(index + 3).padStart(2, "0")} onMutate={onMutate} />

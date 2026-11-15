@@ -149,6 +149,13 @@ EXPECTED_PROFILE_OPERATIONS = {
     ("post", "/profile/me/certifications"),
     ("patch", "/profile/me/certifications/{item_id}"),
     ("delete", "/profile/me/certifications/{item_id}"),
+    # Leadership and languages collections (2026-11-15).
+    ("post", "/profile/me/leadership"),
+    ("patch", "/profile/me/leadership/{item_id}"),
+    ("delete", "/profile/me/leadership/{item_id}"),
+    ("post", "/profile/me/languages"),
+    ("patch", "/profile/me/languages/{item_id}"),
+    ("delete", "/profile/me/languages/{item_id}"),
 }
 
 # The pre-existing MVP surface that must keep working after integration.
@@ -186,8 +193,16 @@ RESUME_VERSION_OPERATIONS = {
     ("post", "/resume-versions/preview"),
     ("get", "/resume-versions"),
     ("post", "/resume-versions"),
+    ("put", "/resume-versions/{version_id}"),
+    ("delete", "/resume-versions/{version_id}"),
     ("post", "/resume-versions/{version_id}/approve"),
     ("get", "/resume-versions/{version_id}/export/{export_format}"),
+    ("get", "/resume-versions/{version_id}/preview.pdf"),
+    ("post", "/resume-versions/preview.pdf"),
+    ("post", "/resume-versions/analyze-jd"),
+    ("post", "/resume-versions/skill-gap"),
+    ("get", "/resume-versions/evidence"),
+    ("post", "/resume-versions/{version_id}/restore"),
 }
 APPLICATION_OPERATIONS = {
     ("get", "/applications/available-jobs"),
@@ -349,12 +364,12 @@ def test_profile_surface_matches_the_approved_contract_exactly():
     }
     profile_paths = {path for _method, path in profile_operations}
 
-    # 17 PR 2A operations + 7 PR 2B skill operations.
+    # 17 PR 2A operations + 6 leadership/language operations + 7 PR 2B skill operations.
     assert profile_operations == (
         EXPECTED_PROFILE_OPERATIONS | PR_2B_SKILL_OPERATIONS
     )
-    assert len(profile_operations) == 24
-    assert len(profile_paths) == 15
+    assert len(profile_operations) == 30
+    assert len(profile_paths) == 19
 
 
 # --- Representative authenticated profile behaviour ------------------------

@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  analyzeJobDescription,
+  analyzeSkillGap,
+  getResumeEvidence,
+  restoreResumeVersion,
   approveResumeVersion,
   createApplication,
   listResumeVersions,
@@ -262,5 +266,45 @@ describe("API client", () => {
     await expect(previewVersionPdf(9)).rejects.toMatchObject({
       message: "The protected sections cannot fit on a single A4 page.",
     })
+  })
+})
+
+describe("resume AI lab intelligence endpoints", () => {
+  it("posts analyze-jd, skill-gap, reads evidence and restores versions", async () => {
+    fetchMock.mockResolvedValue(reply({ status: "ok" }))
+
+    await analyzeJobDescription({ sourceResumeId: "7", jobDescription: "A long enough job description for analysis." })
+    await analyzeSkillGap({
+      sourceResumeId: "7",
+      requiredSkills: ["python"],
+      preferredSkills: [],
+      contextualSkills: [],
+    })
+    await analyzeSkillGap({ sourceResumeId: "7", jobDescription: "A long enough job description for analysis." })
+    await getResumeEvidence({ sourceResumeId: "7" })
+    await restoreResumeVersion(4)
+
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, init.method ?? "GET"])).toEqual([
+      ["/api/resume-versions/analyze-jd", "POST"],
+      ["/api/resume-versions/skill-gap", "POST"],
+      ["/api/resume-versions/skill-gap", "POST"],
+      ["/api/resume-versions/evidence?source_resume_id=7", "GET"],
+      ["/api/resume-versions/4/restore", "POST"],
+    ])
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      source_resume_id: 7,
+      job_description: "A long enough job description for analysis.",
+    })
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+      source_resume_id: 7,
+      required_skills: ["python"],
+      preferred_skills: [],
+      contextual_skills: [],
+    })
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({
+      source_resume_id: 7,
+      job_description: "A long enough job description for analysis.",
+    })
+    expect(fetchMock.mock.calls.every(([, init]) => init.headers.Authorization === "Bearer test-jwt")).toBe(true)
   })
 })

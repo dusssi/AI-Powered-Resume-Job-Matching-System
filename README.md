@@ -110,7 +110,7 @@ The dashboard displays:
 
 ## Candidate Profile
 
-* Structured profile (basics, preferences, education, experience, projects, certifications, skills)
+* Structured profile (basics, preferences, education, experience, leadership, projects, certifications, languages, skills)
 * Server-calculated completeness score (ceiling 83%; the UI never recalculates it)
 * Manual skills with server-controlled provenance (`candidate`)
 * Read-only resume skill suggestions, confirmed explicitly and atomically (`resume_confirmed`)
@@ -134,8 +134,15 @@ The dashboard displays:
 
 * Source-grounded resume drafts from an uploaded resume and a pasted job description
 * Deterministic assembly of exact source lines — no invented skills, employers, dates, metrics or achievements
-* Original-vs-proposed comparison, per-item factual warnings, editable items, named versions, approval gate
-* Three templates and validated DOCX/PDF export (export requires approval)
+* Structured, editable job-description analysis (title, company, location, experience, responsibilities,
+  required/preferred/contextual skill classification) — no LLM involved
+* Three-category, evidence-based skill gap: verified matching / missing required / preferred not established,
+  with per-skill evidence and first-party learning actions
+* Unified evidence inventory with provenance; required-but-missing information is flagged, conflicts are
+  reported but never auto-resolved
+* Original-vs-proposed comparison, per-item factual warnings, named versions, enforced approval gate,
+  restore-any-version-as-draft
+* Three templates and validated one-page A4 DOCX/PDF export (export requires approval)
 * See [`docs/resume-ai-lab.md`](docs/resume-ai-lab.md)
 
 ## Career Copilot
@@ -168,7 +175,7 @@ The dashboard displays:
 | [`docs/resume-template-reference.md`](docs/resume-template-reference.md) | Single-page reference resume template — measured spec, A4 adaptation, one-page policy, parity plan |
 | [`docs/career-copilot.md`](docs/career-copilot.md) | Career Copilot — proposed contract (no earlier PRD existed) |
 | [`docs/audit-resume-ai-lab-copilot.md`](docs/audit-resume-ai-lab-copilot.md) | Audit: baseline, requirement matrices, findings, phased plan |
-| [`docs/implementation-status.md`](docs/implementation-status.md) | Six-phase delivery status, verification evidence and open items |
+| [`docs/implementation-status.md`](docs/implementation-status.md) | Delivery status (six-phase release and Resume AI Lab completion A–K), verification evidence and open items |
 | [`docs/postgresql-provisioning.md`](docs/postgresql-provisioning.md) | PostgreSQL provisioning, migration workflow, backup and recovery runbook |
 | [`docs/phase4-skill-gap-learning.md`](docs/phase4-skill-gap-learning.md) | Skill gap + learning recommendations |
 | [`docs/phase3-profile-frontend.md`](docs/phase3-profile-frontend.md) | Candidate Profile frontend |
@@ -775,12 +782,12 @@ Full contracts live in the linked documents.
 
 | Group | Routes |
 | --- | --- |
-| Candidate Profile | `GET /profile/options`; `GET, PUT /profile/me`; `GET, PUT /profile/me/preferences`; `POST, PATCH, DELETE` on `/profile/me/education`, `/profile/me/experience`, `/profile/me/projects`, `/profile/me/certifications`; `GET, POST /profile/me/skills`; `GET, PATCH, DELETE /profile/me/skills/{id}`; `GET /profile/me/skill-suggestions`; `POST /profile/me/skills/from-resume` |
+| Candidate Profile | `GET /profile/options`; `GET, PUT /profile/me`; `GET, PUT /profile/me/preferences`; `POST, PATCH, DELETE` on `/profile/me/education`, `/profile/me/experience`, `/profile/me/leadership`, `/profile/me/projects`, `/profile/me/certifications`, `/profile/me/languages`; `GET, POST /profile/me/skills`; `GET, PATCH, DELETE /profile/me/skills/{id}`; `GET /profile/me/skill-suggestions`; `POST /profile/me/skills/from-resume` |
 | Skill Gap | `GET /jobs/skill-gap/{resume_id}?job_external_id=…` |
 | Job Details | `GET /jobs/{external_id}/details?resume_id=…` |
 | Learning | `POST /learning/recommendations`; `GET, POST /learning/items`; `PATCH, DELETE /learning/items/{id}` |
 | ATS Analysis | `POST /ats/analyze` |
-| Resume AI Lab | `POST /resume-versions/preview`; `GET /resume-versions?source_resume_id=…`; `POST /resume-versions`; `POST /resume-versions/{id}/approve`; `GET /resume-versions/{id}/export/{docx,pdf}` |
+| Resume AI Lab | `POST /resume-versions/preview`; `POST /resume-versions/preview.pdf`; `GET /resume-versions/{id}/preview.pdf`; `GET /resume-versions?source_resume_id=…`; `POST /resume-versions`; `PUT, DELETE /resume-versions/{id}`; `POST /resume-versions/{id}/approve`; `POST /resume-versions/{id}/restore`; `POST /resume-versions/analyze-jd`; `POST /resume-versions/skill-gap`; `GET /resume-versions/evidence?source_resume_id=…`; `GET /resume-versions/{id}/export/{docx,pdf}` |
 | Career Copilot | `POST, GET /copilot/conversations`; `GET, DELETE /copilot/conversations/{id}`; `POST /copilot/chat` |
 | Applications | `GET /applications/available-jobs`; `GET, POST /applications`; `PATCH /applications/{id}` |
 | Recruiter | `GET, POST /recruiter/jobs`; `GET, PATCH, DELETE /recruiter/jobs/{id}`; `GET /recruiter/candidates`; `GET /recruiter/jobs/{id}/candidates`; `GET /recruiter/candidates/{id}`; `GET /recruiter/jobs/{id}/shortlist`; `POST, DELETE /recruiter/jobs/{id}/shortlist/{candidate_id}`; `GET /recruiter/applications`; `PATCH /recruiter/applications/{id}` |

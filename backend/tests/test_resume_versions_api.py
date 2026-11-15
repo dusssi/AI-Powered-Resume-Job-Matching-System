@@ -301,7 +301,7 @@ def test_unsupported_claim_cannot_be_approved_and_recruiter_is_denied():
     preview = _preview(user, resume_id).json()
     sections = _editable_sections(preview["sections"])
     for section in sections:
-        if section["heading"].casefold() == "experience":
+        if section["heading"].casefold() == "work experience":
             section["items"][0]["text"] = "Invented award-winning executive."
     saved = client.post(
         "/resume-versions",

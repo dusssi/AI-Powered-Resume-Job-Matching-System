@@ -126,9 +126,9 @@ def test_profile_mode_needs_no_job_description_and_grounds_in_records():
     body = response.json()
     assert body["input_mode"] == "profile"
     headings = [section["heading"] for section in body["sections"]]
-    assert headings[0] == "Education"
-    assert "Professional Summary" in headings
-    assert "Skills & Interests" in headings
+    assert headings[0] == "EDUCATION"
+    assert "PROFESSIONAL SUMMARY" in headings
+    assert "SKILLS & INTERESTS" in headings
     evidence = body["sections"][0]["items"][0]["evidence"][0]
     assert evidence["source_type"] == "profile"
     assert body["summary"]["status"] == "grounded"
@@ -182,7 +182,7 @@ def test_draft_can_be_edited_and_the_approval_gate_still_applies():
         {"heading": section["heading"], "items": [{"text": item["text"]} for item in section["items"]]}
         for section in saved["content"]["sections"]
     ]
-    summary = next(section for section in sections if section["heading"] == "Professional Summary")
+    summary = next(section for section in sections if section["heading"] == "PROFESSIONAL SUMMARY")
     summary["items"][0]["text"] = "Backend engineer using Python and SQL."
 
     updated = client.put(
@@ -197,7 +197,7 @@ def test_draft_can_be_edited_and_the_approval_gate_still_applies():
     summary_item = next(
         item
         for section in updated.json()["content"]["sections"]
-        if section["heading"] == "Professional Summary"
+        if section["heading"] == "PROFESSIONAL SUMMARY"
         for item in section["items"]
     )
     assert summary_item["support_status"] == "profile_match"
@@ -289,7 +289,7 @@ def test_other_candidates_cannot_edit_delete_or_preview_a_version():
     resume_id = _resume(owner)
     saved = _save(owner, resume_id, _preview(owner, resume_id, input_mode="profile").json()).json()
     version_id = saved["id"]
-    sections = [{"heading": "Education", "items": [{"text": "Example Institute"}]}]
+    sections = [{"heading": "EDUCATION", "items": [{"text": "Example Institute"}]}]
 
     assert client.put(
         f"/resume-versions/{version_id}",

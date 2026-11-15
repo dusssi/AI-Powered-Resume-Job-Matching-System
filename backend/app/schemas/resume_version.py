@@ -1,6 +1,6 @@
 """Request/response schemas for source-grounded resume versions."""
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -43,6 +43,66 @@ class ResumeDraftRequest(BaseModel):
         if self.input_mode == "target_role" and not (self.target_role or self.target_domain):
             raise ValueError("Provide a target role or a target domain.")
         return self
+
+
+class JobAnalysisRequest(BaseModel):
+    """Structured analysis of a pasted or matched job description."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source_resume_id: int = Field(gt=0)
+    job_description: str | None = Field(default=None, min_length=30, max_length=20_000)
+    external_job_id: str | None = Field(default=None, min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def validate_source(self):
+        has_job = self.job_description is not None or self.external_job_id is not None
+        if not has_job:
+            raise ValueError("Provide a job description or a matched job ID.")
+        if self.job_description is not None and self.external_job_id is not None:
+            raise ValueError("Provide exactly one pasted job description or matched job ID.")
+        return self
+
+
+class SkillListMixin(BaseModel):
+    required_skills: list[Annotated[str, Field(max_length=80)]] | None = Field(default=None, max_length=40)
+    preferred_skills: list[Annotated[str, Field(max_length=80)]] | None = Field(default=None, max_length=40)
+    contextual_skills: list[Annotated[str, Field(max_length=80)]] | None = Field(default=None, max_length=40)
+
+
+class SkillGapAnalysisRequest(SkillListMixin):
+    """Three-category evidence-based gap analysis for a job description.
+
+    Either supply the job description / matched job ID (the server analyses
+    it with the controlled vocabulary), or supply candidate-edited
+    ``required_skills`` / ``preferred_skills`` / ``contextual_skills`` lists
+    coming from the review step of the JD analysis; explicit lists win over
+    re-analysis, which keeps the candidate's corrections authoritative.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    source_resume_id: int = Field(gt=0)
+    job_description: str | None = Field(default=None, min_length=30, max_length=20_000)
+    external_job_id: str | None = Field(default=None, min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def validate_source(self):
+        explicit = any(
+            value is not None
+            for value in (self.required_skills, self.preferred_skills, self.contextual_skills)
+        )
+        has_job = self.job_description is not None or self.external_job_id is not None
+        if explicit and self.job_description is not None and self.external_job_id is not None:
+            raise ValueError("Provide exactly one pasted job description or matched job ID.")
+        if not explicit and not has_job:
+            raise ValueError(
+                "Provide a job description, a matched job ID, or explicit edited skill lists."
+            )
+        if self.job_description is not None and self.external_job_id is not None:
+            raise ValueError("Provide exactly one pasted job description or matched job ID.")
+        return self
+
 
 
 class DraftItem(BaseModel):

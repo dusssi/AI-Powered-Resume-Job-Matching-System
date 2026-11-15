@@ -89,3 +89,54 @@ Test growth across the delivery: backend 518 → 572, frontend 288 → 299.
 * No fabricated facts or scores: every rendered claim is traceable to profile/resume evidence, and match
   scores are described as compatibility signals.
 * No heavyweight ML dependency was added; optional NLP imports degrade gracefully.
+
+# Implementation status — Resume AI Lab completion phases A–K (2026-11-15)
+
+Branch `arena/53b51ab7-ai-powered-resume-job-matching` (base `develop@1af7ccc`).
+Every claim below was executed in this workspace; nothing is claimed green without a run.
+
+## Scope delivered
+
+| Phase | Scope | Result |
+| --- | --- | --- |
+| A | Unified evidence model (`GET /resume-versions/evidence`) — provenance for profile, resumes,
+      projects, certifications, experience, leadership, languages; required-missing flags; conflicts
+      reported, never resolved. Leadership + languages added as first-class profile collections
+      (models, schemas, API, UI, additive migration `20261115_profile_leadership_languages.sql`) | done, tested |
+| B | JD intelligence — `services/jd_analysis.py`: structured title/company/location/experience detection,
+      required/preferred/contextual skill classification by section, responsibilities, education requirements,
+      confidence notes; exposed as `POST /resume-versions/analyze-jd` | done, tested |
+| C | Genuine tailoring — per-item `priority`/`why` from target-term overlap, canonical section order for
+      profile/target-role drafts, disclosed exact-duplicate collapsing (`dedup_report`, experience/leadership/projects only);
+      `target_terms` wired into `document_from_profile` | done, tested |
+| D | Mandatory PROFESSIONAL SUMMARY enforced (deterministic, fact-grounded, needs-input gate); draft headings now use the canonical template vocabulary | done, tested |
+| E | Three-category, evidence-based skill gap — `POST /resume-versions/skill-gap`; candidate-reviewed lists win; categories `verified_matching` / `missing_required` / `preferred_not_established` (+ contextual); per-item evidence, suggested actions, `verification_note` | done, tested |
+| F | Reference template A4 parity — draft headings normalised to the canonical sections; preview = download unchanged | done, tested |
+| G | Editor/versions — draft `PUT`/`DELETE` (approved versions immutable); `POST /resume-versions/{id}/restore` creates a new draft with a `content.restored_from` audit trail; **approval confirmation enforced** (`422 needs_confirmation` without `confirm_reviewed_statements: true`) | done, tested |
+| H | PDF/DOCX parity — unchanged renderer; export gates untouched; approval gate mirrored in the frontend | done |
+| I | UX workflow — Resume AI Lab: JD analysis panel with editable required/preferred/contextual lists,
+      skill-gap report with evidence/learning actions, evidence-inventory toggle, restore buttons, per-item
+      priority/why display, dedup-report disclosure. Candidate Profile: Leadership + Languages sections with
+      full CRUD UI | done, tested |
+| J | Tests — backend 602 → **625 passed / 6 skipped**; frontend 299 → **311 passed**; lint clean; build OK | done |
+| K | Docs — `resume-ai-lab.md` rewritten to the as-built contract; audit status update; this file | done |
+
+## Verification evidence (final run)
+
+```sh
+python -m pytest            # 625 passed, 6 skipped, 1 warning
+cd frontend && npm test     # 42 files / 311 tests passed
+npm run lint                # clean
+npm run build               # built OK (one >500 kB chunk warning)
+```
+
+PostgreSQL migration `20261115_profile_leadership_languages.sql` is additive (two new tables,
+`profile_leadership` / `profile_languages`, FKs with ON DELETE CASCADE, unique language per profile);
+regenerated `backend/migrations/000_baseline_core.sql` includes all 19 tables. It has **not** been applied to a
+live PostgreSQL instance in this workspace (no PostgreSQL service here); apply the additive migration before deploying.
+
+## Open items
+
+* AL-07 (score placement), AL-08 (capability banner), AL-09 (structural export assertions) — unchanged, still open.
+* X-01 multi-domain job discovery — separate PR (per audit).
+* Live provider calls / browser E2E — not verified (no outbound LLM access; no browser automation).

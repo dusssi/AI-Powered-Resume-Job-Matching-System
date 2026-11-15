@@ -6,6 +6,8 @@ from .profile import (
     ProfileCertification,
     ProfileEducation,
     ProfileExperience,
+    ProfileLanguage,
+    ProfileLeadership,
     ProfileProject,
     ProfileSkill,
 )
@@ -26,6 +28,8 @@ __all__ = [
     "ProfileSkill",
     "ProfileProject",
     "ProfileCertification",
+    "ProfileLeadership",
+    "ProfileLanguage",
     "MatchedJob",
     "JobPosting",
     "Shortlist",

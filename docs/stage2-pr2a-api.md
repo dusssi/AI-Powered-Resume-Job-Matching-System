@@ -43,6 +43,12 @@ Paths follow the approved `/profile/me` convention.
 | POST | `/profile/me/certifications` | `CertificationIn` → `CertificationOut` | `201` |
 | PATCH | `/profile/me/certifications/{id}` | `CertificationPatch` → `CertificationOut` | uniform `404` |
 | DELETE | `/profile/me/certifications/{id}` | → `204` | uniform `404` |
+| POST | `/profile/me/leadership` | `LeadershipIn` → `LeadershipOut` | `201` (added 2026-11-15) |
+| PATCH | `/profile/me/leadership/{id}` | `LeadershipPatch` → `LeadershipOut` | uniform `404` |
+| DELETE | `/profile/me/leadership/{id}` | → `204` | uniform `404` |
+| POST | `/profile/me/languages` | `LanguageIn` → `LanguageOut` | `201`; `409` on duplicate (unique per profile) |
+| PATCH | `/profile/me/languages/{id}` | `LanguagePatch` → `LanguageOut` | uniform `404`; `409` on duplicate |
+| DELETE | `/profile/me/languages/{id}` | → `204` | uniform `404` |
 
 There are **no** per-collection `GET` list / `GET {id}` routes: collections are
 read via `GET /profile/me`, whose `ProfileOut` embeds every child array.
@@ -56,9 +62,9 @@ Returns the enum vocabularies (sourced from the Stage 1 enums) and the
 relevant limits (sourced from the Stage 1 constants) for the profile form:
 
 - `domains`, `work_modes`, `experience_levels`, `employment_types`,
-  `skill_categories`, `skill_proficiencies`
+  `skill_categories`, `skill_proficiencies`, `language_proficiencies`
 - `limits`: `max_education`, `max_experience`, `max_projects`,
-  `max_certifications`, `max_preferred_roles`, `max_preferred_locations`,
+  `max_certifications`, `max_leadership`, `max_languages`, `max_preferred_roles`, `max_preferred_locations`,
   `max_project_skills`, `skill_name_max`, `url_max`.
 
 ## Ownership & the uniform 404 (resolved item)

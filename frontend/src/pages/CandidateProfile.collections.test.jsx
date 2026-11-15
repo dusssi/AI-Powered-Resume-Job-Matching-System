@@ -43,6 +43,19 @@ const cases = [
       issue_date: null, expiry_date: null, credential_id: null, credential_url: null },
     editLabel: "Issuing organization", editValue: "Acme", editField: "issuing_organization",
   },
+  {
+    collection: "leadership", title: "Leadership", singular: "leadership entry",
+    create: [["Role or activity", "Tech Lead"], ["Organization", "Coding Club"]],
+    created: { id: 11, title: "Tech Lead", organization: "Coding Club",
+      start_date: null, end_date: null, is_current: false, description: null, sort_order: 0 },
+    editLabel: "What did you do?", editValue: "Led workshops", editField: "description",
+  },
+  {
+    collection: "languages", title: "Languages", singular: "language",
+    create: [["Language", "English"], ["Proficiency", "fluent"]],
+    created: { id: 11, language: "English", proficiency: "fluent" },
+    editLabel: "Proficiency", editValue: "native", editField: "proficiency",
+  },
 ]
 
 beforeEach(() => {
@@ -80,19 +93,23 @@ describe("profile collection editors", () => {
     fireEvent.click(form.getByRole("button", { name: `Save ${singular}` }))
     await waitFor(() => expect(api.createProfileEntry).toHaveBeenCalledWith(collection,
       expect.objectContaining(Object.fromEntries(create.map(([label, value]) => [
-        label === "Institution" ? "institution" : label === "Employment type" ? "employment_type"
-          : label === "Company" ? "company" : label === "Job title" ? "title"
-            : label === "Start date" ? "start_date" : "name", value,
+        {
+          Institution: "institution", "Employment type": "employment_type", Company: "company",
+          "Job title": "title", "Start date": "start_date", "Role or activity": "title",
+          Organization: "organization", Language: "language", Proficiency: "proficiency",
+        }[label] ?? "name", value,
       ])))))
     expect(api.createProfileEntry.mock.calls[0][1]).not.toHaveProperty("id")
     expect(api.createProfileEntry.mock.calls[0][1]).not.toHaveProperty("completeness")
 
     const itemTitle = collection === "experience" ? "Engineer at Acme"
-      : collection === "education" ? "North University" : created.name
+      : collection === "education" ? "North University"
+      : collection === "leadership" ? "Tech Lead · Coding Club"
+      : collection === "languages" ? "English" : created.name
     const editButton = await section.findByRole("button", { name: `Edit ${singular}: ${itemTitle}` })
     fireEvent.click(editButton)
     const editForm = within(section.getByRole("form", { name: `Edit ${singular}` }))
-    fireEvent.change(editForm.getByLabelText(editLabel), { target: { value: editValue } })
+    fireEvent.change(editForm.getByLabelText(new RegExp(editLabel)), { target: { value: editValue } })
     fireEvent.click(editForm.getByRole("button", { name: "Save changes" }))
     await waitFor(() => expect(api.updateProfileEntry).toHaveBeenCalledWith(collection, 11,
       { [editField]: editValue }))

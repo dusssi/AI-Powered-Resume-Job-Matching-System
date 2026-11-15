@@ -248,6 +248,33 @@ CREATE TABLE IF NOT EXISTS profile_experience (
 );
 CREATE INDEX IF NOT EXISTS ix_profile_experience_profile_id ON profile_experience (profile_id);
 
+CREATE TABLE IF NOT EXISTS profile_languages (
+	id SERIAL NOT NULL,
+	profile_id INTEGER NOT NULL,
+	language VARCHAR(80) NOT NULL,
+	normalized_name VARCHAR(80) NOT NULL,
+	proficiency VARCHAR(20) NOT NULL,
+	PRIMARY KEY (id),
+	CONSTRAINT uq_profile_languages_profile_normalized_name UNIQUE (profile_id, normalized_name),
+	FOREIGN KEY(profile_id) REFERENCES candidate_profiles (id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS ix_profile_languages_profile_id ON profile_languages (profile_id);
+
+CREATE TABLE IF NOT EXISTS profile_leadership (
+	id SERIAL NOT NULL,
+	profile_id INTEGER NOT NULL,
+	title VARCHAR(200) NOT NULL,
+	organization VARCHAR(200),
+	start_date DATE,
+	end_date DATE,
+	is_current BOOLEAN NOT NULL,
+	description TEXT,
+	sort_order INTEGER NOT NULL,
+	PRIMARY KEY (id),
+	FOREIGN KEY(profile_id) REFERENCES candidate_profiles (id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS ix_profile_leadership_profile_id ON profile_leadership (profile_id);
+
 CREATE TABLE IF NOT EXISTS profile_projects (
 	id SERIAL NOT NULL,
 	profile_id INTEGER NOT NULL,

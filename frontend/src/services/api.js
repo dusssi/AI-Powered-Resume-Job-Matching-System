@@ -10,6 +10,11 @@ import { notifySessionExpired } from "./authService"
 function describeError(data, fallback, status) {
   const detail = data && data.detail
   if (typeof detail === "string" && detail.trim()) return detail
+  if (detail && typeof detail === "object" && !Array.isArray(detail)) {
+    // FastAPI sometimes returns a structured detail, e.g. {status, message}
+    if (typeof detail.message === "string" && detail.message.trim()) return detail.message
+    if (typeof detail.status === "string" && detail.status.trim()) return detail.status
+  }
   if (Array.isArray(detail) && detail.length > 0) {
     const first = detail[0] || {}
     const field = Array.isArray(first.loc) ? first.loc[first.loc.length - 1] : ""
@@ -300,6 +305,68 @@ export async function approveResumeVersion(versionId, confirmReviewedStatements 
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ confirm_reviewed_statements: confirmReviewedStatements }),
+  })
+}
+
+/**
+ * Deterministic, server-side analysis of a pasted job description.
+ * Returns title/company/location/experience signals, the required/preferred/
+ * contextual skill classification and any confidence notes.
+ */
+export async function analyzeJobDescription({ sourceResumeId, jobDescription }) {
+  const token = localStorage.getItem("access_token")
+  if (!token) throw new Error("You must be logged in to analyse a job description.")
+  return resumeVersionRequest("/resume-versions/analyze-jd", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      source_resume_id: Number(sourceResumeId),
+      job_description: jobDescription,
+    }),
+  })
+}
+
+/**
+ * Evidence-based three-category skill gap. When the candidate edits the
+ * reviewed skill lists, those lists win and `requirement_source` is
+ * `candidate_reviewed`; otherwise the job description is re-analysed.
+ */
+export async function analyzeSkillGap({
+  sourceResumeId,
+  jobDescription,
+  requiredSkills,
+  preferredSkills,
+  contextualSkills,
+}) {
+  const reviewed = [requiredSkills, preferredSkills, contextualSkills].some(
+    (list) => Array.isArray(list),
+  )
+  return resumeVersionRequest("/resume-versions/skill-gap", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      source_resume_id: Number(sourceResumeId),
+      ...(reviewed
+        ? {
+            required_skills: requiredSkills ?? [],
+            preferred_skills: preferredSkills ?? [],
+            contextual_skills: contextualSkills ?? [],
+          }
+        : { job_description: jobDescription }),
+    }),
+  })
+}
+
+/** Unified evidence inventory (profile, projects, experience, certifications,
+ *  leadership, languages, resume library) with provenance and gaps. */
+export async function getResumeEvidence({ sourceResumeId }) {
+  return resumeVersionRequest(`/resume-versions/evidence?source_resume_id=${Number(sourceResumeId)}`)
+}
+
+/** Restores any saved version as a NEW draft (source stays immutable). */
+export async function restoreResumeVersion(versionId) {
+  return resumeVersionRequest(`/resume-versions/${versionId}/restore`, {
+    method: "POST",
   })
 }
 
