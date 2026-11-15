@@ -11,6 +11,8 @@ import { CheckboxField, Field, FormErrors } from "./Fields"
 function itemTitle(collection, item) {
   if (collection === "education") return item.institution
   if (collection === "experience") return `${item.title} at ${item.company}`
+  if (collection === "leadership") return `${item.title} · ${item.organization}`
+  if (collection === "languages") return item.language
   return item.name
 }
 
@@ -18,6 +20,8 @@ function itemDetail(collection, item) {
   if (collection === "education") return [item.degree, item.field_of_study].filter(Boolean).join(" · ")
   if (collection === "experience") return [item.employment_type?.replaceAll("_", " "), item.location].filter(Boolean).join(" · ")
   if (collection === "projects") return [item.role, item.url].filter(Boolean).join(" · ")
+  if (collection === "leadership") return [item.is_current ? "current" : null, item.start_date ? `${item.start_date} → ${item.end_date ?? "present"}` : null].filter(Boolean).join(" · ")
+  if (collection === "languages") return item.proficiency?.replaceAll("_", " ")
   return [item.issuing_organization, item.credential_id].filter(Boolean).join(" · ")
 }
 
@@ -54,7 +58,7 @@ function CollectionSection({ collection, items, options, busy, onMutate, number 
     setForm((previous) => ({
       ...previous,
       [field]: value,
-      ...(collection === "experience" && field === "is_current" && value ? { end_date: "" } : {}),
+      ...((collection === "experience" || collection === "leadership") && field === "is_current" && value ? { end_date: "" } : {}),
     }))
     setErrors((previous) => {
       const next = { ...previous }

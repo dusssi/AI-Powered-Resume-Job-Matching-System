@@ -110,6 +110,14 @@ class CandidateProfile(Base):
         order_by="ProfileCertification.id",
         **_CHILD_RELATIONSHIP,
     )
+    leadership: Mapped[list["ProfileLeadership"]] = relationship(
+        order_by="ProfileLeadership.sort_order, ProfileLeadership.id",
+        **_CHILD_RELATIONSHIP,
+    )
+    languages: Mapped[list["ProfileLanguage"]] = relationship(
+        order_by="ProfileLanguage.id",
+        **_CHILD_RELATIONSHIP,
+    )
 
 
 def _profile_fk() -> Mapped[int]:
@@ -265,3 +273,64 @@ class ProfileCertification(Base):
     profile: Mapped[CandidateProfile] = relationship(
         back_populates="certifications"
     )
+
+
+class ProfileLeadership(Base):
+    __tablename__ = "profile_leadership"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    profile_id: Mapped[int] = _profile_fk()
+
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    organization: Mapped[str | None] = mapped_column(String(200))
+    start_date: Mapped[date | None] = mapped_column(Date)
+    end_date: Mapped[date | None] = mapped_column(Date)
+    is_current: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False
+    )
+    description: Mapped[str | None] = mapped_column(Text)
+    sort_order: Mapped[int] = mapped_column(
+        Integer, default=0, nullable=False
+    )
+
+    profile: Mapped[CandidateProfile] = relationship(
+        back_populates="leadership"
+    )
+
+
+class ProfileLanguage(Base):
+    __tablename__ = "profile_languages"
+    __table_args__ = (
+        UniqueConstraint(
+            "profile_id",
+            "normalized_name",
+            name="uq_profile_languages_profile_normalized_name",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    profile_id: Mapped[int] = _profile_fk()
+
+    language: Mapped[str] = mapped_column(String(80), nullable=False)
+    # Always derived from ``language`` (validator + mapper event below),
+    # never set independently.
+    normalized_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    proficiency: Mapped[str] = mapped_column(String(20), nullable=False)
+
+    profile: Mapped[CandidateProfile] = relationship(
+        back_populates="languages"
+    )
+
+    @validates("language")
+    def _sync_normalized_name(self, _key, value):
+        if isinstance(value, str):
+            value = " ".join(value.split())
+            self.normalized_name = value.casefold()
+        return value
+
+
+@event.listens_for(ProfileLanguage, "before_insert")
+@event.listens_for(ProfileLanguage, "before_update")
+def _enforce_language_normalized_name(_mapper, _connection, target):
+    if target.language is not None:
+        target.normalized_name = " ".join(str(target.language).split()).casefold()

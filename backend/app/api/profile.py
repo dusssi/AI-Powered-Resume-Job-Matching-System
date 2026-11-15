@@ -43,6 +43,8 @@ from ..models.profile import (
     ProfileCertification,
     ProfileEducation,
     ProfileExperience,
+    ProfileLanguage,
+    ProfileLeadership,
     ProfileProject,
     ProfileSkill,
     _utcnow,
@@ -54,6 +56,12 @@ from ..schemas.profile import (
     CertificationPatch,
     Completeness,
     Domain,
+    LanguageIn,
+    LanguageOut,
+    LanguagePatch,
+    LeadershipIn,
+    LeadershipOut,
+    LeadershipPatch,
     EducationIn,
     EducationOut,
     EducationPatch,
@@ -65,6 +73,8 @@ from ..schemas.profile import (
     MAX_CERTIFICATIONS,
     MAX_EDUCATION,
     MAX_EXPERIENCE,
+    MAX_LANGUAGES,
+    MAX_LEADERSHIP,
     MAX_PREFERRED_LOCATIONS,
     MAX_PREFERRED_ROLES,
     MAX_PROJECTS,
@@ -85,6 +95,7 @@ from ..schemas.profile import (
     SkillProficiency,
     SkillSource,
     SkillSuggestionOut,
+    LanguageProficiency,
     URL_MAX,
     WorkMode,
     merge_patch,
@@ -268,6 +279,19 @@ def _commit_or_skill_conflict(db: Session) -> None:
         raise HTTPException(status_code=409, detail=_SKILL_CONFLICT)
 
 
+def _commit_or_language_conflict(db: Session) -> None:
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if "normalized_name" not in str(getattr(exc, "orig", exc)):
+            raise
+        raise HTTPException(
+            status_code=409,
+            detail="This language already exists in your profile.",
+        )
+
+
 def _touch(profile: CandidateProfile) -> None:
     """Refresh the parent's updated_at using the model's UTC convention."""
 
@@ -300,11 +324,14 @@ def get_options(user_id: int = Depends(get_current_user_id)):
         "employment_types": [t.value for t in EmploymentType],
         "skill_categories": [c.value for c in SkillCategory],
         "skill_proficiencies": [p.value for p in SkillProficiency],
+        "language_proficiencies": [p.value for p in LanguageProficiency],
         "limits": {
             "max_education": MAX_EDUCATION,
             "max_experience": MAX_EXPERIENCE,
             "max_projects": MAX_PROJECTS,
             "max_certifications": MAX_CERTIFICATIONS,
+            "max_leadership": MAX_LEADERSHIP,
+            "max_languages": MAX_LANGUAGES,
             "max_preferred_roles": MAX_PREFERRED_ROLES,
             "max_preferred_locations": MAX_PREFERRED_LOCATIONS,
             "max_project_skills": MAX_PROJECT_SKILLS,
@@ -783,6 +810,134 @@ def update_skill(
 def delete_skill(item_id: int, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
     profile = _profile_or_404_for_item(db, user_id)
     row = _owned_item_or_404(db, profile, ProfileSkill, item_id)
+    db.delete(row)
+    _touch(profile)
+    db.commit()
+    return None
+
+
+# ---------------------------------------------------------------------
+# Leadership experience
+# ---------------------------------------------------------------------
+
+@router.post("/me/leadership", response_model=LeadershipOut, status_code=status.HTTP_201_CREATED)
+def create_leadership(
+    body: LeadershipIn,
+    user_id: int = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    profile = _get_or_create_profile(db, user_id)
+    _enforce_cap(db, profile, ProfileLeadership, MAX_LEADERSHIP, "leadership")
+    row = ProfileLeadership(profile_id=profile.id, **body.model_dump())
+    db.add(row)
+    _touch(profile)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+@router.patch("/me/leadership/{item_id}", response_model=LeadershipOut)
+def update_leadership(
+    item_id: int,
+    body: LeadershipPatch,
+    user_id: int = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    profile = _profile_or_404_for_item(db, user_id)
+    row = _owned_item_or_404(db, profile, ProfileLeadership, item_id)
+    validated = merge_patch(body, {f: getattr(row, f) for f in LeadershipIn.model_fields})
+    _apply_model(row, validated.model_dump())
+    _touch(profile)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+@router.delete("/me/leadership/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_leadership(item_id: int, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
+    profile = _profile_or_404_for_item(db, user_id)
+    row = _owned_item_or_404(db, profile, ProfileLeadership, item_id)
+    db.delete(row)
+    _touch(profile)
+    db.commit()
+    return None
+
+
+# ---------------------------------------------------------------------
+# Languages
+# ---------------------------------------------------------------------
+
+@router.post("/me/languages", response_model=LanguageOut, status_code=status.HTTP_201_CREATED)
+def create_language(
+    body: LanguageIn,
+    user_id: int = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    profile = _get_or_create_profile(db, user_id)
+    _enforce_cap(db, profile, ProfileLanguage, MAX_LANGUAGES, "languages")
+    normalized = " ".join(body.language.split()).casefold()
+    existing = db.scalar(
+        select(ProfileLanguage.id).where(
+            ProfileLanguage.profile_id == profile.id,
+            ProfileLanguage.normalized_name == normalized,
+        )
+    )
+    if existing is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="This language already exists in your profile.",
+        )
+    row = ProfileLanguage(
+        profile_id=profile.id,
+        language=body.language,
+        normalized_name=normalized,
+        proficiency=body.proficiency.value,
+    )
+    db.add(row)
+    _touch(profile)
+    _commit_or_language_conflict(db)
+    db.refresh(row)
+    return row
+
+
+@router.patch("/me/languages/{item_id}", response_model=LanguageOut)
+def update_language(
+    item_id: int,
+    body: LanguagePatch,
+    user_id: int = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    profile = _profile_or_404_for_item(db, user_id)
+    row = _owned_item_or_404(db, profile, ProfileLanguage, item_id)
+    validated = merge_patch(body, {f: getattr(row, f) for f in LanguageIn.model_fields})
+    values = validated.model_dump()
+    if "language" in values and values["language"] is not None:
+        values["normalized_name"] = " ".join(values["language"].split()).casefold()
+        existing = db.scalar(
+            select(ProfileLanguage.id).where(
+                ProfileLanguage.profile_id == profile.id,
+                ProfileLanguage.normalized_name == values["normalized_name"],
+                ProfileLanguage.id != row.id,
+            )
+        )
+        if existing is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="This language already exists in your profile.",
+            )
+    if "proficiency" in values and values["proficiency"] is not None:
+        values["proficiency"] = values["proficiency"].value
+    _apply_model(row, values)
+    _touch(profile)
+    _commit_or_language_conflict(db)
+    db.refresh(row)
+    return row
+
+
+@router.delete("/me/languages/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_language(item_id: int, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
+    profile = _profile_or_404_for_item(db, user_id)
+    row = _owned_item_or_404(db, profile, ProfileLanguage, item_id)
     db.delete(row)
     _touch(profile)
     db.commit()

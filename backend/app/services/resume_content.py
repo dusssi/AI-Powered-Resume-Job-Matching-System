@@ -40,6 +40,44 @@ _CATEGORY_LABELS = {
 }
 
 
+
+_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9+#./-]{1,}")
+
+
+def _terms_set(terms) -> set[str]:
+    if not terms:
+        return set()
+    return {str(term).casefold() for term in terms if str(term).strip()}
+
+
+def _overlap(text: str, terms: set[str]) -> int:
+    if not terms:
+        return 0
+    tokens = {token.casefold() for token in _TOKEN_RE.findall(text)}
+    return len(tokens & terms)
+
+
+def _sort_blocks(blocks: list[list[dict]], terms: set[str], *, bullets_only: bool = True) -> list[list[dict]]:
+    """Re-rank entry blocks (primary line + its bullets) for a target.
+
+    The most relevant verified entries move first; relative order among
+    equally relevant entries is preserved. Facts are never altered.
+    """
+
+    def score(block: list[dict]) -> int:
+        return sum(_overlap(item.get("text", ""), terms) for item in block)
+
+    return sorted(blocks, key=lambda block: -score(block))
+
+
+def _rank_bullets(items: list[dict], terms: set[str]) -> list[dict]:
+    primary = [item for item in items if item.get("kind") == "primary"]
+    secondary = [item for item in items if item.get("kind") == "secondary"]
+    bullets = [item for item in items if item.get("kind") not in {"primary", "secondary"}]
+    order = {id(item): index for index, item in enumerate(bullets)}
+    bullets = sorted(bullets, key=lambda item: (-_overlap(item.get("text", ""), terms), order[id(item)]))
+    return [*primary, *secondary, *bullets]
+
 def _get(obj, key: str, default=None):
     if obj is None:
         return default
@@ -93,7 +131,15 @@ def contact_lines(profile, user=None, *, max_lines: int = 3) -> list[str]:
     return parts[:max_lines]
 
 
-def _skills_section(profile) -> dict | None:
+def _skills_section(profile, terms: set[str] | None = None) -> dict | None:
+    """Verified skills, relevant ones first within each labelled group.
+
+    Ranking is stable and only reorders evidence-backed entries; it never
+    adds, removes or invents a skill. Languages recorded on the profile are
+    rendered as a labelled line using the proficiency the candidate saved.
+    """
+
+    terms = terms or set()
     rows = list(_get(profile, "skills") or [])
     groups: dict[str, list[str]] = {}
     for row in rows:
@@ -105,20 +151,43 @@ def _skills_section(profile) -> dict | None:
         groups.setdefault(label, [])
         if name not in groups[label]:
             groups[label].append(name)
-    if not groups:
-        return None
-    order = ["Computer", "Technical", "Language", "Interests"]
-    labels = [label for label in order if label in groups] + [
-        label for label in groups if label not in order
-    ]
+    # Languages are candidate-verified profile data, not parser guesses.
+    language_rows = list(_get(profile, "languages") or [])
+    languages: list[str] = []
+    for row in language_rows:
+        language = _text(_get(row, "language"))
+        proficiency = _text(_get(row, "proficiency")).title()
+        if language:
+            languages.append(f"{language} ({proficiency})" if proficiency else language)
+
+    # A legacy category-mapped "Language" group (from profile skills) and the
+    # profile languages collection are merged into one labelled line.
+    legacy_language = groups.pop("Language", [])
+    legacy_language.extend(languages)
+    if legacy_language:
+        groups["Language"] = legacy_language
+
     items = []
-    for label in labels:
+    ordered_labels = ["Computer", "Technical", "Language", "Interests"]
+    for label in ordered_labels + [
+        label for label in groups if label not in ordered_labels
+    ]:
+        if label not in groups:
+            continue
+        ranked = sorted(
+            enumerate(groups[label]),
+            key=lambda pair: (-_overlap(pair[1], terms), pair[0]),
+        )
+        names = [name for _index, name in ranked]
+        evidence_field = "languages.language" if label == "Language" and languages else "skills.name"
         items.append({
-            "text": f"{label}: {', '.join(groups[label])}",
+            "text": f"{label}: {', '.join(names)}",
             "kind": "label",
             "label": label,
-            "evidence_field": "skills.name",
+            "evidence_field": evidence_field,
         })
+    if not items:
+        return None
     return {"key": "skills", "heading": CANONICAL_LABELS["skills"], "items": items}
 
 
@@ -151,9 +220,10 @@ def _education_section(profile) -> dict | None:
     return {"key": "education", "heading": CANONICAL_LABELS["education"], "items": items}
 
 
-def _experience_section(profile, key: str = "experience") -> dict | None:
+def _experience_section(profile, key: str = "experience", terms: set[str] | None = None) -> dict | None:
+    terms = terms or set()
     rows = list(_get(profile, "experience") or [])
-    items: list[dict] = []
+    blocks: list[list[dict]] = []
     for row in rows:
         title = _text(_get(row, "title"))
         company = _text(_get(row, "company"))
@@ -161,48 +231,96 @@ def _experience_section(profile, key: str = "experience") -> dict | None:
         if not headline:
             continue
         date_text = format_range(_get(row, "start_date"), _get(row, "end_date"))
-        items.append({
+        block = [{
             "text": headline,
             "kind": "primary",
             **({"date": date_text} if date_text else {}),
             "evidence_field": "experience.title",
-        })
+        }]
         for line in re.split(r"[\r\n]+", str(_get(row, "description") or "")):
             bullet = _text(line).lstrip("-*• ").strip()
             if bullet:
-                items.append({
+                block.append({
                     "text": bullet,
                     "kind": "bullet",
                     "evidence_field": "experience.description",
                 })
+        blocks.append(block)
+    if terms:
+        blocks = _sort_blocks(blocks, terms)
+        blocks = [_rank_bullets(block, terms) for block in blocks]
+    items = [item for block in blocks for item in block]
     if not items:
         return None
     return {"key": key, "heading": CANONICAL_LABELS[key], "items": items}
 
 
-def _projects_section(profile) -> dict | None:
+def _leadership_section(profile, terms: set[str] | None = None) -> dict | None:
+    terms = terms or set()
+    rows = list(_get(profile, "leadership") or [])
+    blocks: list[list[dict]] = []
+    for row in rows:
+        title = _text(_get(row, "title"))
+        organization = _text(_get(row, "organization"))
+        headline = ", ".join(part for part in (title, organization) if part)
+        if not headline:
+            continue
+        date_text = format_range(_get(row, "start_date"), _get(row, "end_date"))
+        block = [{
+            "text": headline,
+            "kind": "primary",
+            **({"date": date_text} if date_text else {}),
+            "evidence_field": "leadership.title",
+        }]
+        for line in re.split(r"[\r\n]+", str(_get(row, "description") or "")):
+            bullet = _text(line).lstrip("-*• ").strip()
+            if bullet:
+                block.append({
+                    "text": bullet,
+                    "kind": "bullet",
+                    "evidence_field": "leadership.description",
+                })
+        blocks.append(block)
+    if terms:
+        blocks = _sort_blocks(blocks, terms)
+        blocks = [_rank_bullets(block, terms) for block in blocks]
+    items = [item for block in blocks for item in block]
+    if not items:
+        return None
+    return {"key": "leadership", "heading": CANONICAL_LABELS["leadership"], "items": items}
+
+
+def _projects_section(profile, terms: set[str] | None = None) -> dict | None:
+    terms = terms or set()
     rows = list(_get(profile, "projects") or [])
-    items: list[dict] = []
+    blocks: list[list[dict]] = []
     for row in rows:
         name = _text(_get(row, "name"))
-        tech = _text(_get(row, "technologies")) if _get(row, "technologies") else ""
+        skill_list = list(_get(row, "skills") or [])
+        tech = ", ".join(_text(skill) for skill in skill_list if _text(skill))
         headline = f"{name} | {tech}" if name and tech else name
         if not headline:
             continue
         date_text = format_range(_get(row, "start_date"), _get(row, "end_date"), current_label="")
-        items.append({
+        block = [{
             "text": headline,
             "kind": "primary",
             **({"date": date_text} if date_text else {}),
             "evidence_field": "projects.name",
-        })
-        description = _text(_get(row, "description"))
-        if description:
-            items.append({
-                "text": description,
-                "kind": "bullet",
-                "evidence_field": "projects.description",
-            })
+        }]
+        for line in re.split(r"[\r\n]+", str(_get(row, "description") or "")):
+            bullet = _text(line).lstrip("-*• ").strip()
+            if bullet:
+                block.append({
+                    "text": bullet,
+                    "kind": "bullet",
+                    "evidence_field": "projects.description",
+                })
+        blocks.append(block)
+    if terms:
+        blocks = _sort_blocks(blocks, terms)
+        blocks = [_rank_bullets(block, terms) for block in blocks]
+    items = [item for block in blocks for item in block]
     if not items:
         return None
     return {"key": "projects", "heading": CANONICAL_LABELS["projects"], "items": items}
@@ -229,9 +347,17 @@ def document_from_profile(
     user=None,
     name: str = "",
     target_title: str = "",
+    target_terms=None,
 ) -> dict:
-    """Profile-grounded document; missing sections are simply absent."""
+    """Profile-grounded document; missing sections are simply absent.
 
+    ``target_terms`` (target-role / job-description tokens) only re-rank
+    verified content: relevant entries move earlier inside their sections and
+    relevant skills move earlier inside their labelled groups. No content is
+    added, removed or altered.
+    """
+
+    terms = _terms_set(target_terms)
     display_name = (
         _text(name)
         or _text(_get(user, "name"))
@@ -241,10 +367,11 @@ def document_from_profile(
     sections = [
         section for section in (
             _education_section(profile),
-            _experience_section(profile, "experience"),
-            _skills_section(profile),
+            _experience_section(profile, "experience", terms),
+            _leadership_section(profile, terms),
+            _skills_section(profile, terms),
             _certifications_section(profile),
-            _projects_section(profile),
+            _projects_section(profile, terms),
         ) if section
     ]
     document = {

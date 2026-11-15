@@ -80,7 +80,7 @@ describe("profile API client", () => {
     })
   })
 
-  it.each(["education", "experience", "projects", "certifications"])(
+  it.each(["education", "experience", "projects", "certifications", "leadership", "languages"])(
     "uses POST/PATCH/DELETE, not nonexistent collection GET routes, for %s",
     async (collection) => {
       fetchMock.mockResolvedValueOnce(reply({ id: 12 }, 201))

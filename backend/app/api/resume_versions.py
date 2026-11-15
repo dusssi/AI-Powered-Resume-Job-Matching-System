@@ -1,6 +1,7 @@
 """Owner-scoped preview, approval, persistence, and export of resume drafts."""
 from datetime import datetime, timezone
 from collections import Counter
+from copy import deepcopy
 from functools import lru_cache
 from io import BytesIO
 import json
@@ -25,11 +26,13 @@ from ..models.resume import Resume
 from ..models.resume_version import ResumeVersion
 from ..models.user import User
 from ..schemas.resume_version import (
+    JobAnalysisRequest,
     ResumeDraftRequest,
     ResumeVersionApprovalIn,
     ResumeVersionCreate,
     ResumeVersionOut,
     ResumeVersionUpdate,
+    SkillGapAnalysisRequest,
 )
 from ..services.auth import require_candidate
 from ..services.resume_templates import (
@@ -42,7 +45,7 @@ from ..services.resume_content import (
     document_from_profile,
     document_from_sections,
 )
-from ..services.resume_layout import canonical_key
+from ..services.resume_layout import CANONICAL_SECTIONS, canonical_key
 from ..services.resume_pdf import (
     ResumeNeedsInput,
     ResumePdfOverflow,
@@ -54,6 +57,9 @@ from ..services.resume_pdf import (
 from ..services.professional_summary import validate_llm_summary
 from ..services.resume_tailoring import preview_resume_draft, validate_draft_sections
 from ..services.resume_pdf import render_saved_version_docx
+from ..services.jd_analysis import analyze_job_description, normalized_skill_list
+from ..services.jd_skill_gap import build_jd_skill_gap
+from ..services.candidate_evidence import build_candidate_evidence
 
 router = APIRouter(prefix="/resume-versions", tags=["Resume Versions"])
 
@@ -62,25 +68,44 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
-def _preview_inputs(db: Session, user: User, payload: ResumeDraftRequest):
+def _owned_resume_and_job(
+    db: Session,
+    user: User,
+    *,
+    source_resume_id: int,
+    external_job_id: str | None = None,
+):
+    """Resolve the caller's resume and (optionally) matched job or 404."""
+
     resume = db.scalar(select(Resume).where(
-        Resume.id == payload.source_resume_id,
+        Resume.id == source_resume_id,
         Resume.user_id == user.id,
     ))
     if resume is None:
         raise HTTPException(status_code=404, detail="Source resume not found.")
 
     job = None
-    if payload.external_job_id:
+    if external_job_id:
         job = db.scalar(select(MatchedJob).where(
             MatchedJob.user_id == user.id,
             MatchedJob.resume_id == resume.id,
-            MatchedJob.external_id == payload.external_job_id,
+            MatchedJob.external_id == external_job_id,
         ))
         if job is None:
             raise HTTPException(status_code=404, detail="Matched job not found.")
+    return resume, job
+
+
+def _preview_inputs(db: Session, user: User, payload: ResumeDraftRequest):
+    resume, job = _owned_resume_and_job(
+        db,
+        user,
+        source_resume_id=payload.source_resume_id,
+        external_job_id=payload.external_job_id,
+    )
 
     title, description = _job_context(payload, job)
+    target_terms = _target_terms(description, payload)
     profile = _candidate_profile(db, user.id)
     name, contacts = _identity(profile, user)
 
@@ -114,12 +139,8 @@ def _preview_inputs(db: Session, user: User, payload: ResumeDraftRequest):
             user=user,
             name=name,
             target_title=payload.target_role or "",
+            target_terms=target_terms,
         )
-        if payload.input_mode == "target_role":
-            document = _order_for_target(
-                document,
-                target=f"{payload.target_role or ''} {payload.target_domain or ''} {description}",
-            )
         draft = _draft_from_document(document, resume)
 
     _attach_summary(
@@ -130,6 +151,7 @@ def _preview_inputs(db: Session, user: User, payload: ResumeDraftRequest):
         target=title if title != "Pasted job description" else "",
         target_role=payload.target_role or "",
     )
+    _annotate_draft(draft, set(target_terms))
     draft["input_mode"] = payload.input_mode
     draft["target"] = {
         "role": payload.target_role,
@@ -149,15 +171,7 @@ def _job_context(payload: ResumeDraftRequest, job) -> tuple[str, str]:
 
 
 def _draft_from_document(document: dict, resume: Resume) -> dict:
-    labels = {
-        "education": "Education",
-        "summary": "Summary",
-        "experience": "Work Experience",
-        "leadership": "Leadership",
-        "skills": "Skills & Interests",
-        "certifications": "Certifications",
-        "projects": "Projects",
-    }
+    labels = {key: label for key, label in CANONICAL_SECTIONS}
     sections = []
     for section in document.get("sections", []):
         items = []
@@ -196,31 +210,86 @@ def _draft_from_document(document: dict, resume: Resume) -> dict:
 
 _TARGET_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9+#.\-]{2,}")
 
+_CANONICAL_ORDER = {
+    key: index for index, (key, _label) in enumerate(CANONICAL_SECTIONS)
+}
 
-def _order_for_target(document: dict, *, target: str) -> dict:
-    terms = {token.casefold() for token in _TARGET_TOKEN_RE.findall(target)}
-    if not terms:
-        return document
 
-    def score(item: dict) -> int:
-        haystack = {token.casefold() for token in _TARGET_TOKEN_RE.findall(item.get("text", ""))}
-        return len(haystack & terms)
+def _target_terms(description: str, payload) -> list[str]:
+    text = " ".join(
+        part
+        for part in (
+            description or "",
+            getattr(payload, "target_role", None) or "",
+            getattr(payload, "target_domain", None) or "",
+        )
+        if part
+    )
+    return [token.casefold() for token in _TARGET_TOKEN_RE.findall(text)]
 
-    copied = []
-    for section in document.get("sections", []):
-        items = list(section.get("items", []))
-        if section.get("key") in {"projects", "experience"}:
-            headers = [item for item in items if item.get("kind") == "primary"]
-            bullets = [item for item in items if item.get("kind") != "primary"]
-            if headers and bullets:
-                ordered: list[dict] = []
-                for header in headers:
-                    ordered.append(header)
-                bullets.sort(key=lambda item: (-score(item), items.index(item)))
-                ordered.extend(bullets)
-                items = ordered
-        copied.append({**section, "items": items})
-    return {**document, "sections": copied}
+
+def _section_order_key(section: dict) -> int:
+    return _CANONICAL_ORDER.get(canonical_key(section.get("heading", "")), 99)
+
+
+def _annotate_draft(draft: dict, terms: set[str]) -> dict:
+    """Attach per-item reasons/priorities, enforce canonical section order
+    and drop exact-duplicate bullet lines (disclosed, never in protected
+    sections)."""
+
+    for section in draft.get("sections", []):
+        is_summary = canonical_key(section.get("heading", "")) == "summary"
+        for item in section.get("items", []):
+            text = item.get("text", "")
+            if is_summary:
+                item["priority"] = "high"
+                item["why"] = (
+                    "Mandatory, fact-grounded PROFESSIONAL SUMMARY tailored to the target."
+                )
+                continue
+            overlap = {
+                token.casefold()
+                for token in _TARGET_TOKEN_RE.findall(text)
+            } & terms
+            item["priority"] = (
+                "high" if len(overlap) >= 2 else "normal" if overlap else "low"
+            )
+            item["why"] = (
+                f"Matches {len(overlap)} target term(s): {', '.join(sorted(overlap))}"
+                if overlap
+                else "No target-term overlap; kept as supporting evidence, not removed."
+            )
+
+    sections = draft.get("sections", [])
+    sections.sort(key=_section_order_key)
+
+    # Exact-duplicate bullet lines inside experience/leadership/projects are
+    # the only repetition silently collapsed — and even here it is disclosed
+    # in ``dedup_report``. Protected sections are never touched.
+    dedup_report: list[dict] = []
+    seen: dict[str, str] = {}
+    for section in sections:
+        key = canonical_key(section.get("heading", ""))
+        if key not in {"experience", "leadership", "projects"}:
+            continue
+        kept = []
+        for item in section.get("items", []):
+            norm = " ".join(item.get("text", "").split()).casefold()
+            if norm and norm in seen:
+                if len(section.get("items", [])) > 1 and len(kept) >= 1:
+                    dedup_report.append({
+                        "section": section.get("heading", ""),
+                        "text": item.get("text", ""),
+                        "kept_in": seen[norm],
+                    })
+                    continue
+            if norm:
+                seen[norm] = section.get("heading", "")
+            kept.append(item)
+        section["items"] = kept
+    if dedup_report:
+        draft["dedup_report"] = dedup_report
+    return draft
 
 
 def _provenance(resume: Resume, payload: ResumeDraftRequest, draft: dict, job) -> dict:
@@ -263,7 +332,7 @@ def _summary_section(summary: dict) -> dict:
         if item.get("excerpt")
     ]
     return {
-        "heading": "Professional Summary",
+        "heading": "PROFESSIONAL SUMMARY",
         "items": [{
             "text": summary["text"],
             "support_status": "profile_match",
@@ -570,6 +639,18 @@ def approve_version(
     ).with_for_update())
     if version is None:
         raise HTTPException(status_code=404, detail="Resume version not found.")
+    if payload.confirm_reviewed_statements is not True:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "status": "needs_confirmation",
+                "message": (
+                    "Confirm that you reviewed every statement in this version before "
+                    "approving it. Approval is your explicit sign-off, not an "
+                    "automatic endorsement."
+                ),
+            },
+        )
     if version.approval_status == "approved":
         raise HTTPException(status_code=409, detail="This version is already approved.")
     if version.content.get("unsupported_count", 0):
@@ -952,3 +1033,220 @@ def preview_draft_pdf(
             "X-Resume-Summary-Source": str(summary.get("source", "deterministic")),
         },
     )
+
+
+# ---------------------------------------------------------------------
+# Phase A/B/E/G additions (2026-11-15): evidence, JD intelligence,
+# skill-gap classification and version restore.
+# ---------------------------------------------------------------------
+
+def _analysis_or_422(text: str, title_hint: str | None):
+    try:
+        return analyze_job_description(text, title_hint=title_hint)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def _matched_job_summary(job) -> dict | None:
+    if job is None:
+        return None
+    return {
+        "external_id": job.external_id,
+        "title": job.title,
+        "company": getattr(job, "company", None),
+        "location": getattr(job, "location", None),
+        "url": getattr(job, "url", None),
+    }
+
+
+@router.post("/analyze-jd")
+def analyze_jd(
+    payload: JobAnalysisRequest,
+    response: Response,
+    user: User = Depends(require_candidate),
+    db: Session = Depends(get_db),
+):
+    """Structured, editable analysis of a job description (Phase B).
+
+    Detects title, company, location, experience level, responsibilities,
+    education requirements, technical keywords and competencies, and
+    classifies every detected skill as required / preferred / contextual.
+    The result is reviewable and editable; edits made client-side can be
+    fed back to ``/skill-gap`` as explicit lists.
+    """
+
+    response.headers["Cache-Control"] = "no-store"
+    resume, job = _owned_resume_and_job(
+        db,
+        user,
+        source_resume_id=payload.source_resume_id,
+        external_job_id=payload.external_job_id,
+    )
+    text = payload.job_description if payload.job_description is not None else (job.description or "")
+    analysis = _analysis_or_422(text, job.title if job is not None else None)
+    return {
+        **analysis,
+        "source_resume_id": resume.id,
+        "input_mode": "matched_job" if job is not None else "pasted_job_description",
+        "external_job_id": payload.external_job_id,
+        "job": _matched_job_summary(job),
+        "editable": True,
+    }
+
+
+@router.post("/skill-gap")
+def jd_skill_gap(
+    payload: SkillGapAnalysisRequest,
+    response: Response,
+    user: User = Depends(require_candidate),
+    db: Session = Depends(get_db),
+):
+    """Three-category, evidence-based skill-gap analysis (Phase E).
+
+    Required vs preferred vs contextual skills are compared against the
+    candidate's verified evidence (profile skills and descriptions, project
+    skill tags, certifications and the uploaded resume text). Job skills are
+    never inserted into the candidate's profile or resume automatically.
+    """
+
+    response.headers["Cache-Control"] = "no-store"
+    resume, job = _owned_resume_and_job(
+        db,
+        user,
+        source_resume_id=payload.source_resume_id,
+        external_job_id=payload.external_job_id,
+    )
+    profile = _candidate_profile(db, user.id)
+
+    explicit = any(
+        value is not None
+        for value in (payload.required_skills, payload.preferred_skills, payload.contextual_skills)
+    )
+    analysis = None
+    if explicit:
+        required = normalized_skill_list(payload.required_skills)
+        preferred = [s for s in normalized_skill_list(payload.preferred_skills) if s not in required]
+        contextual = [
+            s
+            for s in normalized_skill_list(payload.contextual_skills)
+            if s not in required and s not in preferred
+        ]
+        requirement_source = "candidate_reviewed"
+    else:
+        text = payload.job_description if payload.job_description is not None else (job.description or "")
+        analysis = _analysis_or_422(text, job.title if job is not None else None)
+        required = analysis["required_skills"]
+        preferred = analysis["preferred_skills"]
+        contextual = analysis["contextual_skills"]
+        requirement_source = "job_description"
+
+    result = build_jd_skill_gap(
+        required_skills=required,
+        preferred_skills=preferred,
+        contextual_skills=contextual,
+        profile=profile,
+        resume_text=resume.extracted_text or "",
+        resume_id=resume.id,
+    )
+    return {
+        **result,
+        "requirement_source": requirement_source,
+        "source_resume_id": resume.id,
+        "job": _matched_job_summary(job),
+        "analysis": analysis,
+    }
+
+
+@router.get("/evidence")
+def candidate_evidence(
+    source_resume_id: int,
+    response: Response,
+    user: User = Depends(require_candidate),
+    db: Session = Depends(get_db),
+):
+    """Unified, provenance-carrying evidence model (Phase A).
+
+    Aggregates the immutable source resume, the saved candidate profile and
+    the caller's resume library into one model, flags required-but-missing
+    information, and reports (never resolves) conflicting facts.
+    """
+
+    response.headers["Cache-Control"] = "no-store"
+    resume, _job = _owned_resume_and_job(db, user, source_resume_id=source_resume_id)
+    profile = _candidate_profile(db, user.id)
+    resumes = list(
+        db.scalars(
+            select(Resume)
+            .where(Resume.user_id == user.id)
+            .order_by(Resume.uploaded_at.desc())
+        )
+    )
+    return build_candidate_evidence(resume=resume, profile=profile, user=user, resumes=resumes)
+
+
+@router.post(
+    "/{version_id}/restore",
+    response_model=ResumeVersionOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def restore_version(
+    version_id: int,
+    response: Response,
+    user: User = Depends(require_candidate),
+    db: Session = Depends(get_db),
+):
+    """Restore a version as a NEW draft.
+
+    Versions are immutable history, so "restore" never mutates the stored
+    version: it allocates the next version number and copies the content
+    into a fresh draft, recording ``content.restored_from`` for the audit
+    trail. The restored draft follows the normal review → approve → export
+    lifecycle.
+    """
+
+    response.headers["Cache-Control"] = "no-store"
+    source = db.scalar(
+        select(ResumeVersion).where(
+            ResumeVersion.id == version_id,
+            ResumeVersion.user_id == user.id,
+        )
+    )
+    if source is None:
+        raise HTTPException(status_code=404, detail="Resume version not found.")
+
+    db.scalar(
+        select(Resume.id)
+        .where(Resume.id == source.source_resume_id, Resume.user_id == user.id)
+        .with_for_update()
+    )
+    latest = db.scalar(
+        select(func.max(ResumeVersion.version_number)).where(
+            ResumeVersion.user_id == user.id,
+            ResumeVersion.source_resume_id == source.source_resume_id,
+        )
+    )
+    content = deepcopy(source.content) if isinstance(source.content, dict) else {}
+    content.pop("edited_at", None)
+    content["restored_from"] = {
+        "version_id": source.id,
+        "version_number": source.version_number,
+        "variant_name": source.variant_name,
+        "restored_at": _utcnow().replace(microsecond=0).isoformat() + "Z",
+    }
+    variant_name = f"Restored from v{source.version_number} · {source.variant_name}"[:80]
+    version = ResumeVersion(
+        user_id=user.id,
+        source_resume_id=source.source_resume_id,
+        version_number=(latest or 0) + 1,
+        variant_name=variant_name,
+        job_title=source.job_title,
+        job_description=source.job_description,
+        content=content,
+        approval_status="draft",
+        review_confirmed=False,
+        created_at=_utcnow(),
+    )
+    db.add(version)
+    db.commit()
+    db.refresh(version)
+    return version

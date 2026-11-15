@@ -17,6 +17,29 @@
 
 ---
 
+## 0. Status update — 2026-11-15 (this branch)
+
+Findings resolved on `arena/53b51ab7-ai-powered-resume-job-matching` (details and evidence:
+[`resume-ai-lab.md`](resume-ai-lab.md) §8–§10; tests: `backend/tests/test_resume_lab_completion.py`,
+`frontend/src/pages/ResumeAILab.test.jsx`):
+
+* **AL-01 / AL-04** — profile-grounded draft exists (`input_mode="profile"`): the document is assembled from
+  saved profile records, including a merged languages line and a verified-skills line; per-item `why` discloses
+  which evidence was used.
+* **AL-02** — all three input modes are reachable in the UI (`source_resume`, `profile`, `target_role`/`target_domain`);
+  matched jobs work server-side via `external_job_id`.
+* **AL-03** — the target role/domain is persisted on the version (`content.target`).
+* **AL-05** — `PUT`/`DELETE /resume-versions/{id}` for drafts; `POST /resume-versions/{id}/restore` copies any
+  version into a new draft (immutable history preserved).
+* **AL-06** — approval confirmation is enforced server-side: `confirm_reviewed_statements` must be `true`,
+  otherwise `422 {status: "needs_confirmation"}`.
+* **Skill-gap (PRD §skill-gap)** — new `POST /resume-versions/analyze-jd` (structured, editable JD analysis) and
+  `POST /resume-versions/skill-gap` (three categories with candidate evidence, suggested actions, `requirement_source`).
+* **Evidence model** — new `GET /resume-versions/evidence` (unified, provenance-carrying; required-missing flags;
+  conflicts reported, never resolved). Leaderships and languages are now first-class profile collections
+  (models, migration `20261115_profile_leadership_languages.sql`, API, UI).
+* **AL-07, AL-08, AL-09, X-01** — unchanged, still open (see §4).
+
 ## 1. Baseline (measured, not assumed)
 
 ### 1.1 Repository state
@@ -41,6 +64,8 @@ Because history is squashed, the authoritative requirements are the six document
 | *(none)* | **Career Copilot** | **No PRD exists** — see CP-01 |
 
 ### 1.2 Verification commands and actual results
+
+> **Update (2026-11-15, PR #67).** The current as-built verification baseline is **backend 628 passed / 6 skipped, frontend 311 passed (42 files)** (see [`implementation-status.md`](implementation-status.md)). The command outputs below are the dated snapshot from the original audit and are retained for historical accuracy.
 
 Run in this environment (Python 3.11.2, Node v22.22.3) with the repository's documented harness
 (SQLite test database, ML imports stubbed by the existing tests):

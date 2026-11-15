@@ -9,9 +9,11 @@ import {
   deleteResumeVersion,
   previewResumeDraft,
   previewResumePdf,
+  restoreResumeVersion,
   saveResumeVersion,
   updateResumeVersion,
 } from "../services/api"
+import JdAnalysisPanel from "../components/resume/JdAnalysisPanel"
 import "./ResumeAILab.css"
 
 const TEMPLATE_ID = "classic_professional"
@@ -107,6 +109,7 @@ function ResumeAILab() {
   const [tailorLoading, setTailorLoading] = useState(false)
   const [versionLoading, setVersionLoading] = useState(false)
   const [tailorError, setTailorError] = useState("")
+  const [restoringVersionId, setRestoringVersionId] = useState(null)
 
   useEffect(() => {
     let active = true
@@ -286,6 +289,19 @@ function ResumeAILab() {
     }
   }
 
+  async function handleRestore(versionId) {
+    setTailorError("")
+    setRestoringVersionId(versionId)
+    try {
+      await restoreResumeVersion(versionId)
+      setVersions(await listResumeVersions(selectedId))
+    } catch (err) {
+      setTailorError(err.message || "Could not restore this version.")
+    } finally {
+      setRestoringVersionId(null)
+    }
+  }
+
   function updateDraftItem(sectionIndex, itemIndex, value) {
     setSections((current) => current.map((section, index) => (
       index !== sectionIndex
@@ -409,6 +425,7 @@ function ResumeAILab() {
                 </label>
                 <button type="submit" disabled={!selectedId || tailorLoading || (inputMode === "source_resume" && jobDescription.trim().length < 30) || (inputMode === "target_role" && !targetRole.trim() && !targetDomain.trim())} className="min-h-11 rounded-xl bg-brand-700 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{tailorLoading ? "Preparing draft..." : "Preview draft"}</button>
               </form>
+              <JdAnalysisPanel sourceResumeId={selectedId} jobDescription={jobDescription} />
 
               {tailorError && <p role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{tailorError}</p>}
               {tailorLoading && <p role="status" className="mt-4 text-sm text-ink-600">Selecting source sections...</p>}
@@ -418,6 +435,16 @@ function ResumeAILab() {
                   {preview?.factual_warning && (
                     <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
                       <strong>Factual warning:</strong> {preview.factual_warning}
+                    </div>
+                  )}
+                  {preview?.dedup_report?.length > 0 && (
+                    <div role="status" className="rounded-xl border border-ink-200 bg-canvas p-4 text-xs text-ink-700">
+                      <strong className="text-ink-900">Duplicate lines collapsed ({preview.dedup_report.length}):</strong>
+                      <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                        {preview.dedup_report.map((entry, index) => (
+                          <li key={index}>{entry.text} <span className="text-ink-500">(kept in {entry.kept_in})</span></li>
+                        ))}
+                      </ul>
                     </div>
                   )}
                   {preview?.summary && (
@@ -463,6 +490,12 @@ function ResumeAILab() {
                                 <div key={`${section.heading}-${itemIndex}`}>
                                   <textarea aria-label={`${section.heading} draft item ${itemIndex + 1}`} value={item.text} onChange={(event) => updateDraftItem(sectionIndex, itemIndex, event.target.value)} rows={Math.min(6, Math.max(2, item.text.split("\n").length))} className="w-full rounded-lg border border-ink-200 px-3 py-2 text-sm" />
                                   <p className={`mt-1 text-xs ${isSourceBacked(item.text) ? "text-emerald-700" : "text-amber-800"}`}>{isSourceBacked(item.text) ? "Source excerpt matched; candidate verification still required." : "Factual warning: this edit no longer exactly matches the source excerpt."}</p>
+                                  {item.priority && (
+                                    <p className="mt-1 text-[11px] leading-4 text-ink-600">
+                                      <span className={`font-semibold uppercase tracking-wide ${item.priority === "high" ? "text-brand-800" : "text-ink-500"}`}>{item.priority} priority</span>
+                                      {item.why ? ` — ${item.why}` : ""}
+                                    </p>
+                                  )}
                                 </div>
                               ))}
                             </div>
@@ -492,10 +525,11 @@ function ResumeAILab() {
                           <div className="flex flex-wrap gap-2">
                             <button type="button" onClick={() => handleEdit(version)} className="rounded-lg border border-ink-300 px-3 py-2 text-sm font-medium">Edit draft</button>
                             <button type="button" onClick={() => handleApprove(version.id)} className="rounded-lg border border-ink-300 px-3 py-2 text-sm font-medium">Candidate approve</button>
+                            <button type="button" onClick={() => handleRestore(version.id)} disabled={restoringVersionId === version.id} className="rounded-lg border border-ink-300 px-3 py-2 text-sm font-medium disabled:opacity-50">{restoringVersionId === version.id ? "Restoring..." : "Restore as draft"}</button>
                             <button type="button" onClick={() => handleDelete(version.id)} className="rounded-lg border border-red-300 px-3 py-2 text-sm font-medium text-red-700">Delete draft</button>
                           </div>
                         )
-                        : <div className="flex gap-2"><button type="button" onClick={() => handleExport(version.id, "docx")} className="rounded-lg border border-ink-300 px-3 py-2 text-sm font-medium">Export DOCX</button><button type="button" onClick={() => handleExport(version.id, "pdf")} className="rounded-lg border border-ink-300 px-3 py-2 text-sm font-medium">Export PDF</button></div>}
+                        : <div className="flex flex-wrap gap-2"><button type="button" onClick={() => handleExport(version.id, "docx")} className="rounded-lg border border-ink-300 px-3 py-2 text-sm font-medium">Export DOCX</button><button type="button" onClick={() => handleExport(version.id, "pdf")} className="rounded-lg border border-ink-300 px-3 py-2 text-sm font-medium">Export PDF</button><button type="button" onClick={() => handleRestore(version.id)} disabled={restoringVersionId === version.id} className="rounded-lg border border-ink-300 px-3 py-2 text-sm font-medium disabled:opacity-50">{restoringVersionId === version.id ? "Restoring..." : "Restore as draft"}</button></div>}
                     </li>
                   ))}
                 </ul>

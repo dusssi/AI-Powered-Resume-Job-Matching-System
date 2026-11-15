@@ -101,6 +101,14 @@ class SkillSource(_FlexibleEnum):
     resume_confirmed = "resume_confirmed"
 
 
+class LanguageProficiency(_FlexibleEnum):
+    basic = "basic"
+    conversational = "conversational"
+    professional = "professional"
+    fluent = "fluent"
+    native = "native"
+
+
 # ---------------------------------------------------------------------
 # Limits
 # ---------------------------------------------------------------------
@@ -110,6 +118,8 @@ MAX_EXPERIENCE = 30
 MAX_SKILLS = 100
 MAX_PROJECTS = 30
 MAX_CERTIFICATIONS = 30
+MAX_LEADERSHIP = 20
+MAX_LANGUAGES = 20
 MAX_PREFERRED_ROLES = 10
 MAX_PREFERRED_LOCATIONS = 10
 MAX_PROJECT_SKILLS = 30
@@ -666,6 +676,66 @@ class CertificationPatch(_PatchBase):
         return self
 
 
+
+# ---------------------------------------------------------------------
+# Leadership experience and languages
+# ---------------------------------------------------------------------
+
+class LeadershipIn(_Strict):
+    title: _req(200)
+    organization: _opt(200) = None
+    start_date: date | None = None
+    end_date: date | None = None
+    is_current: bool = False
+    description: _multiline(2000) = None
+    sort_order: SortOrder = 0
+
+    @model_validator(mode="after")
+    def _dates(self):
+        _check_current(self.is_current, self.end_date)
+        _check_order(self.start_date, self.end_date)
+        return self
+
+
+class LeadershipPatch(_PatchBase):
+    _in_model = LeadershipIn
+    _non_nullable = frozenset({"title", "is_current", "sort_order"})
+    _clear_end_when = ("is_current", "end_date")
+
+    title: _req(200) | None = None
+    organization: _opt(200) = None
+    start_date: date | None = None
+    end_date: date | None = None
+    is_current: bool | None = None
+    description: _multiline(2000) = None
+    sort_order: SortOrder | None = None
+
+    @model_validator(mode="after")
+    def _dates(self):
+        fields = self.model_fields_set
+
+        if "is_current" in fields and "end_date" in fields:
+            _check_current(self.is_current, self.end_date)
+
+        if {"start_date", "end_date"} <= fields:
+            _check_order(self.start_date, self.end_date)
+
+        return self
+
+
+class LanguageIn(_Strict):
+    language: _req(80)
+    proficiency: LanguageProficiency = LanguageProficiency.professional
+
+
+class LanguagePatch(_PatchBase):
+    _in_model = LanguageIn
+    _non_nullable = frozenset({"language", "proficiency"})
+
+    language: _req(80) | None = None
+    proficiency: LanguageProficiency | None = None
+
+
 # ---------------------------------------------------------------------
 # Responses
 # ---------------------------------------------------------------------
@@ -741,6 +811,23 @@ class CertificationOut(_Out):
     credential_url: str | None
 
 
+class LeadershipOut(_Out):
+    id: int
+    title: str
+    organization: str | None
+    start_date: date | None
+    end_date: date | None
+    is_current: bool
+    description: str | None
+    sort_order: int
+
+
+class LanguageOut(_Out):
+    id: int
+    language: str
+    proficiency: LanguageProficiency
+
+
 class Completeness(BaseModel):
     percent: Annotated[int, Field(ge=0, le=100)]
     missing_sections: list[str]
@@ -774,6 +861,8 @@ class ProfileOut(_Out):
     skills: list[SkillOut]
     projects: list[ProjectOut]
     certifications: list[CertificationOut]
+    leadership: list[LeadershipOut] = Field(default_factory=list)
+    languages: list[LanguageOut] = Field(default_factory=list)
 
     completeness: Completeness | None = None
     created_at: datetime

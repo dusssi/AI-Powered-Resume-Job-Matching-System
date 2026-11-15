@@ -14,6 +14,8 @@ The former optional external-identity mapping migration has been removed. Existi
 
 `20261118_applications.sql` adds candidate-owned saved jobs and application lifecycle records. Recruiter access is limited to applications for postings owned by the authenticated recruiter. It references existing users, resumes, and postings and does not alter existing rows. Validate on an isolated PostgreSQL test database before any approved production rollout.
 
+`20261115_profile_leadership_languages.sql` adds the candidate profile's leadership experience and languages collections. It is additive (two new tables plus indexes), references `candidate_profiles` with `ON DELETE CASCADE`, and touches no existing rows. The regenerated baseline already contains these tables for fresh databases; the dated file brings existing databases forward.
+
 ## Order, ledger and the baseline (current policy)
 
 `schema_migrations` is the record of what has been applied. Use the runner, never
@@ -33,9 +35,9 @@ Order is filename order:
 2. `001_recruiter_learning_snapshots.sql` - recruiter learning snapshots.
 3. `002_greenhouse_mappings.sql` - review-only draft; apply only when Greenhouse
    import is enabled.
-4. `20261020_copilot_conversations.sql`, `20261117_resume_versions.sql`,
-   `20261118_applications.sql` - dated increments. All statements are
-   `IF NOT EXISTS`, so re-running is a no-op.
+4. `20261020_copilot_conversations.sql`, `20261115_profile_leadership_languages.sql`,
+   `20261117_resume_versions.sql`, `20261118_applications.sql` - dated increments.
+   All statements are `IF NOT EXISTS`, so re-running is a no-op.
 
 Rules: JSON columns use `json_type()` so PostgreSQL stores `JSONB`; never edit an
 applied file (the runner aborts on a checksum change) - add a dated migration;

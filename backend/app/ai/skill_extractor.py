@@ -1,9 +1,19 @@
 import re
 
-import spacy
+# spaCy (``en_core_web_sm``) is loaded lazily so that importing this module
+# — or only the controlled vocabulary — never requires the ML stack. The
+# test-suite stubs ML modules; new callers should prefer
+# :func:`match_skill_vocabulary`, which is pure regex and always available.
+_nlp = None
 
 
-nlp = spacy.load("en_core_web_sm")
+def _load_spacy():
+    global _nlp
+    if _nlp is None:
+        import spacy
+
+        _nlp = spacy.load("en_core_web_sm")
+    return _nlp
 
 
 SKILL_VOCABULARY = {
@@ -117,6 +127,30 @@ SKILL_VOCABULARY = {
 }
 
 
+_SKILL_PATTERNS = tuple(
+    (skill, re.compile(r"(?<!\w)" + re.escape(skill) + r"(?!\w)"))
+    for skill in SKILL_VOCABULARY
+)
+
+
+def match_skill_vocabulary(text: str) -> list[str]:
+    """Return the controlled-vocabulary skills present in ``text``.
+
+    Pure regex over the normalised text; no spaCy or any ML dependency.
+    """
+
+    normalized_text = re.sub(
+        r"\s+",
+        " ",
+        str(text or "").lower(),
+    )
+    return sorted(
+        skill
+        for skill, pattern in _SKILL_PATTERNS
+        if pattern.search(normalized_text)
+    )
+
+
 def extract_skills(text: str) -> list[str]:
     """
     Extract technical skills from text.
@@ -125,7 +159,7 @@ def extract_skills(text: str) -> list[str]:
     vocabulary provides domain-specific skill recognition.
     """
 
-    doc = nlp(text)
+    doc = _load_spacy()(text)
 
     normalized_text = re.sub(
         r"\s+",
@@ -135,10 +169,8 @@ def extract_skills(text: str) -> list[str]:
 
     found_skills = set()
 
-    for skill in SKILL_VOCABULARY:
-        pattern = r"(?<!\w)" + re.escape(skill) + r"(?!\w)"
-
-        if re.search(pattern, normalized_text):
+    for skill, pattern in _SKILL_PATTERNS:
+        if pattern.search(normalized_text):
             found_skills.add(skill)
 
     return sorted(found_skills)

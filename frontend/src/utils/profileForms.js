@@ -73,6 +73,27 @@ export const collectionDefinitions = {
       { name: "credential_url", label: "Credential URL", type: "url", maxLength: 500 },
     ],
   },
+  leadership: {
+    title: "Leadership", singular: "leadership entry", limitKey: "max_leadership",
+    description: "Clubs, teams, volunteering, mentoring — anywhere you led.",
+    fields: [
+      { name: "title", label: "Role or activity", required: true, maxLength: 200 },
+      { name: "organization", label: "Organization", maxLength: 200 },
+      { name: "start_date", label: "Start date", type: "date" },
+      { name: "end_date", label: "End date", type: "date" },
+      { name: "is_current", label: "I currently hold this role", type: "checkbox" },
+      { name: "description", label: "What did you do?", type: "textarea", maxLength: 2000, rows: 3 },
+      { name: "sort_order", label: "Display order", type: "number", min: 0, max: 10000, step: 1 },
+    ],
+  },
+  languages: {
+    title: "Languages", singular: "language", limitKey: "max_languages",
+    description: "The languages you work in, with your honest proficiency.",
+    fields: [
+      { name: "language", label: "Language", required: true, maxLength: 80 },
+      { name: "proficiency", label: "Proficiency", type: "select", choices: "language_proficiencies", required: true },
+    ],
+  },
 }
 
 export function displayOption(value) {
@@ -217,7 +238,7 @@ export function collectionPayload(collection, form) {
     if (required) return [name, String(value ?? "").trim()]
     return [name, optional(value)]
   }))
-  if (collection === "experience" && body.is_current) body.end_date = null
+  if ((collection === "experience" || collection === "leadership") && body.is_current) body.end_date = null
   return body
 }
 

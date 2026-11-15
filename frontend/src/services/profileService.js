@@ -128,6 +128,8 @@ const COLLECTIONS = new Set([
   "experience",
   "projects",
   "certifications",
+  "leadership",
+  "languages",
 ])
 
 function collectionPath(collection) {

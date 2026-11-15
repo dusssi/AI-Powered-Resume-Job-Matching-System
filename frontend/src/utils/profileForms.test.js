@@ -121,6 +121,50 @@ describe("strict backend profile payloads", () => {
     })
   })
 
+  it("builds leadership payloads that clear end_date while current and validate dates", () => {
+    const form = collectionFormFromItem("leadership")
+    form.title = "Tech Lead"
+    form.organization = "Coding Club"
+    form.start_date = "2025-02-01"
+    form.end_date = "2025-01-01"
+    expect(validateCollection("leadership", collectionPayload("leadership", form), options)).toHaveProperty("end_date")
+    form.end_date = ""
+    form.is_current = true
+    const body = collectionPayload("leadership", form)
+    expect(body.end_date).toBeNull()
+    expect(validateCollection("leadership", body, options)).toEqual({})
+  })
+
+  it("keeps only changed leadership and language fields in a patch", () => {
+    const item = {
+      id: 4, language: "English", normalized_name: "english", proficiency: "professional",
+    }
+    const form = collectionFormFromItem("languages", item)
+    expect(collectionPatch("languages", collectionPayload("languages", form), item)).toEqual({})
+    form.proficiency = "fluent"
+    const body = collectionPayload("languages", form)
+    expect(collectionPatch("languages", body, item)).toEqual({ proficiency: "fluent" })
+
+    const leadership = {
+      id: 5, title: "Tech Lead", organization: "Coding Club", start_date: null,
+      end_date: null, is_current: true, description: null, sort_order: 0,
+    }
+    const leadershipForm = collectionFormFromItem("leadership", leadership)
+    expect(collectionPatch(
+      "leadership", collectionPayload("leadership", leadershipForm), leadership,
+    )).toEqual({})
+  })
+
+  it("requires language proficiency to be one of the backend values", () => {
+    const form = collectionFormFromItem("languages")
+    form.language = "Hindi"
+    form.proficiency = ""
+    const body = collectionPayload("languages", form)
+    expect(validateCollection("languages", body, options)).toHaveProperty("proficiency")
+    form.proficiency = "native"
+    expect(validateCollection("languages", collectionPayload("languages", form), options)).toEqual({})
+  })
+
   it("validates certification expiry and required fields", () => {
     const form = collectionFormFromItem("certifications")
     form.issue_date = "2026-03-01"

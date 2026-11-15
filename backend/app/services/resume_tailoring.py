@@ -7,17 +7,19 @@ from ..services.ats_analysis import analyze_resume_against_job
 from ..services.professional_summary import verify_summary_traceability
 from ..services.resume_layout import canonical_key
 
+# Draft section labels follow the canonical (template) vocabulary so the UI,
+# the saved content and the rendered document all agree.
 _HEADINGS = {
-    "summary": "Summary",
-    "professional summary": "Summary",
-    "experience": "Experience",
-    "work experience": "Experience",
-    "employment": "Experience",
-    "education": "Education",
-    "skills": "Skills",
-    "technical skills": "Skills",
-    "projects": "Projects",
-    "certifications": "Certifications",
+    "summary": "PROFESSIONAL SUMMARY",
+    "professional summary": "PROFESSIONAL SUMMARY",
+    "experience": "WORK EXPERIENCE",
+    "work experience": "WORK EXPERIENCE",
+    "employment": "WORK EXPERIENCE",
+    "education": "EDUCATION",
+    "skills": "SKILLS & INTERESTS",
+    "technical skills": "SKILLS & INTERESTS",
+    "projects": "PROJECTS",
+    "certifications": "CERTIFICATIONS",
 }
 _TOKENS = re.compile(r"[A-Za-z][A-Za-z0-9+#.-]*")
 

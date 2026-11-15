@@ -5,13 +5,17 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import ResumeAILab from "./ResumeAILab"
 import {
+  analyzeJobDescription,
+  analyzeSkillGap,
   approveResumeVersion,
   deleteResumeVersion,
   getMyResumes,
+  getResumeEvidence,
   getResumeReview,
   listResumeVersions,
   previewResumeDraft,
   previewResumePdf,
+  restoreResumeVersion,
   saveResumeVersion,
   updateResumeVersion,
 } from "../services/api"
@@ -27,6 +31,10 @@ vi.mock("../services/api", () => ({
   deleteResumeVersion: vi.fn(),
   approveResumeVersion: vi.fn(),
   downloadResumeVersion: vi.fn(),
+  analyzeJobDescription: vi.fn(),
+  analyzeSkillGap: vi.fn(),
+  getResumeEvidence: vi.fn(),
+  restoreResumeVersion: vi.fn(),
 }))
 
 const PDF_RENDER = {
@@ -54,6 +62,69 @@ beforeEach(() => {
   previewResumePdf.mockResolvedValue(PDF_RENDER)
   globalThis.URL.createObjectURL = vi.fn(() => "blob:resume-preview")
   globalThis.URL.revokeObjectURL = vi.fn()
+  analyzeJobDescription.mockResolvedValue({
+    title: "Senior Backend Engineer",
+    company: "Acme Analytics",
+    location: "Bengaluru, India",
+    experience_level: "senior",
+    min_experience_years: 4,
+    required_skills: ["python", "postgresql", "docker"],
+    preferred_skills: ["aws"],
+    contextual_skills: [],
+    responsibilities: ["Build REST APIs in Python using FastAPI"],
+    education_requirements: [],
+    confidence_notes: ["Skills found outside a requirement-like section were treated as required."],
+    editable: true,
+    input_mode: "pasted_job_description",
+  })
+  analyzeSkillGap.mockResolvedValue({
+    status: "ok",
+    requirement_source: "candidate_reviewed",
+    verified_matching: [{
+      name: "python",
+      requirement_type: "required",
+      match_status: "verified",
+      priority: "high",
+      source: "profile_skill",
+      candidate_evidence: [{ source_type: "profile_skill", field: "skills.name", excerpt: "Python", source_label: "Profile skill" }],
+      suggested_learning_action: "Keep this evidence current.",
+      verification_available: false,
+    }],
+    missing_required: [{
+      name: "docker",
+      requirement_type: "required",
+      match_status: "missing",
+      priority: "high",
+      source: null,
+      candidate_evidence: [],
+      suggested_learning_action: "Build verifiable evidence for docker.",
+      verification_available: true,
+    }],
+    preferred_not_established: [{
+      name: "aws",
+      requirement_type: "preferred",
+      match_status: "preferred_not_established",
+      priority: "medium",
+      source: null,
+      candidate_evidence: [],
+      suggested_learning_action: "Optional. Build verifiable evidence for aws.",
+      verification_available: true,
+    }],
+    contextual_skills: [],
+    counts: { verified_matching: 1, missing_required: 1, preferred_not_established: 1, contextual: 0, total_job_skills: 4 },
+    verification_note: "A parser failing to detect a skill does not prove you lack it.",
+    learning_actions_note: "Learning actions reference first-party, official resources only.",
+  })
+  getResumeEvidence.mockResolvedValue({
+    source_resume: { id: 12 },
+    resumes: [{ id: 12 }],
+    profile: { present: true, completeness: 70 },
+    items: [],
+    counts: { skills: 3, projects: 1, experience: 1, education: 1, certifications: 1, leadership: 1, languages: 2 },
+    missing: [],
+    conflicts: [],
+    summary_ready: true,
+  })
 })
 
 function renderLab() {
@@ -310,6 +381,95 @@ describe("Resume AI Lab", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Delete draft" }))
     await waitFor(() => expect(deleteResumeVersion).toHaveBeenCalledWith(11))
+  })
+
+  it("analyses the pasted job description and reports a three-category skill gap", async () => {
+    renderLab()
+
+    fireEvent.change(await screen.findByLabelText("Job description"), {
+      target: { value: "Required Python APIs, PostgreSQL and Docker for a backend engineering role." },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Analyse job description" }))
+
+    expect(await screen.findByText("Senior Backend Engineer")).toBeTruthy()
+    expect(screen.getByText("Acme Analytics")).toBeTruthy()
+    expect(screen.getByLabelText("Required skills (edit me)").value).toBe("python\npostgresql\ndocker")
+    expect(analyzeJobDescription).toHaveBeenCalledWith({
+      sourceResumeId: "12",
+      jobDescription: "Required Python APIs, PostgreSQL and Docker for a backend engineering role.",
+    })
+
+    fireEvent.click(screen.getByRole("button", { name: "Check my evidence against this job" }))
+    expect(await screen.findByTestId("skill-gap-report")).toBeTruthy()
+    expect(screen.getByText("1 verified · 1 missing required · 1 preferred not established · 0 contextual")).toBeTruthy()
+    expect(screen.getByText("docker")).toBeTruthy()
+    expect(analyzeSkillGap).toHaveBeenCalledWith(expect.objectContaining({
+      requiredSkills: ["python", "postgresql", "docker"],
+      preferredSkills: ["aws"],
+    }))
+  })
+
+  it("shows the evidence inventory only when requested and flags gaps", async () => {
+    getResumeEvidence.mockResolvedValueOnce({
+      source_resume: { id: 12 },
+      resumes: [{ id: 12 }],
+      profile: { present: false, completeness: null },
+      items: [],
+      counts: { skills: 0 },
+      missing: [{ section: "PROFILE", detail: "No candidate profile is saved yet." }],
+      conflicts: [],
+      summary_ready: false,
+    })
+    renderLab()
+
+    fireEvent.change(await screen.findByLabelText("Job description"), {
+      target: { value: "Required Python APIs, PostgreSQL and Docker for a backend engineering role." },
+    })
+    fireEvent.click(await screen.findByRole("button", { name: "Show evidence inventory" }))
+
+    expect(await screen.findByTestId("evidence-inventory")).toBeTruthy()
+    expect(screen.getByText(/No candidate profile is saved yet/)).toBeTruthy()
+    expect(getResumeEvidence).toHaveBeenCalledWith({ sourceResumeId: "12" })
+  })
+
+  it("restores a saved version as a fresh draft via the backend endpoint", async () => {
+    const version = {
+      id: 21,
+      version_number: 2,
+      variant_name: "Backend role",
+      job_title: "Backend Engineer",
+      approval_status: "approved",
+      content: { sections: [] },
+    }
+    listResumeVersions.mockResolvedValue([version])
+    restoreResumeVersion.mockResolvedValue({ id: 22, version_number: 3 })
+    renderLab()
+
+    fireEvent.click(await screen.findByRole("button", { name: "Restore as draft" }))
+    await waitFor(() => expect(restoreResumeVersion).toHaveBeenCalledWith(21))
+    await waitFor(() => expect(listResumeVersions).toHaveBeenCalledTimes(2))
+  })
+
+  it("renders item priority and reasoning in the draft editor", async () => {
+    previewResumeDraft.mockResolvedValue({
+      ...DRAFT,
+      dedup_report: [{ section: "WORK EXPERIENCE", text: "Built Python APIs.", kept_in: "EXPERIENCE" }],
+      sections: [{
+        heading: "WORK EXPERIENCE",
+        items: [{
+          text: "Built Python APIs.",
+          evidence: [{ excerpt: "Built Python APIs." }],
+          priority: "high",
+          why: "Matches 2 target term(s): api, python",
+        }],
+      }],
+    })
+    renderLab()
+
+    await openDraft()
+
+    expect(await screen.findByText(/Matches 2 target term/)).toBeTruthy()
+    expect(screen.getByText(/Duplicate lines collapsed \(1\)/)).toBeTruthy()
   })
 
   it("displays legacy saved versions with the Classic Professional default", async () => {
