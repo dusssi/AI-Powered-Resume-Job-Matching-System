@@ -158,15 +158,41 @@ function resumeVersionRequest(path, options = {}) {
   })
 }
 
-export async function previewResumeDraft({ sourceResumeId, jobDescription }) {
+export async function previewResumeDraft({
+  sourceResumeId,
+  jobDescription,
+  inputMode = "source_resume",
+  targetRole = "",
+  targetDomain = "",
+}) {
+  const body = {
+    source_resume_id: Number(sourceResumeId),
+    input_mode: inputMode,
+    ...(jobDescription ? { job_description: jobDescription } : {}),
+    ...(targetRole ? { target_role: targetRole } : {}),
+    ...(targetDomain ? { target_domain: targetDomain } : {}),
+  }
   return resumeVersionRequest("/resume-versions/preview", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  })
+}
+
+export async function updateResumeVersion(versionId, { sections, variantName, summaryText }) {
+  return resumeVersionRequest(`/resume-versions/${versionId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      source_resume_id: Number(sourceResumeId),
-      job_description: jobDescription,
+      sections,
+      ...(variantName ? { variant_name: variantName } : {}),
+      ...(summaryText ? { summary_text: summaryText } : {}),
     }),
   })
+}
+
+export async function deleteResumeVersion(versionId) {
+  return resumeVersionRequest(`/resume-versions/${versionId}`, { method: "DELETE" })
 }
 
 function parseAdjustments(value) {
@@ -213,13 +239,22 @@ async function binaryResumeRequest(path, options = {}) {
   }
 }
 
-export async function previewResumePdf({ sourceResumeId, jobDescription }) {
+export async function previewResumePdf({
+  sourceResumeId,
+  jobDescription,
+  inputMode = "source_resume",
+  targetRole = "",
+  targetDomain = "",
+}) {
   return binaryResumeRequest("/resume-versions/preview.pdf", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       source_resume_id: Number(sourceResumeId),
-      job_description: jobDescription,
+      input_mode: inputMode,
+      ...(jobDescription ? { job_description: jobDescription } : {}),
+      ...(targetRole ? { target_role: targetRole } : {}),
+      ...(targetDomain ? { target_domain: targetDomain } : {}),
     }),
   })
 }
@@ -238,13 +273,19 @@ export async function saveResumeVersion({
   variantName,
   sections,
   templateId = "classic_professional",
+  inputMode = "source_resume",
+  targetRole = "",
+  targetDomain = "",
 }) {
   return resumeVersionRequest("/resume-versions", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       source_resume_id: Number(sourceResumeId),
-      job_description: jobDescription,
+      input_mode: inputMode,
+      ...(jobDescription ? { job_description: jobDescription } : {}),
+      ...(targetRole ? { target_role: targetRole } : {}),
+      ...(targetDomain ? { target_domain: targetDomain } : {}),
       variant_name: variantName,
       sections,
       template_id: templateId,

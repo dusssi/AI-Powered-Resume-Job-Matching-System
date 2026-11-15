@@ -29,6 +29,7 @@ from ..schemas.resume_version import (
     ResumeVersionApprovalIn,
     ResumeVersionCreate,
     ResumeVersionOut,
+    ResumeVersionUpdate,
 )
 from ..services.auth import require_candidate
 from ..services.resume_templates import (
@@ -38,6 +39,7 @@ from ..services.resume_templates import (
 )
 from ..services.resume_content import (
     contact_lines as profile_contact_lines,
+    document_from_profile,
     document_from_sections,
 )
 from ..services.resume_layout import canonical_key
@@ -49,6 +51,7 @@ from ..services.resume_pdf import (
     render_saved_version,
     with_summary,
 )
+from ..services.professional_summary import validate_llm_summary
 from ..services.resume_tailoring import preview_resume_draft, validate_draft_sections
 
 router = APIRouter(prefix="/resume-versions", tags=["Resume Versions"])
@@ -65,6 +68,8 @@ def _preview_inputs(db: Session, user: User, payload: ResumeDraftRequest):
     ))
     if resume is None:
         raise HTTPException(status_code=404, detail="Source resume not found.")
+
+    job = None
     if payload.external_job_id:
         job = db.scalar(select(MatchedJob).where(
             MatchedJob.user_id == user.id,
@@ -73,25 +78,168 @@ def _preview_inputs(db: Session, user: User, payload: ResumeDraftRequest):
         ))
         if job is None:
             raise HTTPException(status_code=404, detail="Matched job not found.")
-        title, description = job.title, job.description
-    else:
-        title = "Pasted job description"
-        description = payload.job_description or ""
-    try:
-        draft = preview_resume_draft(
-            source_resume_id=resume.id,
-            filename=resume.filename,
-            source_text=resume.extracted_text or "",
-            job_title=title,
-            job_description=description,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    title, description = _job_context(payload, job)
     profile = _candidate_profile(db, user.id)
-    name = " ".join(str(user.name or "").split()) if user is not None else ""
-    contacts = profile_contact_lines(profile, user)
-    _attach_summary(draft, profile=profile, name=name, contacts=contacts, target=title)
+    name, contacts = _identity(profile, user)
+
+    if payload.input_mode == "source_resume":
+        try:
+            draft = preview_resume_draft(
+                source_resume_id=resume.id,
+                filename=resume.filename,
+                source_text=resume.extracted_text or "",
+                job_title=title,
+                job_description=description,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    else:
+        if profile is None:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "status": "needs_input",
+                    "message": "Complete your profile before using profile-grounded modes.",
+                    "needs_input": [{
+                        "section": "PROFILE",
+                        "field": "profile",
+                        "reason": "Add education, experience or skills to your profile first.",
+                    }],
+                },
+            )
+        document = document_from_profile(
+            profile,
+            user=user,
+            name=name,
+            target_title=payload.target_role or "",
+        )
+        if payload.input_mode == "target_role":
+            document = _order_for_target(
+                document,
+                target=f"{payload.target_role or ''} {payload.target_domain or ''} {description}",
+            )
+        draft = _draft_from_document(document, resume)
+
+    _attach_summary(
+        draft,
+        profile=profile,
+        name=name,
+        contacts=contacts,
+        target=title if title != "Pasted job description" else "",
+        target_role=payload.target_role or "",
+    )
+    draft["input_mode"] = payload.input_mode
+    draft["target"] = {
+        "role": payload.target_role,
+        "domain": payload.target_domain,
+    }
+    draft["provenance"] = _provenance(resume, payload, draft, job)
     return resume, title, description, draft, profile
+
+
+def _job_context(payload: ResumeDraftRequest, job) -> tuple[str, str]:
+    if job is not None:
+        return job.title, job.description or ""
+    if payload.job_description:
+        return "Pasted job description", payload.job_description
+    label = payload.target_role or payload.target_domain or "Target role"
+    return label, ""
+
+
+def _draft_from_document(document: dict, resume: Resume) -> dict:
+    labels = {
+        "education": "Education",
+        "summary": "Summary",
+        "experience": "Work Experience",
+        "leadership": "Leadership",
+        "skills": "Skills & Interests",
+        "certifications": "Certifications",
+        "projects": "Projects",
+    }
+    sections = []
+    for section in document.get("sections", []):
+        items = []
+        for item in section.get("items", []):
+            text = item.get("text", "").strip()
+            if not text:
+                continue
+            items.append({
+                "text": text,
+                "support_status": "profile_match",
+                "evidence": [{
+                    "source_type": "profile",
+                    "field": item.get("evidence_field", ""),
+                    "excerpt": text,
+                }],
+                "editable": True,
+            })
+        if items:
+            sections.append({
+                "heading": labels.get(section.get("key"), section.get("heading", "")),
+                "items": items,
+            })
+    return {
+        "source_resume_id": resume.id,
+        "source_filename": resume.filename,
+        "generated_claims": False,
+        "source_preserved": True,
+        "factual_warning": (
+            "This draft is assembled from the records saved in your profile. "
+            "Nothing is invented, but you must still verify every statement."
+        ),
+        "sections": sections,
+        "analysis": None,
+    }
+
+
+_TARGET_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9+#.\-]{2,}")
+
+
+def _order_for_target(document: dict, *, target: str) -> dict:
+    terms = {token.casefold() for token in _TARGET_TOKEN_RE.findall(target)}
+    if not terms:
+        return document
+
+    def score(item: dict) -> int:
+        haystack = {token.casefold() for token in _TARGET_TOKEN_RE.findall(item.get("text", ""))}
+        return len(haystack & terms)
+
+    copied = []
+    for section in document.get("sections", []):
+        items = list(section.get("items", []))
+        if section.get("key") in {"projects", "experience"}:
+            headers = [item for item in items if item.get("kind") == "primary"]
+            bullets = [item for item in items if item.get("kind") != "primary"]
+            if headers and bullets:
+                ordered: list[dict] = []
+                for header in headers:
+                    ordered.append(header)
+                bullets.sort(key=lambda item: (-score(item), items.index(item)))
+                ordered.extend(bullets)
+                items = ordered
+        copied.append({**section, "items": items})
+    return {**document, "sections": copied}
+
+
+def _provenance(resume: Resume, payload: ResumeDraftRequest, draft: dict, job) -> dict:
+    return {
+        "source_resume_id": resume.id,
+        "source_filename": resume.filename,
+        "input_mode": payload.input_mode,
+        "target": {
+            "role": payload.target_role,
+            "domain": payload.target_domain,
+        },
+        "job": {
+            "external_id": payload.external_job_id,
+            "title": job.title if job is not None else None,
+        },
+        "generated_at": _utcnow().replace(microsecond=0).isoformat() + "Z",
+        "renderer": "reference-a4-v1",
+        "summary_source": (draft.get("summary") or {}).get("source"),
+        "source_preserved": True,
+    }
 
 
 def _candidate_profile(db: Session, user_id: int) -> CandidateProfile | None:
@@ -106,11 +254,12 @@ def _identity(profile: CandidateProfile | None, user: User) -> tuple[str, list[s
 def _summary_section(summary: dict) -> dict:
     evidence = [
         {
-            "source_type": "profile" if item.get("field") != "source_resume" else "source_resume",
+            "source_type": item.get("source_type", "profile"),
             "field": item.get("field", ""),
             "excerpt": item.get("excerpt", ""),
         }
         for item in summary.get("evidence", [])
+        if item.get("excerpt")
     ]
     return {
         "heading": "Professional Summary",
@@ -132,20 +281,22 @@ def _attach_summary(
     name: str,
     contacts: list[str],
     target: str,
+    target_role: str = "",
 ) -> dict:
     """Insert the mandatory, grounded PROFESSIONAL SUMMARY into a draft."""
 
+    target_title = target if target != "Pasted job description" else target_role
     document, unmapped = document_from_sections(
         draft.get("sections", []),
         name=name,
         contact_lines_in=contacts,
-        target_title=target if target != "Pasted job description" else "",
+        target_title=target_title,
     )
     try:
         _, summary = with_summary(
             document,
             profile=profile,
-            target_title=target if target != "Pasted job description" else "",
+            target_title=target_title,
         )
     except ResumeNeedsInput as exc:
         draft["summary"] = {"status": "needs_input", "text": "", "missing": exc.missing}
@@ -256,6 +407,8 @@ def save_version(
             **content,
             "header": {"name": name, "contact_lines": contacts},
             "summary": summary_payload,
+            "target": generated.get("target", {}),
+            "provenance": generated.get("provenance", {}),
             "template_metadata": template_metadata(payload.template_id),
         },
         approval_status="draft",
@@ -265,6 +418,140 @@ def save_version(
     db.commit()
     db.refresh(version)
     return version
+
+
+@router.put("/{version_id}", response_model=ResumeVersionOut)
+def update_version(
+    version_id: int,
+    payload: ResumeVersionUpdate,
+    response: Response,
+    user: User = Depends(require_candidate),
+    db: Session = Depends(get_db),
+):
+    """Edit a draft. Approved versions are immutable history."""
+
+    response.headers["Cache-Control"] = "no-store"
+    version = db.scalar(select(ResumeVersion).where(
+        ResumeVersion.id == version_id,
+        ResumeVersion.user_id == user.id,
+    ).with_for_update())
+    if version is None:
+        raise HTTPException(status_code=404, detail="Resume version not found.")
+    if version.approval_status == "approved":
+        raise HTTPException(
+            status_code=409,
+            detail="Approved versions are immutable. Save a new draft instead.",
+        )
+
+    stored_sections = version.content.get("sections", [])
+    try:
+        validated, warnings = validate_draft_sections(
+            [section.model_dump() for section in payload.sections],
+            stored_sections,
+            extra_evidence=_summary_evidence(version.content),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    content = {
+        **version.content,
+        **validated,
+        "edited_at": _utcnow().replace(microsecond=0).isoformat() + "Z",
+    }
+    summary = dict(content.get("summary") or {})
+    if payload.summary_text:
+        try:
+            validated_summary = validate_llm_summary(
+                payload.summary_text, _summary_corpus(content),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if validated_summary.status != "grounded":
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "status": "needs_input",
+                    "message": "The edited summary contains claims your records do not support.",
+                    "unsupported": validated_summary.unsupported,
+                },
+            )
+        summary.update({
+            "text": validated_summary.text,
+            "status": "grounded",
+            "source": "llm",
+            "disclosure": validated_summary.disclosure,
+        })
+        content["summary"] = summary
+        content["sections"] = _replace_summary_text(content["sections"], validated_summary.text)
+    if payload.variant_name:
+        version.variant_name = " ".join(payload.variant_name.split())
+
+    version.content = content
+    db.commit()
+    db.refresh(version)
+    return version
+
+
+def _summary_evidence(content: dict) -> list[dict]:
+    summary = content.get("summary") or {}
+    return [
+        {
+            "source_type": item.get("source_type", "profile"),
+            "field": item.get("field", ""),
+            "excerpt": item.get("excerpt", ""),
+        }
+        for item in summary.get("evidence", [])
+        if item.get("excerpt")
+    ]
+
+
+def _summary_corpus(content: dict) -> str:
+    parts = [
+        item.get("text", "")
+        for section in content.get("sections", [])
+        for item in section.get("items", [])
+    ]
+    parts.extend(item.get("excerpt", "") for item in _summary_evidence(content))
+    return " ".join(parts)
+
+
+def _replace_summary_text(sections: list[dict], text: str) -> list[dict]:
+    updated = []
+    for section in sections:
+        if canonical_key(section.get("heading", "")) != "summary":
+            updated.append(section)
+            continue
+        items = [dict(item) for item in section.get("items", [])]
+        if items:
+            items[0] = {**items[0], "text": text, "support_status": "profile_match"}
+        else:
+            items = [{"text": text, "support_status": "profile_match", "evidence": [], "editable": True}]
+        updated.append({**section, "items": items})
+    return updated
+
+
+@router.delete("/{version_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_version(
+    version_id: int,
+    user: User = Depends(require_candidate),
+    db: Session = Depends(get_db),
+):
+    """Delete a draft version; approved versions are retained."""
+
+    version = db.scalar(select(ResumeVersion).where(
+        ResumeVersion.id == version_id,
+        ResumeVersion.user_id == user.id,
+    ).with_for_update())
+    if version is None:
+        raise HTTPException(status_code=404, detail="Resume version not found.")
+    if version.approval_status == "approved":
+        raise HTTPException(
+            status_code=409,
+            detail="Approved versions cannot be deleted.",
+        )
+    db.delete(version)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/{version_id}/approve", response_model=ResumeVersionOut)

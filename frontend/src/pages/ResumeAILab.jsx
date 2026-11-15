@@ -6,13 +6,21 @@ import {
   getMyResumes,
   getResumeReview,
   listResumeVersions,
+  deleteResumeVersion,
   previewResumeDraft,
   previewResumePdf,
   saveResumeVersion,
+  updateResumeVersion,
 } from "../services/api"
 import "./ResumeAILab.css"
 
 const TEMPLATE_ID = "classic_professional"
+
+const INPUT_MODES = [
+  { id: "source_resume", label: "Source resume lines", hint: "Reorder exact lines from the uploaded resume for a pasted or matched job." },
+  { id: "profile", label: "Profile records", hint: "Build the draft from the education, experience and skills saved in your profile." },
+  { id: "target_role", label: "Target role or domain", hint: "Profile records tailored to a target role; the target is saved with the version." },
+]
 
 function ResumeDocumentPreview({ preview, loading, error, onRefresh }) {
   return (
@@ -85,6 +93,10 @@ function ResumeAILab() {
   const [libraryError, setLibraryError] = useState("")
   const [reviewError, setReviewError] = useState(null)
   const [jobDescription, setJobDescription] = useState("")
+  const [inputMode, setInputMode] = useState("source_resume")
+  const [targetRole, setTargetRole] = useState("")
+  const [targetDomain, setTargetDomain] = useState("")
+  const [editingVersionId, setEditingVersionId] = useState(null)
   const [variantName, setVariantName] = useState("Tailored draft")
   const [preview, setPreview] = useState(null)
   const [pdfPreview, setPdfPreview] = useState(null)
@@ -156,6 +168,9 @@ function ResumeAILab() {
       const result = await previewResumePdf({
         sourceResumeId: selectedId,
         jobDescription,
+        inputMode,
+        targetRole,
+        targetDomain,
       })
       const url = URL.createObjectURL(result.blob)
       setPdfPreview({ ...result, url })
@@ -175,6 +190,9 @@ function ResumeAILab() {
       const result = await previewResumeDraft({
         sourceResumeId: selectedId,
         jobDescription,
+        inputMode,
+        targetRole,
+        targetDomain,
       })
       setPreview(result)
       setSections(result.sections || [])
@@ -192,16 +210,28 @@ function ResumeAILab() {
     setTailorError("")
     setVersionLoading(true)
     try {
-      await saveResumeVersion({
-        sourceResumeId: selectedId,
-        jobDescription,
-        variantName,
-        templateId: TEMPLATE_ID,
-        sections: sections.map((section) => ({
-          heading: section.heading,
-          items: section.items.map((item) => ({ text: item.text })),
-        })),
-      })
+      const payloadSections = sections.map((section) => ({
+        heading: section.heading,
+        items: section.items.map((item) => ({ text: item.text })),
+      }))
+      if (editingVersionId) {
+        await updateResumeVersion(editingVersionId, {
+          sections: payloadSections,
+          variantName,
+        })
+        setEditingVersionId(null)
+      } else {
+        await saveResumeVersion({
+          sourceResumeId: selectedId,
+          jobDescription,
+          inputMode,
+          targetRole,
+          targetDomain,
+          variantName,
+          templateId: TEMPLATE_ID,
+          sections: payloadSections,
+        })
+      }
       setVersions(await listResumeVersions(selectedId))
     } catch (err) {
       setTailorError(err.message || "Could not save this version.")
@@ -218,6 +248,33 @@ function ResumeAILab() {
     } catch (err) {
       setTailorError(err.message || "Could not approve this version.")
     }
+  }
+
+  async function handleDelete(versionId) {
+    setTailorError("")
+    try {
+      await deleteResumeVersion(versionId)
+      if (editingVersionId === versionId) setEditingVersionId(null)
+      setVersions(await listResumeVersions(selectedId))
+    } catch (err) {
+      setTailorError(err.message || "Could not delete this draft.")
+    }
+  }
+
+  function handleEdit(version) {
+    setEditingVersionId(version.id)
+    setVariantName(version.variant_name)
+    setSections(
+      (version.content?.sections || []).map((section) => ({
+        heading: section.heading,
+        items: (section.items || []).map((item) => ({
+          text: item.text,
+          support_status: item.support_status,
+          evidence: item.evidence || [],
+        })),
+      })),
+    )
+    setTailorError("")
   }
 
   async function handleExport(versionId, format) {
@@ -325,34 +382,57 @@ function ResumeAILab() {
               <h2 className="text-xl font-semibold text-ink-950">Tailor using source evidence</h2>
               <p className="mt-1 text-sm text-ink-600">Paste a job description. The draft reorders exact source lines; it does not generate new candidate claims.</p>
               <form onSubmit={handlePreview} className="mt-4 space-y-4">
+                <div className="block max-w-md text-sm font-medium text-ink-700">
+                  <label htmlFor="resume-input-mode">Draft source</label>
+                  <select id="resume-input-mode" value={inputMode} onChange={(event) => { setInputMode(event.target.value); setEditingVersionId(null) }} className="mt-1 block w-full rounded-xl border border-ink-200 bg-white px-3 py-2.5">
+                    {INPUT_MODES.map((mode) => <option key={mode.id} value={mode.id}>{mode.label}</option>)}
+                  </select>
+                  <p className="mt-1 text-xs font-normal text-ink-500">
+                    {INPUT_MODES.find((mode) => mode.id === inputMode)?.hint}
+                  </p>
+                </div>
+                {inputMode === "target_role" && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block text-sm font-medium text-ink-700">
+                      Target role
+                      <input value={targetRole} onChange={(event) => setTargetRole(event.target.value)} maxLength={80} className="mt-1 block w-full rounded-xl border border-ink-200 px-3 py-2.5" placeholder="Data Platform Engineer" />
+                    </label>
+                    <label className="block text-sm font-medium text-ink-700">
+                      Target domain (optional)
+                      <input value={targetDomain} onChange={(event) => setTargetDomain(event.target.value)} maxLength={80} className="mt-1 block w-full rounded-xl border border-ink-200 px-3 py-2.5" placeholder="Fintech" />
+                    </label>
+                  </div>
+                )}
                 <label className="block text-sm font-medium text-ink-700">
-                  Job description
-                  <textarea value={jobDescription} onChange={(event) => setJobDescription(event.target.value)} minLength={30} maxLength={20000} rows={6} className="mt-1 block w-full rounded-xl border border-ink-200 px-3 py-2.5" placeholder="Paste at least 30 characters from the target job..." />
+                  Job description {inputMode === "source_resume" ? "" : "(optional)"}
+                  <textarea value={jobDescription} onChange={(event) => setJobDescription(event.target.value)} maxLength={20000} rows={6} className="mt-1 block w-full rounded-xl border border-ink-200 px-3 py-2.5" placeholder={inputMode === "source_resume" ? "Paste at least 30 characters from the target job..." : "Optional: paste a job description to tailor the wording."} />
                 </label>
-                <button type="submit" disabled={!selectedId || jobDescription.trim().length < 30 || tailorLoading} className="min-h-11 rounded-xl bg-brand-700 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{tailorLoading ? "Preparing draft..." : "Preview tailored draft"}</button>
+                <button type="submit" disabled={!selectedId || tailorLoading || (inputMode === "source_resume" && jobDescription.trim().length < 30) || (inputMode === "target_role" && !targetRole.trim() && !targetDomain.trim())} className="min-h-11 rounded-xl bg-brand-700 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{tailorLoading ? "Preparing draft..." : "Preview draft"}</button>
               </form>
 
               {tailorError && <p role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{tailorError}</p>}
               {tailorLoading && <p role="status" className="mt-4 text-sm text-ink-600">Selecting source sections...</p>}
 
-              {preview && (
+              {(preview || editingVersionId) && (
                 <div className="mt-6 space-y-5">
-                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-                    <strong>Factual warning:</strong> {preview.factual_warning}
-                  </div>
-                  {preview.summary && (
+                  {preview?.factual_warning && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+                      <strong>Factual warning:</strong> {preview.factual_warning}
+                    </div>
+                  )}
+                  {preview?.summary && (
                     <p className="text-sm text-ink-600">
                       Professional summary: {preview.summary.status === "grounded"
                         ? `generated deterministically (not AI) — ${preview.summary.text}`
                         : "needs more profile information before export."}
                     </p>
                   )}
-                  {preview.needs_input?.length > 0 && (
+                  {preview?.needs_input?.length > 0 && (
                     <ul role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
                       {preview.needs_input.map((entry) => <li key={entry.section}>{entry.section}: {entry.reason}</li>)}
                     </ul>
                   )}
-                  {preview.analysis && <p className="text-sm text-ink-600">Source text comparison score: {preview.analysis.overall_score ?? "not available"} / 100. This is not a hiring prediction.</p>}
+                  {preview?.analysis && <p className="text-sm text-ink-600">Source text comparison score: {preview.analysis.overall_score ?? "not available"} / 100. This is not a hiring prediction.</p>}
                   <label className="block max-w-md text-sm font-medium text-ink-700">
                     Saved version name
                     <input value={variantName} onChange={(event) => setVariantName(event.target.value)} maxLength={80} className="mt-1 block w-full rounded-xl border border-ink-200 px-3 py-2.5" />
@@ -391,10 +471,15 @@ function ResumeAILab() {
                       </div>
                     </section>
                   </div>
-                  <button type="button" onClick={handleSaveVersion} disabled={versionLoading} className="min-h-11 rounded-xl bg-brand-700 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{versionLoading ? "Saving..." : "Save named version"}</button>
+                  <button type="button" onClick={handleSaveVersion} disabled={versionLoading} className="min-h-11 rounded-xl bg-brand-700 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{versionLoading ? "Saving..." : editingVersionId ? "Update draft" : "Save named version"}</button>
                 </div>
               )}
 
+              {editingVersionId && (
+                <p className="mt-6 rounded-xl border border-brand-200 bg-brand-50 p-4 text-sm text-brand-900">
+                  Editing draft #{editingVersionId}. Saving updates this draft; approved versions stay immutable.
+                </p>
+              )}
               <section className="mt-8">
                 <h3 className="text-lg font-semibold text-ink-950">Saved versions</h3>
                 {versions.length === 0 && <p className="mt-2 text-sm text-ink-600">No saved versions for this resume yet.</p>}
@@ -403,7 +488,13 @@ function ResumeAILab() {
                     <li key={version.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ink-200 p-4">
                       <div><p className="font-semibold text-ink-900">{version.variant_name} · v{version.version_number}</p><p className="text-sm text-ink-600">{version.job_title} · {version.approval_status}</p><p className="text-xs text-ink-500">{version.content?.template_metadata?.name || "Classic Professional"}</p></div>
                       {version.approval_status === "draft"
-                        ? <button type="button" onClick={() => handleApprove(version.id)} className="rounded-lg border border-ink-300 px-3 py-2 text-sm font-medium">Candidate approve</button>
+                        ? (
+                          <div className="flex flex-wrap gap-2">
+                            <button type="button" onClick={() => handleEdit(version)} className="rounded-lg border border-ink-300 px-3 py-2 text-sm font-medium">Edit draft</button>
+                            <button type="button" onClick={() => handleApprove(version.id)} className="rounded-lg border border-ink-300 px-3 py-2 text-sm font-medium">Candidate approve</button>
+                            <button type="button" onClick={() => handleDelete(version.id)} className="rounded-lg border border-red-300 px-3 py-2 text-sm font-medium text-red-700">Delete draft</button>
+                          </div>
+                        )
                         : <div className="flex gap-2"><button type="button" onClick={() => handleExport(version.id, "docx")} className="rounded-lg border border-ink-300 px-3 py-2 text-sm font-medium">Export DOCX</button><button type="button" onClick={() => handleExport(version.id, "pdf")} className="rounded-lg border border-ink-300 px-3 py-2 text-sm font-medium">Export PDF</button></div>}
                     </li>
                   ))}

@@ -6,12 +6,14 @@ import { MemoryRouter } from "react-router-dom"
 import ResumeAILab from "./ResumeAILab"
 import {
   approveResumeVersion,
+  deleteResumeVersion,
   getMyResumes,
   getResumeReview,
   listResumeVersions,
   previewResumeDraft,
   previewResumePdf,
   saveResumeVersion,
+  updateResumeVersion,
 } from "../services/api"
 
 vi.mock("../services/api", () => ({
@@ -21,6 +23,8 @@ vi.mock("../services/api", () => ({
   previewResumeDraft: vi.fn(),
   previewResumePdf: vi.fn(),
   saveResumeVersion: vi.fn(),
+  updateResumeVersion: vi.fn(),
+  deleteResumeVersion: vi.fn(),
   approveResumeVersion: vi.fn(),
   downloadResumeVersion: vi.fn(),
 }))
@@ -64,7 +68,7 @@ async function openDraft() {
   fireEvent.change(await screen.findByLabelText("Job description"), {
     target: { value: "Required Python APIs for a backend engineering role." },
   })
-  fireEvent.click(screen.getByRole("button", { name: "Preview tailored draft" }))
+  fireEvent.click(screen.getByRole("button", { name: "Preview draft" }))
 }
 
 const DRAFT = {
@@ -110,10 +114,16 @@ describe("Resume AI Lab", () => {
     expect(previewResumeDraft).toHaveBeenCalledWith({
       sourceResumeId: "12",
       jobDescription: "Required Python APIs for a backend engineering role.",
+      inputMode: "source_resume",
+      targetRole: "",
+      targetDomain: "",
     })
     await waitFor(() => expect(previewResumePdf).toHaveBeenCalledWith({
       sourceResumeId: "12",
       jobDescription: "Required Python APIs for a backend engineering role.",
+      inputMode: "source_resume",
+      targetRole: "",
+      targetDomain: "",
     }))
     expect(await screen.findByTestId("resume-pdf-meta")).toBeTruthy()
     expect(screen.getByTestId("resume-pdf-meta").textContent).toContain("Page 1 of 1")
@@ -203,6 +213,9 @@ describe("Resume AI Lab", () => {
     expect(saveResumeVersion).toHaveBeenCalledWith({
       sourceResumeId: "12",
       jobDescription: "Required Python APIs for a backend engineering role.",
+      inputMode: "source_resume",
+      targetRole: "",
+      targetDomain: "",
       variantName: "Tailored draft",
       templateId: "classic_professional",
       sections: [{ heading: "Experience", items: [{ text: "Built Python APIs." }] }],
@@ -211,6 +224,92 @@ describe("Resume AI Lab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Candidate approve" }))
     expect(await screen.findByRole("button", { name: "Export DOCX" })).toBeTruthy()
     expect(approveResumeVersion).toHaveBeenCalledWith(5, true)
+  })
+
+  it("supports the target-role mode and persists the target with the version", async () => {
+    previewResumeDraft.mockResolvedValue(DRAFT)
+    saveResumeVersion.mockResolvedValue({ id: 6 })
+    listResumeVersions.mockResolvedValueOnce([]).mockResolvedValueOnce([{
+      id: 6,
+      version_number: 1,
+      variant_name: "Target draft",
+      job_title: "Data Platform Engineer",
+      approval_status: "draft",
+    }])
+    renderLab()
+
+    fireEvent.change(await screen.findByLabelText("Draft source"), {
+      target: { value: "target_role" },
+    })
+    fireEvent.change(screen.getByLabelText("Target role"), {
+      target: { value: "Data Platform Engineer" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Preview draft" }))
+
+    await waitFor(() => expect(previewResumeDraft).toHaveBeenCalledWith({
+      sourceResumeId: "12",
+      jobDescription: "",
+      inputMode: "target_role",
+      targetRole: "Data Platform Engineer",
+      targetDomain: "",
+    }))
+    expect(await screen.findByRole("button", { name: "Save named version" })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole("button", { name: "Save named version" }))
+    expect(await screen.findByText("Target draft · v1")).toBeTruthy()
+    expect(saveResumeVersion).toHaveBeenCalledWith(expect.objectContaining({
+      inputMode: "target_role",
+      targetRole: "Data Platform Engineer",
+    }))
+  })
+
+  it("disables draft creation when the mode inputs are incomplete", async () => {
+    renderLab()
+    const button = await screen.findByRole("button", { name: "Preview draft" })
+    expect(button.disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText("Draft source"), {
+      target: { value: "target_role" },
+    })
+    expect(screen.getByRole("button", { name: "Preview draft" }).disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText("Target role"), {
+      target: { value: "Backend Engineer" },
+    })
+    expect(screen.getByRole("button", { name: "Preview draft" }).disabled).toBe(false)
+  })
+
+  it("edits and deletes drafts but never approved versions", async () => {
+    const draftVersion = {
+      id: 11,
+      version_number: 1,
+      variant_name: "Editable draft",
+      job_title: "Backend role",
+      approval_status: "draft",
+      content: {
+        sections: [{
+          heading: "Experience",
+          items: [{ text: "Built Python APIs.", support_status: "source_match", evidence: [{ excerpt: "Built Python APIs." }] }],
+        }],
+      },
+    }
+    listResumeVersions
+      .mockResolvedValueOnce([draftVersion])
+      .mockResolvedValueOnce([draftVersion])
+      .mockResolvedValueOnce([])
+    updateResumeVersion.mockResolvedValue({ id: 11 })
+    deleteResumeVersion.mockResolvedValue(undefined)
+    renderLab()
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit draft" }))
+    expect(screen.getByText(/Editing draft #11/)).toBeTruthy()
+    expect(screen.getByLabelText("Experience draft item 1").value).toBe("Built Python APIs.")
+    fireEvent.click(screen.getByRole("button", { name: "Update draft" }))
+    await waitFor(() => expect(updateResumeVersion).toHaveBeenCalledWith(11, expect.objectContaining({
+      variantName: "Editable draft",
+    })))
+    expect(saveResumeVersion).not.toHaveBeenCalled()
+
+    fireEvent.click(await screen.findByRole("button", { name: "Delete draft" }))
+    await waitFor(() => expect(deleteResumeVersion).toHaveBeenCalledWith(11))
   })
 
   it("displays legacy saved versions with the Classic Professional default", async () => {
