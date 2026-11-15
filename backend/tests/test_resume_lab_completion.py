@@ -362,6 +362,66 @@ def test_jd_skill_gap_reports_resume_only_evidence():
     assert evidence[0]["source_type"] == "source_resume"
 
 
+def test_jd_skill_gap_evidence_carries_stable_source_ids():
+    result = build_jd_skill_gap(
+        required_skills=["kubernetes"],
+        preferred_skills=["python"],
+        contextual_skills=[],
+        profile=_FakeProfile(),  # duck-typed rows without ids must not crash
+        resume_text="Deployed services to kubernetes clusters in production.",
+        resume_id=99,
+    )
+    resume_entry = next(
+        entry
+        for entry in result["verified_matching"]
+        if entry["name"] == "kubernetes"
+    )["candidate_evidence"][0]
+    assert resume_entry["source_type"] == "source_resume"
+    assert resume_entry["source_id"] == 99
+
+    profile_entry = next(
+        entry
+        for entry in result["verified_matching"]
+        if entry["name"] == "python"
+    )["candidate_evidence"]
+    assert profile_entry, "expected the fake profile's python skill to verify"
+    assert all("source_id" in entry for entry in profile_entry)
+
+
+def test_jd_skill_gap_endpoint_evidence_ids_match_stored_rows():
+    user = _user()
+    resume = _resume(user)  # text mentions Python APIs
+    _profile(user)
+
+    response = client.post(
+        "/resume-versions/skill-gap",
+        headers=_headers(user),
+        json={
+            "source_resume_id": resume.id,
+            "required_skills": ["python"],
+            "preferred_skills": [],
+        },
+    )
+    assert response.status_code == 200, response.text
+    evidence = next(
+        item for item in response.json()["verified_matching"] if item["name"] == "python"
+    )["candidate_evidence"]
+    by_type = {entry["source_type"]: entry for entry in evidence}
+    assert by_type["source_resume"]["source_id"] == resume.id
+
+    session = SessionLocal()
+    try:
+        skill_row = (
+            session.query(ProfileSkill)
+            .join(CandidateProfile, ProfileSkill.profile_id == CandidateProfile.id)
+            .filter(CandidateProfile.user_id == user.id, ProfileSkill.name == "Python")
+            .one()
+        )
+        assert by_type["profile_skill"]["source_id"] == skill_row.id
+    finally:
+        session.close()
+
+
 class _FakeProfile:
     def __init__(self):
         self.skills = [
@@ -534,6 +594,57 @@ def test_evidence_endpoint_reports_conflicts_without_resolving():
     education_conflicts = [c for c in body["conflicts"] if c["category"] == "education"]
     assert education_conflicts, "expected the duplicated institution to be reported"
     assert "not choose for you" in education_conflicts[0]["detail"]
+
+
+def test_evidence_endpoint_ingests_every_caller_owned_resume():
+    user = _user()
+    resume = _resume(user)  # skills: Python, SQL
+    session = SessionLocal()
+    try:
+        library_resume = Resume(
+            user_id=user.id,
+            filename="library.pdf",
+            file_path="/tmp/library.pdf",
+            extracted_text="Led platform work on kubernetes clusters.",
+            skills=["Kubernetes"],
+        )
+        session.add(library_resume)
+        session.commit()
+        session.refresh(library_resume)
+        library_id = library_resume.id
+    finally:
+        session.close()
+    _profile(user)
+
+    foreign = _user()
+    foreign_resume = _resume(foreign)
+
+    response = client.get(
+        f"/resume-versions/evidence?source_resume_id={resume.id}",
+        headers=_headers(user),
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    library_items = [
+        item
+        for item in body["items"]
+        if item["source_type"] == "source_resume" and item["source_id"] == library_id
+    ]
+    assert library_items, "expected evidence items sourced from the caller's other resume"
+    assert any(item["label"] == "Detected: Kubernetes" for item in library_items)
+    # The selected resume keeps its own items, plus the profile items are present.
+    assert any(
+        item["source_type"] == "source_resume" and item["source_id"] == resume.id
+        for item in body["items"]
+    )
+    # Foreign users' resumes still contribute nothing.
+    assert all(
+        item["source_id"] != foreign_resume.id
+        for item in body["items"]
+        if item["source_type"] == "source_resume"
+    )
+    assert {entry["id"] for entry in body["resumes"]} == {resume.id, library_id}
 
 
 def test_evidence_endpoint_rejects_foreign_resume():

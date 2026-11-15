@@ -1146,6 +1146,7 @@ def jd_skill_gap(
         contextual_skills=contextual,
         profile=profile,
         resume_text=resume.extracted_text or "",
+        resume_id=resume.id,
     )
     return {
         **result,

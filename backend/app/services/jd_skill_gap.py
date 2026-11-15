@@ -66,7 +66,7 @@ def _line_with_term(text: str, term_pattern: re.Pattern) -> str | None:
     return None
 
 
-def _candidate_evidence_for(skill: str, *, profile, resume_text: str) -> list[dict]:
+def _candidate_evidence_for(skill: str, *, profile, resume_text: str, resume_id: int | None = None) -> list[dict]:
     """Collect every recorded evidence pointer for ``skill``."""
 
     normalized = normalize_skill_name(skill)
@@ -78,6 +78,7 @@ def _candidate_evidence_for(skill: str, *, profile, resume_text: str) -> list[di
             if row.normalized_name == normalized or pattern.search(row.name.casefold()):
                 evidence.append({
                     "source_type": "profile_skill",
+                    "source_id": getattr(row, "id", None),
                     "field": "skills.name",
                     "excerpt": _excerpt(
                         f"{row.name} ({row.category}{', ' + row.proficiency if row.proficiency else ''})"
@@ -89,6 +90,7 @@ def _candidate_evidence_for(skill: str, *, profile, resume_text: str) -> list[di
             if any(normalize_skill_name(s) == normalized for s in project_skills):
                 evidence.append({
                     "source_type": "profile_project",
+                    "source_id": getattr(row, "id", None),
                     "field": "projects.skills",
                     "excerpt": _excerpt(f"{row.name}: {', '.join(row.skills or [])}"),
                     "source_label": _TOKEN_SOURCE_LABELS["profile_project"],
@@ -98,6 +100,7 @@ def _candidate_evidence_for(skill: str, *, profile, resume_text: str) -> list[di
             if line:
                 evidence.append({
                     "source_type": "profile_project",
+                    "source_id": getattr(row, "id", None),
                     "field": "projects.description",
                     "excerpt": line,
                     "source_label": _TOKEN_SOURCE_LABELS["profile_project"],
@@ -107,6 +110,7 @@ def _candidate_evidence_for(skill: str, *, profile, resume_text: str) -> list[di
             if line:
                 evidence.append({
                     "source_type": "profile_experience",
+                    "source_id": getattr(row, "id", None),
                     "field": "experience.description",
                     "excerpt": line,
                     "source_label": _TOKEN_SOURCE_LABELS["profile_experience"],
@@ -116,6 +120,7 @@ def _candidate_evidence_for(skill: str, *, profile, resume_text: str) -> list[di
             if line:
                 evidence.append({
                     "source_type": "profile_leadership",
+                    "source_id": getattr(row, "id", None),
                     "field": "leadership.description",
                     "excerpt": line,
                     "source_label": _TOKEN_SOURCE_LABELS["profile_leadership"],
@@ -124,6 +129,7 @@ def _candidate_evidence_for(skill: str, *, profile, resume_text: str) -> list[di
             if _contains_term(row.name, pattern):
                 evidence.append({
                     "source_type": "profile_certification",
+                    "source_id": getattr(row, "id", None),
                     "field": "certifications.name",
                     "excerpt": _excerpt(row.name),
                     "source_label": _TOKEN_SOURCE_LABELS["profile_certification"],
@@ -133,6 +139,7 @@ def _candidate_evidence_for(skill: str, *, profile, resume_text: str) -> list[di
     if line:
         evidence.append({
             "source_type": "source_resume",
+            "source_id": resume_id,
             "field": "extracted_text",
             "excerpt": line,
             "source_label": _TOKEN_SOURCE_LABELS["source_resume"],
@@ -199,6 +206,7 @@ def build_jd_skill_gap(
     contextual_skills,
     profile,
     resume_text: str,
+    resume_id: int | None = None,
 ) -> dict:
     """Build the three-category, evidence-based gap analysis."""
 
@@ -225,15 +233,15 @@ def build_jd_skill_gap(
     contextual_out: list[dict] = []
 
     for skill in required:
-        evidence = _candidate_evidence_for(skill, profile=profile, resume_text=resume_text)
+        evidence = _candidate_evidence_for(skill, profile=profile, resume_text=resume_text, resume_id=resume_id)
         entry = _entry(skill, "required", evidence)
         (verified_matching if evidence else missing_required).append(entry)
     for skill in preferred:
-        evidence = _candidate_evidence_for(skill, profile=profile, resume_text=resume_text)
+        evidence = _candidate_evidence_for(skill, profile=profile, resume_text=resume_text, resume_id=resume_id)
         entry = _entry(skill, "preferred", evidence)
         (verified_matching if evidence else preferred_not_established).append(entry)
     for skill in contextual:
-        evidence = _candidate_evidence_for(skill, profile=profile, resume_text=resume_text)
+        evidence = _candidate_evidence_for(skill, profile=profile, resume_text=resume_text, resume_id=resume_id)
         contextual_out.append(_entry(skill, "contextual", evidence))
 
     counts = {

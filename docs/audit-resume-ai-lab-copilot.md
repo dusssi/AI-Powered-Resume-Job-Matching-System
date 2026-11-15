@@ -65,6 +65,8 @@ Because history is squashed, the authoritative requirements are the six document
 
 ### 1.2 Verification commands and actual results
 
+> **Update (2026-11-15, PR #67).** The current as-built verification baseline is **backend 628 passed / 6 skipped, frontend 311 passed (42 files)** (see [`implementation-status.md`](implementation-status.md)). The command outputs below are the dated snapshot from the original audit and are retained for historical accuracy.
+
 Run in this environment (Python 3.11.2, Node v22.22.3) with the repository's documented harness
 (SQLite test database, ML imports stubbed by the existing tests):
 

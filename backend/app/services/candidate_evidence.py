@@ -10,11 +10,16 @@ with a stable structure and an explicit provenance:
 Nothing here writes data. The service only reads the resume, the profile,
 the owning user and the caller's resume list, and reports:
 
-* ``items`` — the provenance-carrying evidence set;
+* ``items`` — the provenance-carrying evidence set. Every caller-owned
+  resume in the library contributes its detected skills (the selected resume
+  keeps its ``source_resume`` items first), so evidence is never silently
+  limited to one uploaded file;
 * ``missing`` — required information that blocks a complete resume;
 * ``informational_gaps`` — optional sections the candidate may add;
-* ``conflicts`` — contradictory facts found between records. Conflicts are
-  reported, never silently resolved;
+* ``conflicts`` — contradictory facts found **within the saved profile**
+  (education, experience, project records). No resume↔profile or other
+  cross-record comparison is attempted; conflicts are reported, never
+  silently resolved.
 * ``completeness`` — the profile completeness rubric from the profile
   service (reused, not recomputed differently).
 """
@@ -119,20 +124,35 @@ def _profile_items(profile) -> list[dict]:
     return items
 
 
+_MAX_SKILLS_PER_RESUME = 60
+
+
 def _resume_items(resume) -> list[dict]:
     items: list[dict] = []
-    for skill in (resume.skills or []):
+    seen: set[str] = set()
+    for skill in (resume.skills or [])[:_MAX_SKILLS_PER_RESUME]:
         name = _text(skill)
-        if name:
-            items.append(_item(
-                "source_resume", resume.id, "skills", "skills", f"Detected: {name}",
-                _excerpt(name),
-            ))
+        if not name:
+            continue
+        key = name.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        items.append(_item(
+            "source_resume", resume.id, "skills", "skills", f"Detected: {name}",
+            _excerpt(name),
+        ))
     return items
 
 
 def _conflicts(profile) -> list[dict]:
-    """Report contradictory facts without resolving them."""
+    """Report contradictory facts without resolving them.
+
+    Scope note: only the candidate's **saved profile** is compared
+    (education, experience, projects). Resume text is not parsed for
+    contradictions, so an absent conflict never implies the profile and the
+    uploaded resume agree.
+    """
 
     conflicts: list[dict] = []
 
@@ -271,6 +291,13 @@ def build_candidate_evidence(*, resume, profile, user, resumes=None) -> dict:
 
     items: list[dict] = []
     items.extend(_resume_items(resume))
+    seen_resume_ids = {resume.id}
+    for row in resumes or []:
+        row_id = getattr(row, "id", None)
+        if row_id is None or row_id in seen_resume_ids:
+            continue
+        seen_resume_ids.add(row_id)
+        items.extend(_resume_items(row))
     conflicts: list[dict] = []
     if profile is not None:
         items.extend(_profile_items(profile))
@@ -324,8 +351,8 @@ def build_candidate_evidence(*, resume, profile, user, resumes=None) -> dict:
         "conflicts": conflicts,
         "summary_ready": not any(entry["section"] == "PROFESSIONAL SUMMARY" for entry in required_missing),
         "provenance_note": (
-            "Every item above is sourced either from the immutable uploaded resume "
-            "(source_resume) or from your saved profile (profile). Items supported by "
-            "neither are never added to a draft."
+            "Every item above is sourced either from an immutable uploaded resume "
+            "(source_resume, with the owning resume's id) or from your saved profile "
+            "(profile). Items supported by neither are never added to a draft."
         ),
     }

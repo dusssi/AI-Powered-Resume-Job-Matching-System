@@ -37,7 +37,7 @@ Route `/resume-ai` (candidate-only; role checks are UX-only, the API authorises 
    every missing item says it can be closed via the profile.
 6. **Inspect the evidence inventory (optional).** *Show evidence inventory* calls
    `GET /resume-versions/evidence` and lists per-source counts, required-but-missing information,
-   reported-but-not-resolved conflicts, and whether the evidence supports a professional summary yet.
+   reported-but-not-resolved conflicts (within the saved profile record — no resume↔profile comparison is attempted), and whether the evidence supports a professional summary yet.
 7. **Preview the draft.** Three input modes: `source_resume` (reorder exact resume lines; a job description of at
    least 30 characters is required), `profile` (assemble from saved profile records) and `target_role` /
    `target_domain` (profile records tailored to a target). Draft headings use the canonical template vocabulary —
@@ -73,8 +73,8 @@ All routes require a bearer JWT via `require_candidate` (recruiters are denied) 
 | POST | `/resume-versions/{id}/restore` | — | `201 ResumeVersionOut` (new draft; `content.restored_from` records the source version) | `404` |
 | GET | `/resume-versions/{id}/export/{docx\|pdf}` | — | file stream | `404` version or format, `409` not approved, `422` unexportable content |
 | POST | `/resume-versions/analyze-jd` | `JobAnalysisRequest` (`source_resume_id` + exactly one of `job_description` / `external_job_id`) | `200` structured analysis (`required_skills` / `preferred_skills` / `contextual_skills`, `requirement_classification`, `responsibilities`, `education_requirements`, `technical_keywords`, `competencies`, `confidence_notes`, `input_mode`, `job`, `editable: true`) | `404` not owned · `422` (JD shorter than 30 chars / invalid) |
-| POST | `/resume-versions/skill-gap` | `SkillGapAnalysisRequest` | `200` three-category gap (`verified_matching` / `missing_required` / `preferred_not_established` / `contextual_skills`, `counts`, `requirement_source`, per-item `candidate_evidence` + `suggested_learning_action` + `verification_available`, `verification_note`) | `404` not owned · `422` (both or neither requirement source) |
-| GET | `/resume-versions/evidence` | `?source_resume_id=N` | `200` unified evidence model (`resumes`, `profile`, `items` with provenance, `counts`, `missing`, `conflicts`, `summary_ready`) | `404` not owned |
+| POST | `/resume-versions/skill-gap` | `SkillGapAnalysisRequest` | `200` three-category gap (`verified_matching` / `missing_required` / `preferred_not_established` / `contextual_skills`, `counts`, `requirement_source`, per-item `candidate_evidence` (each entry carries `source_type`, `source_id` of the originating profile row or resume, `field`, `excerpt`, `source_label`) + `suggested_learning_action` + `verification_available`, `verification_note`) | `404` not owned · `422` (both or neither requirement source) |
+| GET | `/resume-versions/evidence` | `?source_resume_id=N` | `200` unified evidence model (`resumes`, `profile`, `items` with provenance — the selected resume's skills plus every other caller-owned resume's detected skills, and the profile), `counts`, `missing`, `conflicts` (profile-internal only), `summary_ready`) | `404` not owned |
 
 `ResumeDraftRequest` (`schemas/resume_version.py`) is `extra="forbid"` and requires **exactly one** job source:
 either `job_description` or `external_job_id` (a `MatchedJob.external_id` owned by the caller for that resume).
@@ -234,7 +234,7 @@ Shipped in code (tests: `backend/tests/test_resume_layout.py`,
 ## 9. Verification (measured, 2026-11-15)
 
 ```sh
-python -m pytest            # 625 passed, 6 skipped, 1 warning (SQLite, real JWT)
+python -m pytest            # 628 passed, 6 skipped, 1 warning (SQLite, real JWT)
 cd frontend && npm test     # 42 files / 311 tests passed, jsdom
 npm run lint                # clean
 npm run build               # production build OK (one >500 kB chunk warning)

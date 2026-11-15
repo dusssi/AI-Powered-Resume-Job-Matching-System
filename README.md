@@ -1388,16 +1388,16 @@ The project currently provides a functional end-to-end MVP covering:
 - Source-grounded Career Copilot with read-only tools and persisted conversations
 - Saved jobs / application tracking and a recruiter workspace (postings, shortlists, applications)
 
-Verified on branch `arena/da06e582-ai-powered-resume-job-matching` (base `f4b9558`), 2026-11-15:
+Verified on branch `arena/53b51ab7-ai-powered-resume-job-matching` (base `develop`), 2026-11-15:
 
 ```sh
-python -m pytest            # 572 passed, 6 skipped (PostgreSQL-only module)
-cd frontend && npm test     # 299 passed (42 files)
+python -m pytest            # 628 passed, 6 skipped (PostgreSQL-only module)
+cd frontend && npm test     # 311 passed (42 files)
 npm run lint                # clean
 npm run build               # production build OK
 ```
 
-PostgreSQL 16.2 was additionally verified on a standalone instance: the six migrations build the complete
+PostgreSQL 16.2 was additionally verified on a standalone instance: the seven migration files build the complete
 schema from empty (baseline + increments, ledgered and idempotent), a second apply is a no-op, every JSON
 column is `jsonb`, the DDL matches the ORM on types/nullability/indexes, and the PostgreSQL schema tests
 pass. `create_all` is no longer needed for PostgreSQL. See

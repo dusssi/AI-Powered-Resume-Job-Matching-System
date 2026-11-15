@@ -16,18 +16,18 @@ without an executed run.
 ## Verification evidence (final run)
 
 ```sh
-cd backend && ../.venv/bin/python -m pytest -q      # 572 passed, 6 skipped, 1 warning (58.19 s)
+cd backend && ../.venv/bin/python -m pytest -q      # 628 passed, 6 skipped, 1 warning (82.86 s)
 POSTGRES_TEST_URL=postgresql://… python -m pytest backend/tests/test_postgres_schema.py -q   # 6 passed
-cd frontend && npx vitest run                        # 299 passed across 42 files
+cd frontend && npx vitest run                        # 311 passed across 42 files
 npx eslint .                                         # clean
 npm run build                                        # built OK (only the chunk-size advisory)
 ```
 
-PostgreSQL checks ran against a local PostgreSQL 16.2 cluster: six migrations applied to an empty database,
+PostgreSQL checks ran against a local PostgreSQL 16.2 cluster earlier in the project; the PR #67 CI job applies the seven migration files to an empty database on every run,
 a second `--apply` reported "Database is up to date", the ledger held six checksummed rows, all twelve JSON
 columns were `jsonb`, and the ORM/DDL parity assertions passed.
 
-Test growth across the delivery: backend 518 → 572, frontend 288 → 299.
+Test growth across the delivery: backend 518 → 628, frontend 288 → 311.
 
 ## What changed, by area
 
@@ -118,13 +118,13 @@ Every claim below was executed in this workspace; nothing is claimed green witho
       skill-gap report with evidence/learning actions, evidence-inventory toggle, restore buttons, per-item
       priority/why display, dedup-report disclosure. Candidate Profile: Leadership + Languages sections with
       full CRUD UI | done, tested |
-| J | Tests — backend 602 → **625 passed / 6 skipped**; frontend 299 → **311 passed**; lint clean; build OK | done |
+| J | Tests — backend 602 → **628 passed / 6 skipped**; frontend 299 → **311 passed**; lint clean; build OK | done |
 | K | Docs — `resume-ai-lab.md` rewritten to the as-built contract; audit status update; this file | done |
 
 ## Verification evidence (final run)
 
 ```sh
-python -m pytest            # 625 passed, 6 skipped, 1 warning
+python -m pytest            # 628 passed, 6 skipped, 1 warning
 cd frontend && npm test     # 42 files / 311 tests passed
 npm run lint                # clean
 npm run build               # built OK (one >500 kB chunk warning)
