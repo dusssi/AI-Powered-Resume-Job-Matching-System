@@ -32,7 +32,7 @@
 |---|---|---|---|
 | BUG-01 | P0 | Skill-gap flow reported broken; previous audit identified a possible missing-profile failure. | API and UI tests pass for resume fallback, profile skills, missing data and unauthorized IDs. |
 | BUG-02 | P0 | Resume history UI displays Failed to fetch resumes despite stale/visible resume state. | Network request succeeds against configured DB; retry and empty/error states are accurate. |
-| BUG-03 | P0 | Supabase URL previously parsed incorrectly because password @ was not URL-encoded. | Rotate any exposed password; verify backend reads intended .env; successful cloud read/write. |
+| BUG-03 | P0 | `DATABASE_URL` previously parsed incorrectly because reserved characters (e.g. `@`) in the password were not percent-encoded. *(Amended 2026-11-15: the hosted-database assumption was removed — see [ADR-001](architecture-deployment.md). The defect is URL encoding, not any particular provider.)* | Validate `DATABASE_URL` at startup; document percent-encoding; verify backend reads the intended `.env`; successful read/write against the standalone PostgreSQL instance. |
 | BUG-04 | P1 | Migration counts checked only for selected tables. | Compare all app table counts, key relationships, schema/indexes/sequences, and run app smoke tests before deleting local DB. |
 | BUG-05 | P1 | Automated ATS resume generation and versioning are new scope. | Truthfulness, version isolation, preview/approval and export tests pass. |
 | BUG-06 | P1 | Multi-domain target selection is new scope. | Multiple role variants persist independently and use provider-backed jobs. |
@@ -40,10 +40,10 @@
 ## Implementation order
 1. Preserve local changes; inspect latest branch and tests; confirm .env is not tracked.
 2. Fix resume history and skill-gap API/profile/resume linkage.
-3. Verify Supabase connection and migration integrity before removing local PostgreSQL/Docker.
+3. Verify the standalone PostgreSQL connection and migration integrity before removing any local PostgreSQL/Docker setup (see [ADR-001](architecture-deployment.md); no hosted database service is used).
 4. Implement automatic draft generation, factual provenance and user approval.
 5. Implement multiple role/domain variants and validated export.
-6. Run backend tests, frontend tests, lint, production build, ownership/security checks and cloud smoke tests; document actual results.
+6. Run backend tests, frontend tests, lint, production build, ownership/security checks and an end-to-end smoke test against standalone PostgreSQL; document actual results.
 
 ## Acceptance gates
 - The original resume remains unchanged after generating variants.

@@ -157,8 +157,12 @@ npm run lint                # clean
 npm run build               # production build OK (one >500 kB chunk warning)
 ```
 
-**Not verified:** PostgreSQL runtime (migrations `20261020`, `20261117`, `20261118` are exercised on SQLite
-only in CI), real browser automation, live job-provider data.
+**PostgreSQL:** verified separately on a standalone PostgreSQL 16.2 instance — `resume_versions` is created
+by `20261117_resume_versions.sql`, its JSONB content round-trips through the API, approval/export work,
+and duplicate version numbers are rejected by the database. Note that the same column is `json` (not
+`jsonb`) when the schema is built by `create_all`; see [ADR-001](architecture-deployment.md) D-03.
+
+**Not verified:** real browser automation and live job-provider data.
 
 ## 10. Open requirement gaps
 

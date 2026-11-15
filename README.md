@@ -170,6 +170,7 @@ The dashboard displays:
 | [`docs/phase4-skill-gap-learning.md`](docs/phase4-skill-gap-learning.md) | Skill gap + learning recommendations |
 | [`docs/phase3-profile-frontend.md`](docs/phase3-profile-frontend.md) | Candidate Profile frontend |
 | [`docs/stage2-pr2a-api.md`](docs/stage2-pr2a-api.md) / [`stage2-pr2b-api.md`](docs/stage2-pr2b-api.md) | Profile API and skills contracts |
+| [`docs/architecture-deployment.md`](docs/architecture-deployment.md) | ADR-001: FastAPI + standalone PostgreSQL deployment, migration verification, open gaps |
 | [`docs/job-description-retrieval.md`](docs/job-description-retrieval.md) | Provider description excerpt provenance |
 | [`backend/migrations/README.md`](backend/migrations/README.md) | PostgreSQL migration notes |
 
@@ -835,21 +836,60 @@ The repository includes `.env` in `.gitignore`.
 missing the `/copilot/chat` route returns `503` and the UI states that Copilot is not configured — it never
 fabricates an answer. `COPILOT_API_BASE_URL` must use `https://`.
 
-## Database migrations
+## Database and deployment
 
-SQLite (tests, local demo) creates its schema from SQLAlchemy metadata. PostgreSQL does **not** auto-create
-tables; apply the reviewed migrations in [`backend/migrations/`](backend/migrations/) before enabling:
+CareerMatch AI runs on **FastAPI + a standalone PostgreSQL 16 instance**. There is no hosted-database or
+serverless-platform dependency: the frontend is a plain static build and the backend is a normal uvicorn
+process, deployed independently. See **[ADR-001](docs/architecture-deployment.md)** for the full decision,
+the measured PostgreSQL verification and the open provisioning gaps.
 
-| Migration | Tables |
-| --- | --- |
-| `001_recruiter_learning_snapshots.sql` | `users` columns, `matched_jobs`, `job_postings`, `shortlists`, `learning_items` |
-| `002_greenhouse_mappings.sql` | `greenhouse_record_mappings`, `greenhouse_application_mappings` |
-| `20261020_copilot_conversations.sql` | `copilot_conversations`, `copilot_messages` |
-| `20261117_resume_versions.sql` | `resume_versions` |
-| `20261118_applications.sql` | saved jobs and application lifecycle records |
+### Local PostgreSQL (Docker Compose)
 
-`AUTO_CREATE_SCHEMA=true` is a development-only escape hatch; it is intentionally not the default for
-PostgreSQL.
+```sh
+docker compose up -d postgres              # postgres:16 on localhost:5433, volume postgres_data
+psql "postgresql+psycopg://postgres:postgres@localhost:5433/resume_match" -c 'select 1'
+```
+
+The Compose file defines **only** the database. Start the backend and frontend yourself:
+
+```sh
+cd backend && python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+cd frontend && npm run dev                 # proxies /api -> 127.0.0.1:8000
+```
+
+### Migration order and current limitation
+
+Apply the reviewed migrations in dependency order:
+
+| Order | Migration | Tables |
+| --- | --- | --- |
+| 1 | `001_recruiter_learning_snapshots.sql` | `users.role`, `matched_jobs`, `job_postings`, `shortlists`, `learning_items` |
+| 2 | `002_greenhouse_mappings.sql` | `greenhouse_record_mappings`, `greenhouse_application_mappings` |
+| 3 | `20261020_copilot_conversations.sql` | `copilot_conversations`, `copilot_messages` |
+| 4 | `20261117_resume_versions.sql` | `resume_versions` |
+| 5 | `20261118_applications.sql` | `applications` |
+
+> **Known limitation (ADR-001 D-01/D-02/D-03):** there is no baseline migration. Nine ORM tables — including
+> `candidate_profiles` and its five child tables — exist only in SQLAlchemy metadata, so a database built
+> **only** from these migrations cannot serve `/profile/*`. In addition, the three newest migrations use plain
+> `CREATE TABLE` and therefore cannot be re-run, and `create_all` produces `json` where the migrations produce
+> `jsonb` for three columns.
+>
+> Until the baseline migration is approved and added, the supported PostgreSQL bootstrap is a first boot with
+> `AUTO_CREATE_SCHEMA=true` (which creates the complete schema), with migrations reserved for **existing**
+> databases that predate a feature. Never mix the two on the same database: `create_all` runs only on SQLite
+> or when `AUTO_CREATE_SCHEMA=true`, and the migrations will fail against tables it already created.
+
+### `DATABASE_URL` encoding
+
+Percent-encode reserved characters in the password before building the URL:
+
+```text
+password p@ss:w/rd   →   DATABASE_URL=postgresql+psycopg://postgres:p%40ss%3Aw%2Frd@localhost:5433/resume_match
+```
+
+An unencoded `@`, `:`, `/`, `?`, `#` or `%` produces a malformed URL and a confusing connection failure
+(historical defect BUG-03 in the PRD, now tracked as ADR-001 D-07).
 
 ---
 
@@ -1275,8 +1315,11 @@ Current limitations include:
 * Development configuration is currently optimized for local execution.
 * Production deployment infrastructure is not yet configured.
 * Test coverage is substantial but not exhaustive: 518 backend tests and 288 frontend tests pass, using SQLite
-  and a stubbed ML harness. PostgreSQL runtime behaviour and the three newest migrations are **not** covered by
-  CI, and no browser E2E automation exists.
+  and a stubbed ML harness. CI runs SQLite only, so PostgreSQL is not covered automatically, and no browser
+  E2E automation exists.
+* PostgreSQL provisioning is incomplete: there is no baseline migration for 9 of 17 tables, the three newest
+  migrations cannot be re-applied, and `create_all` and the migrations disagree on JSON vs JSONB for three
+  columns (ADR-001 D-01…D-03).
 * Production monitoring and logging are not yet implemented.
 * Rate limiting exists only for Career Copilot, and it is per-IP and in-process (not shared across workers);
   no other endpoint is rate limited.
@@ -1323,9 +1366,12 @@ npm run lint                # clean
 npm run build               # production build OK
 ```
 
-PostgreSQL runtime behaviour, browser E2E and live provider/LLM calls were **not** verified in that
-environment. See [`docs/audit-resume-ai-lab-copilot.md`](docs/audit-resume-ai-lab-copilot.md) for the measured
-baseline, the requirement matrices, and the open findings.
+PostgreSQL 16.2 was additionally verified on a standalone instance: all migrations apply in order, JSONB
+round-trips and database constraints hold, and an API smoke (register → login → resume → profile → resume
+version → DOCX/PDF export → Copilot conversation) passes — but only when the schema is created by
+`create_all`; see [ADR-001](docs/architecture-deployment.md). Browser E2E and live provider/LLM calls were
+**not** verified. See [`docs/audit-resume-ai-lab-copilot.md`](docs/audit-resume-ai-lab-copilot.md) for the
+measured baseline, the requirement matrices, and the open findings.
 
 The system is currently implemented as an academic MVP and can be extended with additional production, testing, deployment, and performance features.
 
@@ -1339,7 +1385,8 @@ Planned improvements include:
 - Improved job filtering and candidate-selected role/domain discovery
 - Better recommendation explanations
 - Improved matching accuracy
-- PostgreSQL-verified migrations and cross-dialect test coverage
+- Baseline PostgreSQL migration, a `schema_migrations` ledger, and JSONB parity between models and migrations
+- A PostgreSQL CI job and an opt-in PostgreSQL run of the test suite
 - Browser end-to-end test automation
 - Enhanced UI/UX
 - Production deployment
