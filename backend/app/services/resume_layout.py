@@ -38,6 +38,14 @@ BOTTOM_LIMIT_PT = PAGE_HEIGHT_PT - BOTTOM_MARGIN_PT
 
 # --- Type scale (§1.1) -----------------------------------------------------
 NAME_SIZE = 24.0
+#: A name that does not fit the column at 24 pt is scaled down progressively to
+#: this floor, and refused (typed error) if it still does not fit there.
+NAME_MIN_SIZE = 18.0
+NAME_SIZE_STEP = 0.5
+#: Contact fields supplied per resume (contract shared with the API layer).
+MAX_CONTACT_SOURCE_LINES = 3
+#: Rendered contact lines, after wrapping, that the header can carry.
+MAX_CONTACT_LINES = 6
 CONTACT_SIZE = 11.05
 HEADING_SIZE = 10.45
 BODY_SIZE = 10.45
@@ -213,6 +221,8 @@ class RenderResult:
     leading_pt: float
     tier: int = 1
     metadata: dict = field(default_factory=dict)
+    #: Final name size in points (24 pt, scaled down to no less than 18 pt).
+    name_size_pt: float = NAME_SIZE
 
     @property
     def adjustments_payload(self) -> list[dict]:
@@ -321,6 +331,152 @@ def _wrap_runs(
 
 def _plain(lines: list[list[tuple[str, str]]]) -> list[str]:
     return ["".join(text for text, _style in line).rstrip() for line in lines]
+
+
+# --- Contact wrapping ------------------------------------------------------
+_CONTACT_SEPARATOR = re.compile(r"\s*\|\s*")
+
+
+def _contact_segments(line: str) -> list[str]:
+    """Split a contact line into field segments, keeping ``|`` on the field."""
+
+    parts = [part.strip() for part in _CONTACT_SEPARATOR.split(line) if part.strip()]
+    if not parts:
+        return []
+    if len(parts) == 1:
+        return [parts[0]]
+    return [f"{part} |" for part in parts[:-1]] + [parts[-1]]
+
+
+def _wrap_contact_line(
+    line: str, width: float = CONTENT_WIDTH_PT, size: float = CONTACT_SIZE
+) -> list[str]:
+    """Wrap one contact line into centred lines, preferring field boundaries.
+
+    Fields are packed whole so a phone number, email or URL is never split;
+    only a single field wider than the column falls back to word wrapping.
+    No character is ever dropped.
+    """
+
+    segments = _contact_segments(line)
+    if not segments:
+        return [""]
+
+    lines: list[str] = []
+    current = ""
+    for segment in segments:
+        candidate = f"{current} {segment}".strip()
+        if current and text_width(candidate, "regular", size) > width:
+            lines.append(current)
+            current = segment
+        else:
+            current = candidate
+        if text_width(current, "regular", size) > width:
+            # e.g. a single very long URL: break it on spaces / hard-split.
+            pieces = _plain(_wrap_runs([(current, "regular")], width, size))
+            lines.extend(pieces[:-1])
+            current = pieces[-1]
+    if current:
+        lines.append(current)
+    return lines
+
+
+def _wrap_contact_lines(
+    lines: list[str],
+) -> tuple[list[str], list["Adjustment"]]:
+    """Wrap every contact line and report what wrapping did.
+
+    Raises :class:`ResumeLayoutError` when the header cannot carry the result.
+    """
+
+    wrapped: list[str] = []
+    adjustments: list[Adjustment] = []
+    for position, line in enumerate(lines):
+        pieces = _wrap_contact_line(line)
+        wrapped.extend(pieces)
+        if len(pieces) > 1:
+            adjustments.append(Adjustment(
+                section="Header",
+                index=position,
+                original=line,
+                rendered="\n".join(pieces),
+                reason="contact_wrapped",
+            ))
+
+    if len(wrapped) > MAX_CONTACT_LINES:
+        raise ResumeLayoutError(
+            "Contact information does not fit in the header.",
+            details={
+                "status": "contact_overflow",
+                "lines": len(wrapped),
+                "limit": MAX_CONTACT_LINES,
+                "message": (
+                    "The contact information is too long for the resume header: it "
+                    f"wraps to {len(wrapped)} lines and at most {MAX_CONTACT_LINES} fit. "
+                    "Shorten your contact details (for example, keep one profile link "
+                    "and drop the city) and try again."
+                ),
+            },
+        )
+    return wrapped, adjustments
+
+
+# --- Name fitting ----------------------------------------------------------
+def fit_name_size(name: str) -> float:
+    """Largest size between :data:`NAME_MIN_SIZE` and :data:`NAME_SIZE` that fits.
+
+    The name is set in bold capitals, so it is measured exactly as drawn. Raises
+    :class:`ResumeLayoutError` when it still overflows the printable column at
+    the floor size, rather than drawing outside the margins.
+    """
+
+    upper = name.upper()
+    size = NAME_SIZE
+    while size > NAME_MIN_SIZE:
+        if text_width(upper, "bold", size) <= CONTENT_WIDTH_PT:
+            return size
+        size = max(NAME_MIN_SIZE, round(size - NAME_SIZE_STEP, 2))
+
+    if text_width(upper, "bold", size) > CONTENT_WIDTH_PT:
+        raise ResumeLayoutError(
+            "The candidate name is too long for the header.",
+            details={
+                "status": "name_overflow",
+                "size_pt": size,
+                "message": (
+                    "The candidate name is too long to fit across the resume header, "
+                    f"even at {size:g} pt. Use the name as it should appear on the CV "
+                    "(initials are acceptable) and try again."
+                ),
+            },
+        )
+    return size
+
+
+def fit_header(document: dict) -> tuple[list[str], float, list[Adjustment]]:
+    """Fit the resume header, shared by the PDF and DOCX renderers.
+
+    Returns ``(contact_lines, name_size, adjustments)`` where ``contact_lines``
+    are already wrapped to the printable column and ``name_size`` is the size the
+    name must be drawn at. Raises :class:`ResumeLayoutError` when either cannot
+    be fitted, so neither renderer can emit an incomplete document.
+    """
+
+    name = document.get("name") or ""
+    name_size = fit_name_size(name) if name else NAME_SIZE
+
+    adjustments: list[Adjustment] = []
+    if name and name_size < NAME_SIZE:
+        adjustments.append(Adjustment(
+            section="Header", index=0, original=name,
+            rendered=f"{name_size:g} pt", reason="name_scaled",
+        ))
+
+    wrapped, contact_adjustments = _wrap_contact_lines(
+        list(document.get("contact_lines") or [])[:MAX_CONTACT_SOURCE_LINES]
+    )
+    adjustments.extend(contact_adjustments)
+    return wrapped, name_size, adjustments
 
 
 # --- Content normalisation -------------------------------------------------
@@ -620,14 +776,16 @@ def _entry_blocks(section_key: str, section_label: str, items: list[dict]) -> li
     return blocks
 
 
-def _document_blocks(document: dict, *, summary_text: str) -> list[_Block]:
+def _document_blocks(
+    document: dict, *, summary_text: str, name_size: float = NAME_SIZE
+) -> list[_Block]:
     blocks: list[_Block] = []
     if document["name"]:
         blocks.append(_Block(
-            role="name", kind="name", style="bold", size=NAME_SIZE,
+            role="name", kind="name", style="bold", size=name_size,
             lines=[[(document["name"].upper(), "bold")]],
         ))
-    for index, line in enumerate(document["contact_lines"][:3]):
+    for index, line in enumerate(document["contact_lines"]):
         blocks.append(_Block(
             role="contact", kind="contact", size=CONTACT_SIZE,
             lines=_wrap_runs([(line, "regular")], CONTENT_WIDTH_PT, CONTACT_SIZE),
@@ -680,16 +838,21 @@ def _positions(blocks: list[_Block], *, leading: float, gap_scale: float) -> lis
 
     for block in blocks:
         role = block.role
-        if role == "name":
-            placed.append({"block": block, "baseline": cursor, "line": block.lines[0],
-                           "line_index": 0})
-            previous_role = role
-            continue
-        if role == "contact":
-            gap = NAME_TO_CONTACT_BASELINE if previous_role == "name" else CONTACT_LINE_GAP
-            cursor += gap
-            placed.append({"block": block, "baseline": cursor, "line": block.lines[0],
-                           "line_index": 0})
+        if role in {"name", "contact"}:
+            # Header blocks may wrap over several lines; every line is placed so
+            # no contact field can be silently dropped.
+            for line_index, line in enumerate(block.lines):
+                if line_index == 0:
+                    if role == "contact":
+                        cursor += (
+                            NAME_TO_CONTACT_BASELINE
+                            if previous_role == "name"
+                            else CONTACT_LINE_GAP
+                        )
+                else:
+                    cursor += CONTACT_LINE_GAP
+                placed.append({"block": block, "baseline": cursor, "line": line,
+                               "line_index": line_index})
             previous_role = role
             continue
         if role == "heading":
@@ -900,6 +1063,12 @@ def build_layout(
         "sections": [dict(section) for section in document["sections"]],
     }
 
+    # Header fitting runs before the vertical ladder: contact lines are wrapped at
+    # field boundaries and the name is scaled down only as far as needed, so that
+    # every supplied fact is either rendered or refused — never clipped.
+    working["contact_lines"], name_size, header_adjustments = fit_header(working)
+    adjustments.extend(header_adjustments)
+
     if summary_text:
         summary_text, reason = limit_summary(summary_text, summary_line_limit)
         if reason:
@@ -928,7 +1097,7 @@ def build_layout(
     placed: list[dict] = []
     for tier, leading, gap_scale, condense in ladder:
         candidate = _apply_condensation(working, adjustments) if condense else working
-        blocks = _document_blocks(candidate, summary_text=summary_text)
+        blocks = _document_blocks(candidate, summary_text=summary_text, name_size=name_size)
         placed = _positions(blocks, leading=leading, gap_scale=gap_scale)
         if _fits(placed, leading=leading):
             return placed, candidate, adjustments, leading, tier
@@ -938,7 +1107,7 @@ def build_layout(
         working, removed = _omit_one(working, target, adjustments)
         if not removed:
             break
-        blocks = _document_blocks(working, summary_text=summary_text)
+        blocks = _document_blocks(working, summary_text=summary_text, name_size=name_size)
         placed = _positions(blocks, leading=COMPRESSED_LEADING_FLOOR, gap_scale=0.8)
         if _fits(placed, leading=COMPRESSED_LEADING_FLOOR):
             return placed, working, adjustments, COMPRESSED_LEADING_FLOOR, 4
@@ -994,12 +1163,14 @@ def _draw(
         line = entry["line"]
         if block.kind == "name":
             runs = [(text, style) for text, style in line]
-            width = sum(_width(text, style, NAME_SIZE) for text, style in runs)
-            draw_runs(baseline, runs, NAME_SIZE, (PAGE_WIDTH_PT - width) / 2)
+            size = block.size
+            width = sum(_width(text, style, size) for text, style in runs)
+            draw_runs(baseline, runs, size, (PAGE_WIDTH_PT - width) / 2)
         elif block.kind == "contact":
             runs = [(text, style) for text, style in line]
-            width = sum(_width(text, style, CONTACT_SIZE) for text, style in runs)
-            draw_runs(baseline, runs, CONTACT_SIZE, (PAGE_WIDTH_PT - width) / 2)
+            size = block.size
+            width = sum(_width(text, style, size) for text, style in runs)
+            draw_runs(baseline, runs, size, (PAGE_WIDTH_PT - width) / 2)
         elif block.kind == "heading":
             draw_runs(baseline, [(text, "bold") for text, _style in line], HEADING_SIZE, SIDE_MARGIN_PT)
             rule_y = baseline + HEADING_RULE_OFFSET
@@ -1089,4 +1260,5 @@ def render_reference_resume(
         leading_pt=leading,
         tier=tier,
         metadata={"title": title},
+        name_size_pt=placed[0]["block"].size if placed else NAME_SIZE,
     )

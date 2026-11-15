@@ -29,10 +29,8 @@ from .resume_layout import (
     Adjustment,
     BODY_LEADING,
     BOTTOM_MARGIN_PT,
-    CONTACT_SIZE,
     CONTENT_WIDTH_PT,
     HEADING_SIZE,
-    NAME_SIZE,
     PAGE_HEIGHT_PT,
     PAGE_WIDTH_PT,
     RULE_THICKNESS_PT,
@@ -46,6 +44,7 @@ from .resume_layout import (
     _document_blocks,
     _positions,
     _apply_condensation,
+    fit_header,
     limit_summary,
     normalise_content,
     text_width,
@@ -243,9 +242,9 @@ def _estimated_height_pt(paragraphs: list[tuple[_Block, str]]) -> float:
             width -= text_width(block.date, "regular", HEADING_SIZE) + 18.0
         lines = max(1, len(_wrap_for_estimate(content, width)))
         if block.role == "name":
-            height += lines * NAME_SIZE
+            height += lines * block.size
         elif block.role == "contact":
-            height += lines * CONTACT_SIZE
+            height += lines * block.size
         elif block.role == "heading":
             height += (FIRST_SECTION_GAP if not seen_section else SECTION_GAP) + RULE_TO_ENTRY
             seen_section = True
@@ -317,8 +316,7 @@ def _document_xml(paragraphs: list[tuple[_Block, str]]) -> bytes:
             _add_run(paragraph, "", style="regular", size_pt=HEADING_SIZE)
         for run_text, style in runs:
             size = (
-                NAME_SIZE if role == "name"
-                else CONTACT_SIZE if role == "contact"
+                block.size if role in {"name", "contact"}
                 else HEADING_SIZE
             )
             _add_run(paragraph, run_text, style=style, size_pt=size)
@@ -459,13 +457,21 @@ def render_reference_docx(
         "sections": [dict(section) for section in normalised["sections"]],
     }
 
+    # Same header contract as the PDF renderer: contacts wrap at field
+    # boundaries, the name scales 24 -> 18 pt, and either is refused with a
+    # typed error rather than emitted incomplete.
+    working["contact_lines"], name_size, header_adjustments = fit_header(working)
+    adjustments.extend(header_adjustments)
+
     ladder = ((1, BODY_LEADING, 1.0, False), (2, 12.6, 0.9, False), (3, 12.0, 0.8, True))
     placed: list[dict] = []
     paragraphs: list[tuple[_Block, str]] = []
     leading, tier = BODY_LEADING, 1
     for attempt, (tier, leading, gap_scale, condense) in enumerate(ladder, start=1):
         candidate = _apply_condensation(working, adjustments) if condense else working
-        blocks = _document_blocks(candidate, summary_text=summary_text)
+        blocks = _document_blocks(
+            candidate, summary_text=summary_text, name_size=name_size
+        )
         placed = _positions(blocks, leading=leading, gap_scale=gap_scale)
         paragraphs = _ordered_paragraphs(placed)
         if _estimated_height_pt(paragraphs) <= (PAGE_HEIGHT_PT - TOP_MARGIN_PT - BOTTOM_MARGIN_PT):

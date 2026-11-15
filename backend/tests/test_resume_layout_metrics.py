@@ -310,12 +310,13 @@ def test_condensation_strips_filler_prefixes_and_leaves_short_text_alone():
 
 
 # ---------------------------------------------------------------------------
-# Known defects (tracked, not accepted)
+# Header regressions (previously silent data loss)
 #
-# Both of these are open-blocking for the current delivery: neither the
-# renderer nor the API validates the width of the header, so the failure is
-# silent. They are marked strict xfail so CI stays green while the defect is
-# outstanding, and trips as soon as the behaviour is fixed.
+# These two used to fail: contact lines were wrapped but only the first line was
+# placed, so the tail was clipped; and the name was never width-capped, so a long
+# name was drawn outside the side margins. Both were pinned as strict xfail while
+# the defect was outstanding and now pass against the fix in
+# ``resume_layout`` (contact wrapping + progressive name scaling).
 # ---------------------------------------------------------------------------
 
 LONG_CONTACT = (
@@ -325,30 +326,18 @@ LONG_CONTACT = (
 )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "known defect: contact lines are drawn unwrapped and their width is never "
-        "validated, so PyMuPDF clips everything past the page edge and the tail of a "
-        "long contact line is lost with no error and no adjustment record"
-    ),
-)
 def test_contact_line_wider_than_the_column_keeps_every_character():
     assert rl.text_width(LONG_CONTACT, "regular", rl.CONTACT_SIZE) > rl.CONTENT_WIDTH_PT
 
     result = _render({**_document(), "contact_lines": [LONG_CONTACT]})
 
-    # Every fact the source supplied must survive into the rendered PDF.
-    assert LONG_CONTACT in _text(result)
+    # Every fact the source supplied must survive into the rendered PDF. Wrapping
+    # inserts line breaks, so the comparison is made on normalised whitespace.
+    extracted = " ".join(_text(result).split())
+    assert " ".join(LONG_CONTACT.split()) in extracted
+    assert [a for a in result.adjustments if a.reason == "contact_wrapped"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "known defect: an over-long name is centred with no width cap, so it is drawn "
-        "outside the side margins instead of being scaled or refused"
-    ),
-)
 def test_long_name_stays_inside_the_side_margins():
     result = _render(
         {**_document(), "name": "Aarav Krishnamurthy Venkataraman Sharma"}
@@ -358,4 +347,5 @@ def test_long_name_stays_inside_the_side_margins():
     assert "AARAV KRISHNAMURTHY" in name["text"].upper()
     assert name["bbox"][0] >= LEFT_EDGE - 0.5
     assert name["bbox"][2] <= RIGHT_EDGE + 0.5
+    assert rl.NAME_MIN_SIZE <= result.name_size_pt < rl.NAME_SIZE
 
