@@ -31,6 +31,18 @@ export default function ResumeRequirements({ context, sections }) {
         <h4 className="font-semibold">{row.name} <span className="font-normal">({row.importance})</span></h4><p className="mt-1 font-medium">{labels[row.status]}</p><p>{row.reason}</p>
         <details className="mt-2"><summary className="min-h-11 cursor-pointer py-3">Job excerpt and evidence</summary>{row.job_excerpts.map((text,i)=><blockquote key={i} className="mt-2">Job: {text}</blockquote>)}{row.evidence.map((item,i)=><p key={i} className="mt-2">{item.status === "user_confirmed" ? "Candidate-confirmed" : "Source wording"}: {item.text}</p>)}</details>
       </li>)}</ul>
+      {result.semantic_status && <section className="mt-4 border-t border-ink-200 pt-4" aria-label="Semantic job requirements">
+        <h4 className="font-semibold">AI-extracted job requirements</h4>
+        <p className="mt-2 text-sm">These requirements are extracted from the job description and require manual evidence review. They do not increase your supported keyword score.</p>
+        {result.semantic_status === "unavailable" && <p role="status" className="mt-2 text-sm">AI analysis unavailable. The terminology report remains available.</p>}
+        {result.semantic_status === "no_valid_requirements" && <p role="status" className="mt-2 text-sm">No source-grounded semantic requirements returned.</p>}
+        <ul className="mt-3 grid gap-3 md:grid-cols-2">{(result.semantic_requirements || []).map(row => <li key={row.name} className="rounded-lg border border-ink-200 p-3 text-sm">
+          <h5 className="font-semibold">{row.name}</h5>
+          <p>{row.category.replaceAll("_", " ")} · {row.importance}</p>
+          <blockquote className="mt-2">{row.job_excerpt}</blockquote>
+          <p className="mt-2">Needs manual evidence review</p>
+        </li>)}</ul>
+      </section>}
       <p className="mt-3 text-xs text-ink-600">{result.methodology}</p>
       <p className="mt-2 text-sm">For genuine unrecorded qualifications, use Review and correct extracted fields to explicitly confirm supporting facts, then create a new draft. A job requirement alone is never evidence.</p>
     </>}
