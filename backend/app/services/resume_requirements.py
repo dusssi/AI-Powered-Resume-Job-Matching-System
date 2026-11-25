@@ -67,7 +67,7 @@ def analyze_semantic_requirements(description, report):
     from typing import Literal
     from pydantic import BaseModel, ConfigDict, Field
     from .resume_generation import structured_completion
-    from .copilot_provider import ProviderError
+    from .copilot_provider import ProviderError, ProviderNotConfigured, ProviderResponseError
 
     class Requirement(BaseModel):
         model_config = ConfigDict(extra="forbid")
@@ -90,7 +90,7 @@ def analyze_semantic_requirements(description, report):
             "exact contiguous quotation from the supplied description. Do not infer candidate qualifications. "
             "Use unspecified when priority is not explicit.",
             {"job_description": description}, Extraction)
-    except ProviderError:
+    except (ProviderError, ProviderNotConfigured, ProviderResponseError):
         return {**report, "semantic_status": "unavailable", "semantic_requirements": []}
 
     rows = []
