@@ -93,10 +93,10 @@ def ai_suggestions(payload: ResumePdfPreviewRequest, response: Response,
         raise HTTPException(422, str(exc)) from exc
 
 
-@router.post("/requirements")
+@router.post("/requirements", dependencies=[Depends(limit_resume_suggestions)])
 def resume_requirements(payload: ResumePdfPreviewRequest, response: Response,
                         user: User = Depends(require_candidate), db: Session = Depends(get_db)):
-    from ..services.resume_requirements import analyze_requirements
+    from ..services.resume_requirements import analyze_requirements, analyze_semantic_requirements
     resume, _title, description, draft, _profile = _preview_inputs(db, user, payload)
     sections = [section.model_dump() for section in payload.sections] if payload.sections else draft['sections']
     try:
@@ -108,7 +108,8 @@ def resume_requirements(payload: ResumePdfPreviewRequest, response: Response,
     response.headers['Cache-Control'] = 'no-store'
     hidden = set(payload.design.hidden_sections) if payload.design else set()
     visible_sections = [section for section in sections if section['heading'] not in hidden]
-    return analyze_requirements(description or '', resume.extracted_text or '', draft['sections'], visible_sections)
+    report = analyze_requirements(description or '', resume.extracted_text or '', draft['sections'], visible_sections)
+    return analyze_semantic_requirements(description or '', report)
 
 
 @router.post("/generate", dependencies=[Depends(limit_resume_suggestions)])
