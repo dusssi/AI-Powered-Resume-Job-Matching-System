@@ -60,3 +60,48 @@ def analyze_requirements(description, original_text, evidence_sections, current_
         return {'matched': matched, 'total': total, 'percent': round(100 * matched / total, 1) if total else None}
     return {'requirements': requirements, 'original_coverage': coverage('original_present'), 'current_coverage': coverage('current_present'),
             'methodology': 'Controlled skill vocabulary with explicit terminology aliases. Coverage = unique supported skill mentions / unique detected job skills. Repetition gives no extra credit. This is an internal terminology indicator, not an employer ATS score or proof of proficiency. Years, degrees, responsibilities and other requirements still need manual review. SQL is not treated as PostgreSQL; a REST endpoint mention can match REST API terminology.'}
+
+
+def analyze_semantic_requirements(description, report):
+    """Extract additional JD requirements without granting candidate evidence."""
+    from typing import Literal
+    from pydantic import BaseModel, ConfigDict, Field
+    from .resume_generation import structured_completion
+    from .copilot_provider import ProviderError
+
+    class Requirement(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        name: str = Field(min_length=1, max_length=200)
+        category: Literal["skill", "technology", "responsibility", "experience",
+                          "education", "certification", "domain", "soft_skill"]
+        importance: Literal["required", "preferred", "unspecified"]
+        excerpt: str = Field(min_length=1, max_length=1000)
+
+    class Extraction(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        requirements: list[Requirement] = Field(max_length=100)
+
+    if not description.strip():
+        return {**report, "semantic_status": "no_description", "semantic_requirements": []}
+    try:
+        result, model = structured_completion(
+            "Extract distinct requirements from the job description, including implicit responsibilities "
+            "and explicit experience, education and certification requirements. Each excerpt MUST be an "
+            "exact contiguous quotation from the supplied description. Do not infer candidate qualifications. "
+            "Use unspecified when priority is not explicit.",
+            {"job_description": description}, Extraction)
+    except ProviderError:
+        return {**report, "semantic_status": "unavailable", "semantic_requirements": []}
+
+    rows = []
+    seen = set()
+    for item in result.requirements:
+        key = " ".join(item.name.casefold().split())
+        if not key or key in seen or item.excerpt not in description:
+            continue
+        seen.add(key)
+        rows.append({"name": item.name, "category": item.category,
+                     "importance": item.importance, "job_excerpt": item.excerpt,
+                     "status": "requires_manual_review"})
+    return {**report, "semantic_status": "ai" if rows else "no_valid_requirements",
+            "semantic_model": model, "semantic_requirements": rows}
