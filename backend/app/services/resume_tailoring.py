@@ -6,6 +6,7 @@ import re
 from ..services.ats_analysis import analyze_resume_against_job
 from ..services.professional_summary import verify_summary_traceability
 from ..services.resume_layout import canonical_key
+from .resume_wording import supported_section_rewording, composition_evidence
 
 _HEADINGS = {
     "summary": "Summary",
@@ -18,6 +19,10 @@ _HEADINGS = {
     "technical skills": "Skills",
     "projects": "Projects",
     "certifications": "Certifications",
+    "courses": "Courses",
+    "languages": "Languages",
+    "internships": "Experience",
+    "contact details": "Contact",
 }
 _TOKENS = re.compile(r"[A-Za-z][A-Za-z0-9+#.-]*")
 
@@ -130,6 +135,8 @@ def validate_draft_sections(
         if " ".join(str(item.get("excerpt", "")).split())
     ]
     evidence.extend(item["excerpt"] for item in extra)
+    confirmed = {item["text"] for section in source_sections for item in section["items"]
+                 if item.get("support_status") == "user_confirmed"}
     corpus = " ".join(evidence)
     seen: set[str] = set()
     warnings: list[str] = []
@@ -152,26 +159,33 @@ def validate_draft_sections(
             normalized = " ".join(text.split()).casefold()
             matches = [
                 source for source in evidence
-                if normalized and normalized in " ".join(source.split()).casefold()
+                if normalized and supported_section_rewording(text, source, heading)
             ]
             if is_summary:
                 # The summary is composed from recorded facts, so it is checked
                 # token by token instead of by exact line containment.
                 unsupported_tokens = verify_summary_traceability(text, corpus)
-                exact = not unsupported_tokens and bool(normalized)
-                status = "profile_match" if exact else "unsupported"
+                # Token overlap alone cannot establish a claim: e.g. deleting
+                # "not" or adding lowercase achievements must never pass.
+                composed = composition_evidence(text, source_sections)
+                exact = bool(matches or composed)
+                if not exact and not unsupported_tokens:
+                    unsupported_tokens = ["Statement is not supported by a complete source fact."]
+                user_confirmed = any(source in confirmed for source in matches) or any(i.get('support_status') == 'user_confirmed' for i in composed)
+                status = ("user_confirmed" if user_confirmed else "profile_match") if exact else "unsupported"
                 if not exact:
                     warnings.append(text)
                 items.append({
                     "text": text,
                     "support_status": status,
-                    "evidence": extra if exact else [],
+                    "evidence": ([{"source_type": "user_confirmation" if source in confirmed else "source_resume", "excerpt": source} for source in matches]
+                                 + [{"source_type": "user_confirmation" if i.get('support_status') == 'user_confirmed' else "source_resume", "excerpt": i['text']} for i in composed]) if exact else [],
                     "unsupported_tokens": unsupported_tokens,
                     "editable": True,
                 })
                 continue
             exact = bool(matches)
-            status = "source_match" if exact else "unsupported"
+            status = ("user_confirmed" if any(source in confirmed for source in matches) else "source_match") if exact else "unsupported"
             if not exact:
                 warnings.append(text)
             items.append({
@@ -179,7 +193,7 @@ def validate_draft_sections(
                 "support_status": status,
                 "evidence": [
                     {
-                        "source_type": "source_resume",
+                        "source_type": "user_confirmation" if source in confirmed else "source_resume",
                         "excerpt": source,
                     }
                     for source in matches

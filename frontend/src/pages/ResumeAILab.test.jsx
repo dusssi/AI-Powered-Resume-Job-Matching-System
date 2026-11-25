@@ -1,3 +1,4 @@
+import { DEFAULT_DESIGN } from "../utils/resumeTemplates"
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -18,10 +19,12 @@ import {
 
 vi.mock("../services/api", () => ({
   getMyResumes: vi.fn(),
+  getJobDetails: vi.fn(),
   getResumeReview: vi.fn(),
   listResumeVersions: vi.fn(),
   previewResumeDraft: vi.fn(),
   previewResumePdf: vi.fn(),
+  previewVersionPdf: vi.fn(),
   saveResumeVersion: vi.fn(),
   updateResumeVersion: vi.fn(),
   deleteResumeVersion: vi.fn(),
@@ -92,6 +95,19 @@ const DRAFT = {
 }
 
 describe("Resume AI Lab", () => {
+  it("invalidates PDF after editing and refreshes with the current text", async () => {
+    previewResumeDraft.mockResolvedValue(DRAFT)
+    renderLab()
+    await openDraft()
+    await screen.findByTitle("Resume PDF preview")
+    fireEvent.change(screen.getByLabelText("Experience draft item 1"), { target: { value: "Edited evidence" } })
+    expect(screen.queryByTitle("Resume PDF preview")).toBeNull()
+    expect(screen.getByRole("region", { name: "Live draft text preview" }).textContent).toContain("Edited evidence")
+    fireEvent.click(screen.getByRole("button", { name: "Refresh preview" }))
+    await waitFor(() => expect(previewResumePdf).toHaveBeenLastCalledWith(expect.objectContaining({
+      sections: [{ heading: "Experience", items: [{ text: "Edited evidence" }] }],
+    })))
+  })
   it("no longer ships a browser layout engine and embeds the server PDF instead", () => {
     const css = readFileSync(
       fileURLToPath(import.meta.url).replace(/\.test\.jsx$/, ".css"),
@@ -119,16 +135,18 @@ describe("Resume AI Lab", () => {
       targetDomain: "",
     })
     await waitFor(() => expect(previewResumePdf).toHaveBeenCalledWith({
+      templateId: "modern_professional", design: DEFAULT_DESIGN,
       sourceResumeId: "12",
       jobDescription: "Required Python APIs for a backend engineering role.",
       inputMode: "source_resume",
       targetRole: "",
       targetDomain: "",
+      sections: [{ heading: "Experience", items: [{ text: "Built Python APIs." }] }],
     }))
     expect(await screen.findByTestId("resume-pdf-meta")).toBeTruthy()
     expect(screen.getByTestId("resume-pdf-meta").textContent).toContain("Page 1 of 1")
     expect(screen.getByTestId("resume-pdf-meta").textContent).toContain("SHA-256 aaaaaaaaaaaa")
-    expect(screen.getByTitle("A4 resume PDF preview").getAttribute("src")).toBe("blob:resume-preview")
+    expect(screen.getByTitle("Resume PDF preview").getAttribute("src")).toBe("blob:resume-preview")
     expect(screen.getByRole("link", { name: "Download preview PDF" })).toBeTruthy()
     expect(screen.getByText(/generated deterministically \(not AI\)/)).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Next page" })).toBeNull()
@@ -217,11 +235,16 @@ describe("Resume AI Lab", () => {
       targetRole: "",
       targetDomain: "",
       variantName: "Tailored draft",
-      templateId: "classic_professional",
+      templateId: "modern_professional",
+      design: DEFAULT_DESIGN,
       sections: [{ heading: "Experience", items: [{ text: "Built Python APIs." }] }],
     })
 
+    const confirmation = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true)
     fireEvent.click(screen.getByRole("button", { name: "Candidate approve" }))
+    expect(approveResumeVersion).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Candidate approve" }))
+    confirmation.mockRestore()
     expect(await screen.findByRole("button", { name: "Export DOCX" })).toBeTruthy()
     expect(approveResumeVersion).toHaveBeenCalledWith(5, true)
   })

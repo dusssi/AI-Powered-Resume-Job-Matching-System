@@ -15,6 +15,8 @@ from .learning import LearningItem
 from .copilot import CopilotConversation, CopilotMessage
 from .resume_version import ResumeVersion
 from .application import Application
+from .rate_limit import RateLimitBucket
+from .browser_session import BrowserSession
 
 __all__ = [
     "User",
@@ -34,4 +36,6 @@ __all__ = [
     "CopilotMessage",
     "ResumeVersion",
     "Application",
+    "RateLimitBucket",
+    "BrowserSession",
 ]

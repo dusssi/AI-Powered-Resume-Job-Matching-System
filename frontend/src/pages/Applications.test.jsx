@@ -42,3 +42,15 @@ describe("Applications page", () => {
     expect(screen.getByText("Applications unavailable.")).toBeTruthy()
   })
 })
+
+it('counts application overview from server status values', async () => {
+  api.getMyApplications.mockResolvedValue([
+    {id:1,job_title:'First',status:'submitted'},
+    {id:2,job_title:'Second',status:'interview'},
+    {id:3,job_title:'Third',status:'saved'},
+  ])
+  render(<Applications />)
+  await screen.findByText('First')
+  const overview=screen.getByLabelText('Application overview')
+  expect([...overview.querySelectorAll('dd')].map(item=>item.textContent)).toEqual(['3','1','1','1'])
+})

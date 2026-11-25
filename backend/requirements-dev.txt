@@ -4,7 +4,7 @@
 #
 # The scoped test suite (backend/tests) also needs these runtime
 # packages from requirements.txt: sqlalchemy, pydantic, python-dotenv
-# (and fastapi, python-jose, pwdlib once API tests are added). It does
+# (and fastapi, PyJWT, pwdlib once API tests are added). It does
 # NOT need spacy, sentence-transformers, faiss-cpu or a PostgreSQL
 # server: tests use a temporary SQLite database and stub the ML modules.
 #
@@ -13,3 +13,6 @@
 
 pytest>=8.0,<10
 httpx>=0.27,<1
+
+# CI vulnerability scanner; also used for local readiness checks.
+pip-audit==2.10.1

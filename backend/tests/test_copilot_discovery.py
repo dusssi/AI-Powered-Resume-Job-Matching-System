@@ -109,6 +109,27 @@ def test_candidate_context_discovers_the_latest_resume_and_best_matches():
     assert result["matches"][0]["hybrid_score"] == pytest.approx(0.82)
     assert result["scoring_formula"] == FORMULA
     assert "skill_gap_available" in result
+    assert result["learning_recommendations"]
+    assert "access_price" in result["learning_recommendations"][0]
+    assert "certificate_price" in result["learning_recommendations"][0]
+    assert result["learning_roadmap"] == []
+
+
+def test_discovery_learning_progress_is_owned():
+    from backend.app.models.learning import LearningItem
+    owner, other = _user(), _user()
+    _resume(owner)
+    _resume(other)
+    with SessionLocal() as db:
+        db.add(LearningItem(user_id=owner.id, skill="python", normalized_skill="python",
+            resource_key="kaggle-python", resource_title="Private learning entry", resource_provider="Kaggle Learn",
+            resource_url="https://www.kaggle.com/learn/python", resource_type="course", status="completed"))
+        db.commit()
+    for user, count in ((owner, 1), (other, 0)):
+        response = client.post("/copilot/tools/execute", headers=_headers(user),
+            json={"tool_name": "get_candidate_context", "arguments": {}})
+        assert response.status_code == 200
+        assert len(response.json()["result"]["learning_roadmap"]) == count
 
 
 def test_candidate_context_is_scoped_to_the_authenticated_candidate():

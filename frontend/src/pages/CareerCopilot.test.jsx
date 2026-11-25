@@ -193,3 +193,10 @@ describe("Career Copilot", () => {
     expect(screen.getByText("**not bold**")).toBeTruthy()
   })
 })
+
+it('fills a conversation starter without sending or changing records', async () => {
+  render(<CareerCopilot />)
+  fireEvent.click(await screen.findByRole('button', {name:'Explain my job matches.'}))
+  expect(screen.getByLabelText('Message Career Copilot').value).toBe('Explain my job matches.')
+  expect(sendCopilotMessage).not.toHaveBeenCalled()
+})

@@ -351,3 +351,20 @@ Until the ledger exists, step 3 must be tracked manually; the three dated files 
 | Opt-in PG test run in `conftest.py` | yes — tests | proposed |
 | `DATABASE_URL` startup validation | yes — product code | proposed |
 | Production database changes | yes — separate approval | **none performed** |
+# Current implementation addendum — 2026-11-22
+
+This addendum supersedes historical proposals below where they differ. Browser authentication now
+uses `/auth/session`, opaque HttpOnly cookies and database-backed session revocation, with a
+session-bound CSRF header for unsafe methods. `/auth/login` remains a legacy bearer API.
+Use a single HTTPS origin for the static UI and the `/api` reverse proxy. Keep
+`SESSION_COOKIE_SECURE=true`; set it false only for local HTTP development. Configure exact allowed
+origins and trust proxy headers only from the actual reverse proxy.
+
+Login, registration and Copilot throttling share atomic database counters. Apply the additive
+`20261122_shared_rate_limits.sql` and `20261123_browser_sessions.sql` migrations before running the
+new application version. The published baseline checksum is preserved. Existing-schema reconciliation
+includes these additions; any user-owned database change still requires explicit approval.
+
+Recruiter accounts now require administrator-issued email-bound invitations; existing roles are preserved.
+See [security remediation](SECURITY_REMEDIATION_REPORT.md), [test evidence](END_TO_END_TEST_RESULTS.md)
+and [release checklist](PRODUCTION_READINESS_CHECKLIST.md). Production readiness remains NOT READY.

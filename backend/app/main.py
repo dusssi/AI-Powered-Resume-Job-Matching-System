@@ -1,8 +1,10 @@
-import logging
 import os
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from .database.connection import Base, engine
 from .database.startup import validate_schema
@@ -20,30 +22,50 @@ from .api.ats import router as ats_router
 from .api.resume_versions import router as resume_versions_router
 from .api.applications import router as applications_router, recruiter_router as recruiter_applications_router
 
-logger = logging.getLogger(__name__)
 if engine.dialect.name == "sqlite":
     # Test and local SQLite databases are always built from metadata.
     Base.metadata.create_all(bind=engine)
-elif os.getenv("AUTO_CREATE_SCHEMA", "").lower() == "true":
-    # Development-only escape hatch for a throwaway PostgreSQL database.
-    Base.metadata.create_all(bind=engine)
-    logger.warning(
-        "AUTO_CREATE_SCHEMA=true bypasses migrations; never use this in production."
-    )
 else:
-    logger.info(
-        "PostgreSQL schema management is migration-only "
-        "(python -m backend.scripts.migrate --apply)."
-    )
-    # Fail fast with an actionable message instead of a 500 on the first request.
     validate_schema(engine)
 
 app = FastAPI(title="AI-Powered Resume & Job Matching System", version="1.1.0")
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+configured_origins = os.getenv("CORS_ALLOW_ORIGINS", "")
+allow_origins = [
+    origin.strip()
+    for origin in configured_origins.split(",")
+    if origin.strip()
+] or [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allow_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 @app.get("/")
 def root():
     return {"message": "ResumeMatch AI API is running"}
+
+
+@app.get("/health", tags=["Operations"])
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/ready", tags=["Operations"])
+def readiness():
+    """Check database reachability without exposing configuration or records."""
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except SQLAlchemyError:
+        return JSONResponse(status_code=503, content={"status": "unavailable"},
+                            headers={"Cache-Control": "no-store"})
+    return JSONResponse(content={"status": "ready"}, headers={"Cache-Control": "no-store"})
 
 app.include_router(resume_router)
 app.include_router(matching_router)

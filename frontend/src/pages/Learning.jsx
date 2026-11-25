@@ -6,6 +6,7 @@ import Button from "../components/ui/Button"
 import Card from "../components/ui/Card"
 import Select from "../components/ui/Select"
 import Skeleton from "../components/ui/Skeleton"
+import LearningExplorer from "../components/LearningExplorer"
 import { useAuth } from "../context/authContext"
 import {
   deleteLearningItem,
@@ -137,8 +138,8 @@ function LearningPage() {
   }
 
   return (
-    <div className="min-h-screen bg-canvas px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
-      <div className="mx-auto max-w-3xl">
+    <main className="min-h-screen bg-canvas px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+      <div className="mx-auto max-w-6xl">
         <header className="mb-8">
           <p className="text-sm font-medium uppercase tracking-wide text-ink-500">
             CareerMatch AI
@@ -154,6 +155,9 @@ function LearningPage() {
           </p>
         </header>
 
+        <LearningExplorer onSaved={handleRetry} />
+        <h2 className="mb-4 text-xl font-semibold">Saved roadmap</h2>
+        {items?.length > 0 && <div className="mb-5 rounded-xl border border-brand-200 bg-brand-50 p-4"><label htmlFor="roadmap-progress" className="block text-sm font-medium">{items.filter(item => item.status === "completed").length} of {items.length} saved resources completed</label><progress id="roadmap-progress" className="mt-2 h-2 w-full accent-brand-600" max={items.length} value={items.filter(item => item.status === "completed").length} /></div>}
         {feedback?.type === "error" && (
           <div
             role="alert"
@@ -295,7 +299,7 @@ function LearningPage() {
           </>
         )}
       </div>
-    </div>
+    </main>
   )
 }
 

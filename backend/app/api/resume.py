@@ -16,6 +16,7 @@ from ..database.connection import get_db
 from ..models.resume import Resume
 from ..models.user import User
 from ..services.auth import get_current_user_id, require_candidate
+from ..services.resume_extraction import extract_resume_fields
 
 
 logger = logging.getLogger(__name__)
@@ -339,6 +340,7 @@ def get_resume_review(
         "uploaded_at": resume.uploaded_at,
         "skills": resume.skills or [],
         "extracted_text": resume.extracted_text or "",
+        "extraction": extract_resume_fields(resume.extracted_text or ""),
         "source": "uploaded_resume",
         "is_generated": False,
     }

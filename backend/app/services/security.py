@@ -3,7 +3,8 @@ from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 from dotenv import load_dotenv
-from jose import JWTError, jwt
+import jwt
+from jwt import InvalidTokenError
 from pwdlib import PasswordHash
 
 
@@ -77,6 +78,7 @@ def decode_access_token(token: str) -> dict:
             token,
             SECRET_KEY,
             algorithms=[ALGORITHM],
+            options={"require": ["sub", "exp"]},
         )
 
         user_id = payload.get("sub")
@@ -88,7 +90,7 @@ def decode_access_token(token: str) -> dict:
 
         return payload
 
-    except JWTError as exc:
+    except InvalidTokenError as exc:
         raise ValueError(
             "Invalid or expired token."
         ) from exc

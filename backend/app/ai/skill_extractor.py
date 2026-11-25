@@ -136,7 +136,8 @@ def extract_skills(text: str) -> list[str]:
     found_skills = set()
 
     for skill in SKILL_VOCABULARY:
-        pattern = r"(?<!\w)" + re.escape(skill) + r"(?!\w)"
+        # Preserve language punctuation: C++ and C# are not evidence for C.
+        pattern = r"(?<![\w+#])" + re.escape(skill) + r"(?![\w+#])"
 
         if re.search(pattern, normalized_text):
             found_skills.add(skill)

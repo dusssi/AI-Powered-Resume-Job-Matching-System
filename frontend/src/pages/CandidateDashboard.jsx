@@ -5,6 +5,7 @@ import JobDescriptionDialog from "../components/JobDescriptionDialog"
 import Button from "../components/ui/Button"
 import Field from "../components/ui/Field"
 import Select from "../components/ui/Select"
+import Skeleton from "../components/ui/Skeleton"
 import {
   createApplication,
   getMatchedJobs,
@@ -300,6 +301,18 @@ function CandidateDashboard() {
         </div>
 
 
+        <section aria-label="Career workspace" className="mb-8 grid gap-4 sm:grid-cols-3">
+          {[
+            ["/profile", "01 · Your foundation", "Build your candidate profile", "Record the experience and skills that support your recommendations."],
+            ["/learning", "02 · Your development", "Close the skill gaps", "Compare course and certificate costs, then track your learning."],
+            ["/resume-ai", "03 · Your next application", "Tailor with evidence", "Review AI suggestions and approve a resume you can stand behind."],
+          ].map(([to, eyebrow, title, description]) => <Link key={to} to={to} className="product-card rounded-2xl border border-brand-100 bg-white p-5 shadow-card transition-colors hover:bg-brand-50">
+            <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">{eyebrow}</p>
+            <h2 className="mt-3 text-lg font-semibold text-ink-950">{title} <span aria-hidden="true">↗</span></h2>
+            <p className="mt-2 text-sm leading-6 text-ink-600">{description}</p>
+          </Link>)}
+        </section>
+
         {/* Resume History */}
         <section className="mb-10 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
 
@@ -349,9 +362,8 @@ function CandidateDashboard() {
           {/* History Loading */}
           {historyLoading ? (
 
-            <div className="mt-6 rounded-xl border border-gray-100 bg-gray-50 p-8 text-center">
-
-              <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-gray-200 border-t-gray-900" />
+            <div role="status" className="mt-6 rounded-xl border border-gray-100 bg-gray-50 p-6">
+              <div className="grid gap-3 sm:grid-cols-3"><Skeleton className="h-24" /><Skeleton className="h-24" /><Skeleton className="h-24" /></div>
 
               <p className="mt-4 text-sm text-gray-500">
                 Loading your resumes...

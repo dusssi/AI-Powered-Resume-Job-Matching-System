@@ -1,0 +1,62 @@
+"""Conservative, explainable JD terminology coverage; never a qualification verifier."""
+import re
+from ..ai.skill_extractor import SKILL_VOCABULARY
+from ..utils.text import normalize_skill_name
+
+ALIASES = {
+    "rest apis": ("rest apis", "rest api", "rest endpoints", "rest endpoint", "restful apis", "restful api"),
+    "postgresql": ("postgresql", "postgres"),
+    "ci/cd": ("ci/cd", "continuous integration and continuous delivery"),
+    "javascript": ("javascript", "js"),
+    "node.js": ("node.js", "nodejs"),
+    "react": ("react", "react.js"),
+    "machine learning": ("machine learning", "ml"),
+}
+QUALIFIED = re.compile(r"\b(no|not|without|lack|lacks|lacking|learning|studying|beginner|exposure|aspiring)\b", re.I)
+REQUIRED = re.compile(r"\b(required|must|mandatory|essential|minimum)\b", re.I)
+PREFERRED = re.compile(r"\b(preferred|optional|bonus|nice to have)\b", re.I)
+
+
+def _terms():
+    aliases = {alias for values in ALIASES.values() for alias in values}
+    return {**{name: (name,) for name in SKILL_VOCABULARY if name not in aliases}, **ALIASES}
+
+
+def _contains(text, variants):
+    normalized = normalize_skill_name(text)
+    return any(re.search(r"(?<![\w+#])" + re.escape(v) + r"(?![\w+#])", normalized) for v in variants)
+
+
+def analyze_requirements(description, original_text, evidence_sections, current_sections):
+    """Scores unique supported skill mentions only, with explicit limitations.
+
+    Aliases do not imply related products: SQL is never PostgreSQL evidence.
+    Qualified or negative mentions are deliberately left for manual review.
+    """
+    evidence = [(item['text'], item.get('support_status', 'source_match'))
+                for section in evidence_sections for item in section['items']]
+    current = [item['text'] for section in current_sections for item in section['items']]
+    original = original_text.splitlines()
+    requirements = []
+    for name, variants in sorted(_terms().items()):
+        excerpts = [line.strip() for line in description.splitlines() if _contains(line, variants)]
+        if not excerpts:
+            continue
+        importance = 'required' if any(REQUIRED.search(line) for line in excerpts) else 'preferred' if any(PREFERRED.search(line) for line in excerpts) else 'unspecified'
+        matches = [(text, status) for text, status in evidence if _contains(text, variants)]
+        positive = [(text, status) for text, status in matches if not QUALIFIED.search(text)]
+        is_present = bool(positive) and any(_contains(text, variants) and not QUALIFIED.search(text) for text in current)
+        status = 'present' if is_present else 'supported_not_mentioned' if positive else 'ambiguous' if matches else 'not_evidenced'
+        requirements.append({
+            'name': name, 'importance': importance, 'status': status,
+            'job_excerpts': excerpts, 'evidence': [{'text': text, 'status': provenance} for text, provenance in matches],
+            'original_present': any(_contains(text, variants) and not QUALIFIED.search(text) for text in original),
+            'current_present': is_present,
+            'reason': {'present':'Supported terminology is present in the draft.', 'supported_not_mentioned':'Existing evidence mentions this terminology; review whether it belongs in the draft.', 'ambiguous':'A qualified or negative mention requires manual review; it is not counted as a match.', 'not_evidenced':'No supporting mention was found. This does not establish whether you possess the skill.'}[status],
+        })
+    def coverage(field):
+        total = len(requirements)
+        matched = sum(row[field] for row in requirements)
+        return {'matched': matched, 'total': total, 'percent': round(100 * matched / total, 1) if total else None}
+    return {'requirements': requirements, 'original_coverage': coverage('original_present'), 'current_coverage': coverage('current_present'),
+            'methodology': 'Controlled skill vocabulary with explicit terminology aliases. Coverage = unique supported skill mentions / unique detected job skills. Repetition gives no extra credit. This is an internal terminology indicator, not an employer ATS score or proof of proficiency. Years, degrees, responsibilities and other requirements still need manual review. SQL is not treated as PostgreSQL; a REST endpoint mention can match REST API terminology.'}

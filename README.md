@@ -1,5 +1,14 @@
 # AI-Powered Resume & Job Matching System
 
+## Implementation verification (2026-11-22)
+
+Production readiness is **NOT READY**. See [current completion report](docs/END_TO_END_COMPLETION_REPORT.md),
+[test results](docs/END_TO_END_TEST_RESULTS.md), and [deployment checklist](docs/PRODUCTION_READINESS_CHECKLIST.md).
+These supersede historical readiness claims below. Browser login now uses revocable HttpOnly cookies;
+local HTTP development requires `SESSION_COOKIE_SECURE=false`. Production must retain secure cookies
+and serve the UI and `/api` through one HTTPS origin. Recruiter registration requires an email-bound
+invitation issued by an administrator. See [security remediation](docs/SECURITY_REMEDIATION_REPORT.md).
+
 An AI-powered recruitment application that analyzes candidate resumes, extracts technical skills, searches live job listings, and ranks jobs using semantic similarity and skill compatibility.
 
 The system combines resume processing, AI-based skill extraction, Sentence-BERT embeddings, FAISS similarity search, skill matching, and live job discovery to provide personalized job recommendations.
@@ -135,7 +144,7 @@ The dashboard displays:
 * Source-grounded resume drafts from an uploaded resume and a pasted job description
 * Deterministic assembly of exact source lines — no invented skills, employers, dates, metrics or achievements
 * Original-vs-proposed comparison, per-item factual warnings, editable items, named versions, approval gate
-* Three templates and validated DOCX/PDF export (export requires approval)
+* One reference A4 template and validated DOCX/PDF export (export requires explicit accuracy confirmation and approval)
 * See [`docs/resume-ai-lab.md`](docs/resume-ai-lab.md)
 
 ## Career Copilot

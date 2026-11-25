@@ -9,6 +9,9 @@ from ..jobs.job_text import create_job_text
 from ..models.matched_job import MatchedJob
 from ..models.profile import CandidateProfile
 from ..models.resume import Resume
+from ..models.learning import LearningItem
+from ..schemas.course_catalog import CatalogQuery
+from .course_catalog import recommend
 from ..utils.text import normalize_skill_name
 from .scoring import FORMULA, calculate_hybrid_score
 from .copilot_runtime import ActorContext, ToolDefinition, ToolRegistry
@@ -227,6 +230,11 @@ def build_candidate_read_registry(db: Session) -> ToolRegistry:
                 if normalized and normalized not in resume_skills and skill not in missing_skills:
                     missing_skills.append(skill)
         profile_skills = [skill.name for skill in (profile.skills if profile else [])]
+        learning = recommend(CatalogQuery(skills=missing_skills[:10]),
+                             list(resume.skills or []) + profile_skills,
+                             profile.preferred_roles if profile else [])
+        saved_learning = db.scalars(select(LearningItem).where(
+            LearningItem.user_id == actor.user_id).order_by(LearningItem.updated_at.desc()).limit(20)).all()
         return {
             "status": "ok",
             "resume": {
@@ -254,6 +262,10 @@ def build_candidate_read_registry(db: Session) -> ToolRegistry:
                 for match in matches
             ],
             "top_missing_skills": missing_skills[:10],
+            "learning_recommendations": learning["recommendations"][:5],
+            "learning_roadmap": [{"title": item.resource_title, "url": item.resource_url,
+                                  "skill": item.skill, "status": item.status} for item in saved_learning],
+            "learning_limits": "Verified curated catalog; access and certificate costs are separate. Progress is candidate-reported. Open /learning to save resources or change progress.",
             "skill_gap_available": extract_skills is not None,
             "scoring_formula": FORMULA,
             "limits": "Read-only snapshot. Scores are compatibility signals, not hiring probabilities.",

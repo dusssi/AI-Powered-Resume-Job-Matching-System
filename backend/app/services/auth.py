@@ -3,9 +3,9 @@
 The database role is authoritative, preserving ownership checks and existing
 foreign keys independently of any role claim carried in the token.
 """
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jose import JWTError
+from jwt import InvalidTokenError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -20,13 +20,20 @@ def _unauthorized(detail="Not authenticated"):
     return HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=detail, headers={"WWW-Authenticate": "Bearer"})
 
 
-def get_current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme), db: Session = Depends(get_db)) -> User:
+def get_current_user(request: Request, credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme), db: Session = Depends(get_db)) -> User:
+    from .browser_session import session_user_id
+    session_id = session_user_id(request, db)
+    if session_id is not None:
+        user = db.get(User, session_id)
+        if user is None:
+            raise _unauthorized()
+        return user
     if credentials is None or credentials.scheme.lower() != "bearer" or not credentials.credentials:
         raise _unauthorized()
     try:
         claims = decode_access_token(credentials.credentials)
         user_id = int(claims.get("sub"))
-    except (JWTError, ValueError, TypeError):
+    except (InvalidTokenError, ValueError, TypeError):
         raise _unauthorized("Invalid or expired authentication token.")
     user = db.scalar(select(User).where(User.id == user_id))
     if user is None:

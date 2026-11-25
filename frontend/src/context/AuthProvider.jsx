@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { getCurrentUser } from "../services/api"
+import { getCurrentUser, logoutUser } from "../services/api"
 import { clearSession, getAccessToken, SESSION_EXPIRED_EVENT, storeSession } from "../services/authService"
 import { AuthContext } from "./authContext"
 
@@ -41,7 +41,7 @@ export function AuthProvider({ children }) {
   }, [navigate])
 
   const login = useCallback((sessionUser, accessToken) => { storeSession({user:sessionUser,accessToken}); setUser(sessionUser) }, [])
-  const logout = useCallback(() => { clearSession(); setUser(null) }, [])
+  const logout = useCallback(async () => { await logoutUser(); clearSession(); setUser(null) }, [])
   const value = useMemo(() => ({user,isReady,isAuthenticated:Boolean(user),login,logout}), [user,isReady,login,logout])
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

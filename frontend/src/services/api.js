@@ -1,3 +1,4 @@
+import { authFetch } from "./authFetch"
 import { apiUrl } from "./apiConfig"
 import { notifySessionExpired } from "./authService"
 
@@ -21,7 +22,7 @@ function describeError(data, fallback, status) {
 
 async function request(path, { method = "GET", headers = {}, body, errorMessage, authenticated = true } = {}) {
   let response
-  try { response = await fetch(apiUrl(path), { method, headers, ...(body !== undefined ? { body } : {}) }) }
+  try { response = await authFetch(apiUrl(path), { method, headers, ...(body !== undefined ? { body } : {}) }) }
   catch { throw new Error("Unable to reach the server. Check your connection and try again.") }
   const text = await response.text()
   let data = null
@@ -33,17 +34,18 @@ async function request(path, { method = "GET", headers = {}, body, errorMessage,
   return data
 }
 
-export async function registerUser({ name, email, password, role }) {
+export async function registerUser({ name, email, password, role, recruiterInvitation }) {
   return request("/auth/register", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name, email, password, ...(role ? { role } : {}) }),
+    body: JSON.stringify({ name, email, password, ...(role ? { role } : {}),
+      ...(recruiterInvitation ? { recruiter_invitation: recruiterInvitation } : {}) }),
     errorMessage: "Registration failed.",
     authenticated: false,
   })
 }
 export async function loginUser({ email, password }) {
-  return request("/auth/login", {
+  return request("/auth/session", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, password }),
@@ -55,6 +57,12 @@ export async function getCurrentUser() {
   const token = localStorage.getItem("access_token")
   if (!token) throw new Error("You must be logged in to view your account.")
   return request("/auth/me", { headers:{Authorization:`Bearer ${token}`}, errorMessage:"Failed to load your account." })
+}
+export async function logoutUser() {
+  const token = localStorage.getItem("access_token")
+  if (token === "cookie-session") {
+    return request("/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } })
+  }
 }
 export async function uploadResume(file) {
   const token = localStorage.getItem("access_token")
@@ -166,10 +174,12 @@ export async function previewResumeDraft({
   inputMode = "source_resume",
   targetRole = "",
   targetDomain = "",
+  confirmedFacts,
 }) {
   const body = {
     source_resume_id: Number(sourceResumeId),
     input_mode: inputMode,
+    ...(confirmedFacts?.length ? { confirmed_facts: confirmedFacts } : {}),
     ...(jobDescription ? { job_description: jobDescription } : {}),
     ...(targetRole ? { target_role: targetRole } : {}),
     ...(targetDomain ? { target_domain: targetDomain } : {}),
@@ -181,7 +191,39 @@ export async function previewResumeDraft({
   })
 }
 
-export async function updateResumeVersion(versionId, { sections, variantName, summaryText }) {
+export async function generateOptimizedResume({sourceResumeId,jobDescription,inputMode,targetRole,targetDomain,confirmedFacts,scope,action,targetCompany}) {
+  return resumeVersionRequest("/resume-versions/generate", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({source_resume_id:Number(sourceResumeId),input_mode:inputMode,
+      ...(jobDescription?{job_description:jobDescription}:{}), ...(targetRole?{target_role:targetRole}:{}),
+      ...(targetDomain?{target_domain:targetDomain}:{}),confirmed_facts:confirmedFacts||[],
+      scope:scope||null,action,target_company:targetCompany||null}),
+  })
+}
+
+export async function analyzeResumeRequirements({ sourceResumeId, jobDescription, inputMode, targetRole, targetDomain, sections, confirmedFacts, design }) {
+  return resumeVersionRequest("/resume-versions/requirements", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ source_resume_id: Number(sourceResumeId), input_mode: inputMode,
+      ...(confirmedFacts?.length ? { confirmed_facts: confirmedFacts } : {}),
+      ...(jobDescription ? { job_description: jobDescription } : {}),
+      ...(targetRole ? { target_role: targetRole } : {}),
+      ...(targetDomain ? { target_domain: targetDomain } : {}), sections, design }),
+  })
+}
+
+export async function requestResumeSuggestions({ sourceResumeId, jobDescription, inputMode, targetRole, targetDomain, sections, confirmedFacts }) {
+  return resumeVersionRequest("/resume-versions/suggestions", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ source_resume_id: Number(sourceResumeId), input_mode: inputMode,
+      ...(confirmedFacts?.length ? { confirmed_facts: confirmedFacts } : {}),
+      ...(jobDescription ? { job_description: jobDescription } : {}),
+      ...(targetRole ? { target_role: targetRole } : {}),
+      ...(targetDomain ? { target_domain: targetDomain } : {}), sections }),
+  })
+}
+
+export async function updateResumeVersion(versionId, { sections, variantName, summaryText, templateId, design }) {
   return resumeVersionRequest(`/resume-versions/${versionId}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -189,6 +231,8 @@ export async function updateResumeVersion(versionId, { sections, variantName, su
       sections,
       ...(variantName ? { variant_name: variantName } : {}),
       ...(summaryText ? { summary_text: summaryText } : {}),
+      ...(templateId ? { template_id: templateId } : {}),
+      ...(design ? { design } : {}),
     }),
   })
 }
@@ -212,7 +256,7 @@ async function binaryResumeRequest(path, options = {}) {
   if (!token) throw new Error("You must be logged in to preview resumes.")
   let response
   try {
-    response = await fetch(apiUrl(path), {
+    response = await authFetch(apiUrl(path), {
       ...options,
       headers: { ...(options.headers || {}), Authorization: `Bearer ${token}` },
     })
@@ -247,6 +291,8 @@ export async function previewResumePdf({
   inputMode = "source_resume",
   targetRole = "",
   targetDomain = "",
+  sections,
+  templateId, design, confirmedFacts,
 }) {
   return binaryResumeRequest("/resume-versions/preview.pdf", {
     method: "POST",
@@ -254,9 +300,13 @@ export async function previewResumePdf({
     body: JSON.stringify({
       source_resume_id: Number(sourceResumeId),
       input_mode: inputMode,
+    ...(confirmedFacts?.length ? { confirmed_facts: confirmedFacts } : {}),
       ...(jobDescription ? { job_description: jobDescription } : {}),
       ...(targetRole ? { target_role: targetRole } : {}),
       ...(targetDomain ? { target_domain: targetDomain } : {}),
+      ...(sections ? { sections } : {}),
+      ...(templateId ? { template_id: templateId } : {}),
+      ...(design ? { design } : {}),
     }),
   })
 }
@@ -275,9 +325,11 @@ export async function saveResumeVersion({
   variantName,
   sections,
   templateId = "classic_professional",
+  design,
   inputMode = "source_resume",
   targetRole = "",
   targetDomain = "",
+  confirmedFacts,
 }) {
   return resumeVersionRequest("/resume-versions", {
     method: "POST",
@@ -285,12 +337,14 @@ export async function saveResumeVersion({
     body: JSON.stringify({
       source_resume_id: Number(sourceResumeId),
       input_mode: inputMode,
+    ...(confirmedFacts?.length ? { confirmed_facts: confirmedFacts } : {}),
       ...(jobDescription ? { job_description: jobDescription } : {}),
       ...(targetRole ? { target_role: targetRole } : {}),
       ...(targetDomain ? { target_domain: targetDomain } : {}),
       variant_name: variantName,
       sections,
       template_id: templateId,
+      ...(design ? { design } : {}),
     }),
   })
 }
@@ -308,7 +362,7 @@ export async function downloadResumeVersion(versionId, format) {
   if (!token) throw new Error("You must be logged in to export resume versions.")
   let response
   try {
-    response = await fetch(apiUrl(`/resume-versions/${versionId}/export/${format}`), {
+    response = await authFetch(apiUrl(`/resume-versions/${versionId}/export/${format}`), {
       headers: { Authorization: `Bearer ${token}` },
     })
   } catch {

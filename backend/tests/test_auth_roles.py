@@ -34,6 +34,14 @@ def _register(client, **overrides):
         "password": "Secret@123",
     }
     payload.update(overrides)
+    if payload.get("role") == ROLE_RECRUITER and "recruiter_invitation" not in payload:
+        from datetime import datetime, timedelta, timezone
+        import jwt
+        from backend.app.services.security import SECRET_KEY
+        payload["recruiter_invitation"] = jwt.encode({
+            "sub": payload["email"].lower(), "aud": "recruiter-registration",
+            "exp": datetime.now(timezone.utc) + timedelta(hours=1),
+        }, SECRET_KEY, algorithm="HS256")
     return client.post("/auth/register", json=payload)
 
 
@@ -68,6 +76,27 @@ def test_register_accepts_recruiter_role(client):
 
 def test_register_rejects_unknown_role(client):
     assert _register(client, role="admin").status_code == 422
+
+
+@pytest.mark.parametrize("invitation", [None, "", "invalid"])
+def test_recruiter_registration_requires_invitation(client, invitation):
+    assert _register(client, role=ROLE_RECRUITER, recruiter_invitation=invitation).status_code == 403
+
+
+def test_access_token_cannot_be_used_as_recruiter_invitation(client):
+    token = create_access_token(user_id=1, email="test@example.com")
+    assert _register(client, role=ROLE_RECRUITER, recruiter_invitation=token).status_code == 403
+
+
+@pytest.mark.parametrize("email, hours", [("other@example.com", 1), ("recipient@example.com", -1)])
+def test_recruiter_invitation_is_email_bound_and_expires(client, email, hours):
+    from datetime import datetime, timedelta, timezone
+    import jwt
+    from backend.app.services.security import SECRET_KEY
+    token = jwt.encode({"sub": email, "aud": "recruiter-registration",
+        "exp": datetime.now(timezone.utc) + timedelta(hours=hours)}, SECRET_KEY, algorithm="HS256")
+    assert _register(client, email="recipient@example.com", role=ROLE_RECRUITER,
+        recruiter_invitation=token).status_code == 403
 
 
 def test_register_rejects_duplicate_email(client):
@@ -140,6 +169,22 @@ def test_login_rejects_wrong_password(client):
     assert response.json()["detail"] == "Invalid email or password."
 
 
+def test_login_is_rate_limited(client):
+    email = _unique_email()
+    assert _register(client, email=email).status_code == 201
+
+    responses = [
+        client.post(
+            "/auth/login",
+            json={"email": email, "password": "wrong"},
+        )
+        for _ in range(11)
+    ]
+
+    assert all(response.status_code in {401, 429} for response in responses)
+    assert responses[-1].status_code == 429
+
+
 def test_me_requires_authentication(client):
     assert client.get("/auth/me").status_code == 401
 
@@ -179,6 +224,14 @@ def test_token_carries_role_claim():
     payload = decode_access_token(token)
     assert payload["sub"] == "7"
     assert payload["role"] == ROLE_RECRUITER
+
+
+def test_signed_token_without_expiration_is_rejected(client):
+    import jwt
+    from backend.app.services.security import SECRET_KEY
+    registered = _register(client).json()
+    token = jwt.encode({"sub": str(registered["user"]["user_id"])}, SECRET_KEY, algorithm="HS256")
+    assert client.get("/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
 
 
 def test_token_without_role_still_decodes():

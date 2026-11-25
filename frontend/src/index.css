@@ -21,7 +21,7 @@
   --color-ink-200: #e5e5df;
   --color-ink-300: #d1d2cb;
   --color-ink-400: #a1a59f;
-  --color-ink-500: #737873;
+  --color-ink-500: #626862;
   --color-ink-600: #5f655f;
   --color-ink-700: #424842;
   --color-ink-800: #292e2a;
@@ -39,7 +39,7 @@
   --color-gray-200: #e5e5df;
   --color-gray-300: #d1d2cb;
   --color-gray-400: #a1a59f;
-  --color-gray-500: #737873;
+  --color-gray-500: #626862;
   --color-gray-600: #5f655f;
   --color-gray-700: #424842;
   --color-gray-800: #292e2a;
@@ -54,7 +54,7 @@
   --color-slate-200: #e5e5df;
   --color-slate-300: #d1d2cb;
   --color-slate-400: #a1a59f;
-  --color-slate-500: #737873;
+  --color-slate-500: #626862;
   --color-slate-600: #5f655f;
   --color-slate-700: #424842;
   --color-slate-800: #292e2a;
@@ -139,6 +139,21 @@ body {
 }
 
 ::selection { background: var(--color-brand-100); color: var(--color-ink-950); }
+/* Shared page entrance and tactile feedback, governed by MotionProvider below. */
+/* Keep text contrast stable during navigation; only position is animated. */
+@keyframes workspace-enter {
+  from { transform: translateY(4px); }
+  to { transform: translateY(0); }
+}
+main { animation: workspace-enter 220ms ease-out both; }
+button, a, input, select, textarea { transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease; }
+button:disabled { cursor: not-allowed; }
+progress { border-radius: 999px; overflow: hidden; }
+progress::-webkit-progress-bar { background: var(--color-brand-100); }
+progress::-webkit-progress-value { background: var(--color-brand-600); transition: width 220ms ease; }
+@media (hover: hover) {
+  .product-card:hover { border-color: var(--color-brand-200); box-shadow: 0 8px 28px -18px rgb(25 62 48 / 30%); }
+}
 * { scrollbar-width: thin; scrollbar-color: var(--color-ink-300) transparent; }
 
 /* ---------------------------------------------------------------------------

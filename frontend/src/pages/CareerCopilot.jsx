@@ -186,7 +186,7 @@ function CareerCopilot() {
   return (
     <main className="min-h-[calc(100vh-64px)] bg-canvas px-4 py-8 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-7xl">
-        <header className="mb-7">
+        <header className="mb-7 rounded-2xl border border-brand-200 bg-gradient-to-br from-brand-50 to-white p-6 sm:p-8">
           <p className="text-sm font-semibold uppercase tracking-wide text-brand-700">CareerMatch AI · Candidate workspace</p>
           <h1 className="mt-2 text-3xl font-bold tracking-tight text-ink-950">Career Copilot</h1>
           <p className="mt-2 max-w-3xl text-ink-600">Ask about your resume, stored job matches, or skill gaps. Personal facts are grounded in your own saved data.</p>
@@ -221,7 +221,7 @@ function CareerCopilot() {
             <div className="flex items-center justify-between border-b border-ink-200 px-5 py-4">
               <div>
                 <h2 className="font-semibold text-ink-950">{selectedConversation?.title || "New conversation"}</h2>
-                <p className="mt-1 text-xs text-ink-500">Read-only resume and match tools · no shell, SQL, or external execution</p>
+                <p className="mt-1 text-xs text-ink-600">Advice grounded in your saved resume and job matches. Your records change only through their editing controls.</p>
               </div>
               {conversationId && <button type="button" onClick={handleDeleteConversation} className="min-h-11 rounded-lg px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50">Delete</button>}
             </div>
@@ -263,6 +263,9 @@ function CareerCopilot() {
             </div>}
 
             <form onSubmit={handleSubmit} className="border-t border-ink-200 p-4">
+              <div role="group" aria-label="Conversation starters" className="mb-3 flex flex-wrap gap-2">
+                {['Summarize my saved resume.', 'Explain my job matches.', 'Help me plan my skill gaps.'].map(prompt=><button key={prompt} type="button" disabled={sending} onClick={()=>{setDraft(prompt);document.getElementById('copilot-message')?.focus()}} className="min-h-11 rounded-full border border-brand-200 bg-brand-50 px-3 text-xs font-medium text-brand-900 hover:bg-brand-100 disabled:opacity-50">{prompt}</button>)}
+              </div>
               <label htmlFor="copilot-message" className="sr-only">Message Career Copilot</label>
               <div className="flex items-end gap-3">
                 <textarea id="copilot-message" value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={8000} rows={3} placeholder="Ask a career question..." className="min-h-12 flex-1 resize-y rounded-xl border border-ink-300 px-4 py-3 text-sm focus:border-brand-600 focus:outline-none" />

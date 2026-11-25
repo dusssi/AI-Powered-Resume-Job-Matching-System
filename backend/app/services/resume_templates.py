@@ -36,15 +36,31 @@ TEMPLATES = {
 }
 
 
+# Original single-column layouts; legacy IDs retain their historical renderer.
+for template_id, name, accent, style, font in [
+    ('modern_professional', 'Modern Professional', '245C45', 'rule', 'sans'),
+    ('classic_ats', 'Classic ATS', '222222', 'classic', 'serif'),
+    ('developer_ats', 'Developer ATS', '3155A4', 'technical', 'mono'),
+    ('executive_blue', 'Executive Blue', '203864', 'banner', 'sans'),
+    ('minimal_elegant', 'Minimal Elegant', '424842', 'minimal', 'serif'),
+    ('creative_modern', 'Creative Modern', '713F67', 'sidebar', 'sans'),
+]:
+    TEMPLATES[template_id] = {'id': template_id, 'name': name, 'revision': 1,
+        'color': accent, 'style': style, 'font_family': font, 'ats_friendly': True,
+        'renderer': 'studio-v1'}
+
+
 def template_metadata(template_id: str = DEFAULT_TEMPLATE_ID) -> dict:
     try:
         template = TEMPLATES[template_id]
     except KeyError as exc:
         raise ValueError("Unsupported resume template.") from exc
+    if not template.get("renderer"):
+        return {key: template[key] for key in ("id", "name", "revision")}
     return {
         key: value
         for key, value in template.items()
-        if key in {"id", "name", "revision"}
+        if key in {"id", "name", "revision", "color", "style", "font_family", "ats_friendly", "renderer"}
     }
 
 

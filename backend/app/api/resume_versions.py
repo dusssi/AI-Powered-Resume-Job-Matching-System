@@ -26,6 +26,8 @@ from ..models.resume_version import ResumeVersion
 from ..models.user import User
 from ..schemas.resume_version import (
     ResumeDraftRequest,
+    ResumeGenerationRequest,
+    ResumePdfPreviewRequest,
     ResumeVersionApprovalIn,
     ResumeVersionCreate,
     ResumeVersionOut,
@@ -54,8 +56,87 @@ from ..services.resume_pdf import (
 from ..services.professional_summary import validate_llm_summary
 from ..services.resume_tailoring import preview_resume_draft, validate_draft_sections
 from ..services.resume_pdf import render_saved_version_docx
+from ..services.rate_limit import limit_resume_suggestions
 
 router = APIRouter(prefix="/resume-versions", tags=["Resume Versions"])
+
+
+@router.get("/templates")
+def list_templates(user: User = Depends(require_candidate)):
+    return [template_metadata(key) for key, value in TEMPLATES.items() if value.get("renderer") == "studio-v1"]
+
+
+@router.post("/suggestions", dependencies=[Depends(limit_resume_suggestions)])
+def ai_suggestions(payload: ResumePdfPreviewRequest, response: Response,
+                   user: User = Depends(require_candidate), db: Session = Depends(get_db)):
+    from ..services.resume_suggestions import suggest_improvements
+    from ..services.copilot_provider import ProviderNotConfigured, ProviderError, ProviderResponseError
+    response.headers["Cache-Control"] = "no-store"
+    _resume, title, description, draft, _profile = _preview_inputs(db, user, payload)
+    sections = [s.model_dump() for s in payload.sections] if payload.sections else draft["sections"]
+    # Re-review uses the same original-source validator as preview and save.
+    try:
+        validated, _warnings = validate_draft_sections(sections, draft['sections'])
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if validated['unsupported_count']:
+        raise HTTPException(422, "Generate a fresh source-grounded draft before requesting AI suggestions.")
+    try:
+        return suggest_improvements(sections, description or title)
+    except ProviderNotConfigured as exc:
+        raise HTTPException(503, "AI suggestions require a configured model provider.") from exc
+    except ProviderError as exc:
+        raise HTTPException(exc.http_status, "The AI provider is temporarily unavailable. Your draft is unchanged.") from exc
+    except ProviderResponseError as exc:
+        raise HTTPException(502, "The AI response could not be validated. Your draft is unchanged.") from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/requirements")
+def resume_requirements(payload: ResumePdfPreviewRequest, response: Response,
+                        user: User = Depends(require_candidate), db: Session = Depends(get_db)):
+    from ..services.resume_requirements import analyze_requirements
+    resume, _title, description, draft, _profile = _preview_inputs(db, user, payload)
+    sections = [section.model_dump() for section in payload.sections] if payload.sections else draft['sections']
+    try:
+        validated, _warnings = validate_draft_sections(sections, draft['sections'])
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if validated['unsupported_count']:
+        raise HTTPException(422, "Resolve unsupported draft statements before calculating supported keyword coverage.")
+    response.headers['Cache-Control'] = 'no-store'
+    hidden = set(payload.design.hidden_sections) if payload.design else set()
+    visible_sections = [section for section in sections if section['heading'] not in hidden]
+    return analyze_requirements(description or '', resume.extracted_text or '', draft['sections'], visible_sections)
+
+
+@router.post("/generate", dependencies=[Depends(limit_resume_suggestions)])
+def generate_optimized_resume(payload: ResumeGenerationRequest, response: Response,
+                              user: User = Depends(require_candidate), db: Session = Depends(get_db)):
+    from ..services.resume_generation import generate_resume
+    from ..services.resume_extraction import extract_resume_fields
+    from ..services.copilot_provider import ProviderNotConfigured, ProviderError, ProviderResponseError
+    resume, title, description, draft, profile = _preview_inputs(db, user, payload)
+    source_sections = list(draft['sections'])
+    if profile is not None and payload.input_mode == 'source_resume':
+        profile_document = document_from_profile(profile, user=user, name='', target_title='')
+        source_sections += _draft_from_document(profile_document, resume)['sections']
+    response.headers['Cache-Control'] = 'no-store'
+    try:
+        result = generate_resume(source_sections, {'job_description':description,'target_role':payload.target_role or title,
+            'target_company':payload.target_company,'extracted_source':extract_resume_fields(resume.extracted_text or '')},
+            scope=payload.scope,action=payload.action,validation_sections=draft['sections'])
+        result['header'] = draft['header']
+        return result
+    except ProviderNotConfigured as exc:
+        raise HTTPException(503, 'AI generation requires a configured provider. Your draft is unchanged.') from exc
+    except ProviderError as exc:
+        raise HTTPException(exc.http_status, 'AI generation is temporarily unavailable. Your draft is unchanged.') from exc
+    except ProviderResponseError as exc:
+        raise HTTPException(502, 'The generated resume could not be validated. Your draft is unchanged.') from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 def _utcnow() -> datetime:
@@ -130,6 +211,16 @@ def _preview_inputs(db: Session, user: User, payload: ResumeDraftRequest):
         target=title if title != "Pasted job description" else "",
         target_role=payload.target_role or "",
     )
+    for fact in payload.confirmed_facts:
+        existing = next((section for section in draft["sections"] if section["heading"] == fact.section), None)
+        if existing is None:
+            existing = {"heading": fact.section, "items": []}
+            draft["sections"].append(existing)
+        if not any(item["text"] == fact.text for item in existing["items"]):
+            existing["items"].append({"text": fact.text, "support_status": "user_confirmed",
+                "evidence": [{"source_type": "user_confirmation", "excerpt": fact.text}], "editable": True})
+    draft["confirmed_facts"] = [fact.model_dump() for fact in payload.confirmed_facts]
+    draft["header"] = {"name": name, "contact_lines": contacts}
     draft["input_mode"] = payload.input_mode
     draft["target"] = {
         "role": payload.target_role,
@@ -407,10 +498,12 @@ def save_version(
         content={
             **content,
             "header": {"name": name, "contact_lines": contacts},
-            "summary": summary_payload,
+            "confirmed_facts": generated.get("confirmed_facts", []),
+            "summary": _validated_summary(content, summary_payload),
             "target": generated.get("target", {}),
             "provenance": generated.get("provenance", {}),
             "template_metadata": template_metadata(payload.template_id),
+            **({"design": payload.design.model_dump()} if payload.design else {}),
         },
         approval_status="draft",
         created_at=_utcnow(),
@@ -444,7 +537,17 @@ def update_version(
             detail="Approved versions are immutable. Save a new draft instead.",
         )
 
-    stored_sections = version.content.get("sections", [])
+    # Revalidate against the original source, never against an unapproved edit.
+    provenance = version.content.get("provenance") or {}
+    _resume, _title, _description, original, _profile = _preview_inputs(db, user, ResumeDraftRequest(
+        source_resume_id=version.source_resume_id,
+        confirmed_facts=version.content.get("confirmed_facts", []),
+        job_description=version.job_description or None,
+        input_mode=provenance.get("input_mode", "source_resume"),
+        target_role=(provenance.get("target") or {}).get("role"),
+        target_domain=(provenance.get("target") or {}).get("domain"),
+    ))
+    stored_sections = original.get("sections", [])
     try:
         validated, warnings = validate_draft_sections(
             [section.model_dump() for section in payload.sections],
@@ -461,29 +564,19 @@ def update_version(
     }
     summary = dict(content.get("summary") or {})
     if payload.summary_text:
-        try:
-            validated_summary = validate_llm_summary(
-                payload.summary_text, _summary_corpus(content),
-            )
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        if validated_summary.status != "grounded":
-            raise HTTPException(
-                status_code=422,
-                detail={
-                    "status": "needs_input",
-                    "message": "The edited summary contains claims your records do not support.",
-                    "unsupported": validated_summary.unsupported,
-                },
-            )
-        summary.update({
-            "text": validated_summary.text,
-            "status": "grounded",
-            "source": "llm",
-            "disclosure": validated_summary.disclosure,
-        })
+        summary_sections = _replace_summary_text(content["sections"], payload.summary_text)
+        revised, _ = validate_draft_sections(summary_sections, stored_sections,
+                                            extra_evidence=_summary_evidence(version.content))
+        if revised["unsupported_count"]:
+            raise HTTPException(422, {"status": "needs_input", "message": "The edited summary is not supported by source facts."})
+        content.update(revised)
+        summary.update({"text": payload.summary_text, "status": "grounded"})
         content["summary"] = summary
-        content["sections"] = _replace_summary_text(content["sections"], validated_summary.text)
+    if payload.template_id:
+        content["template_metadata"] = template_metadata(payload.template_id)
+    content["summary"] = _validated_summary(content, content.get("summary") or {})
+    if payload.design:
+        content["design"] = payload.design.model_dump()
     if payload.variant_name:
         version.variant_name = " ".join(payload.variant_name.split())
 
@@ -491,6 +584,20 @@ def update_version(
     db.commit()
     db.refresh(version)
     return version
+
+
+def _validated_summary(content: dict, previous: dict) -> dict:
+    """Describe the current validated summary, never an earlier generated draft."""
+    items = [item for section in content.get("sections", [])
+             if canonical_key(section.get("heading", "")) == "summary"
+             for item in section.get("items", []) if item.get("text", "").strip()]
+    grounded = bool(items) and all(item.get("support_status") in
+                                   {"source_match", "profile_match", "user_confirmed"}
+                                   for item in items)
+    return {**previous, "text": " ".join(item["text"] for item in items),
+            "status": "grounded" if grounded else "needs_input",
+            "missing": [] if grounded else ["professional summary"],
+            "evidence": [evidence for item in items for evidence in item.get("evidence", [])]}
 
 
 def _summary_evidence(content: dict) -> list[dict]:
@@ -708,7 +815,7 @@ def _pdf_text(payload: bytes) -> str:
         document.close()
 
 
-def _validate_export(payload: bytes, export_format: str, expected_text: str) -> None:
+def _validate_export(payload: bytes, export_format: str, expected_text: str, content: dict | None = None) -> None:
     if export_format == "docx":
         try:
             with zipfile.ZipFile(BytesIO(payload)) as archive:
@@ -722,6 +829,17 @@ def _validate_export(payload: bytes, export_format: str, expected_text: str) -> 
             )
         except (KeyError, OSError, ET.ParseError, zipfile.BadZipFile) as exc:
             raise HTTPException(status_code=422, detail="DOCX export validation failed.") from exc
+    elif content and (content.get("template_metadata") or {}).get("renderer") == "studio-v1":
+        from ..services.resume_studio import studio_settings
+        settings = studio_settings(content["template_metadata"]["id"], content.get("design"))
+        width, height = (595.276, 841.890) if settings["page_size"] == "A4" else (612, 792)
+        with pymupdf.open(stream=payload, filetype="pdf") as document:
+            if not len(document) or (settings["layout"] == "one_page" and len(document) != 1):
+                raise HTTPException(422, "PDF page count does not match the selected layout.")
+            for page in document:
+                if abs(page.rect.width-width) > .5 or abs(page.rect.height-height) > .5:
+                    raise HTTPException(422, "PDF page size does not match the approved design.")
+            extracted = "\n".join(page.get_text() for page in document)
     else:
         extracted = _pdf_text(payload)
     expected = Counter(token.casefold() for token in re.findall(r"\w+", expected_text))
@@ -748,7 +866,11 @@ def export_version(
         raise HTTPException(status_code=404, detail="Resume version not found.")
     if version.approval_status != "approved":
         raise HTTPException(status_code=409, detail="Approve this version before exporting.")
-    text = _plain_text(version.content)
+    visible_content = version.content
+    if (version.content.get("template_metadata") or {}).get("renderer") == "studio-v1":
+        hidden = (version.content.get("design") or {}).get("hidden_sections", [])
+        visible_content = {**version.content, "sections": [s for s in version.content.get("sections", []) if s["heading"] not in hidden]}
+    text = _plain_text(visible_content)
     try:
         template_id_from_content(version.content)
     except ValueError as exc:
@@ -766,7 +888,7 @@ def export_version(
         media_type = "application/pdf"
     else:
         raise HTTPException(status_code=404, detail="Export format not found.")
-    _validate_export(payload, export_format, text)
+    _validate_export(payload, export_format, text, version.content)
     name = re.sub(r"[^A-Za-z0-9_-]+", "-", version.variant_name).strip("-_") or "resume"
     return BinaryResponse(
         content=payload,
@@ -902,13 +1024,24 @@ def preview_version_pdf(
 
 @router.post("/preview.pdf")
 def preview_draft_pdf(
-    payload: ResumeDraftRequest,
+    payload: ResumePdfPreviewRequest,
     user: User = Depends(require_candidate),
     db: Session = Depends(get_db),
 ):
     """Render a not-yet-saved draft with the same server-side engine."""
 
     resume, title, _description, draft, profile = _preview_inputs(db, user, payload)
+    if payload.sections is not None:
+        try:
+            edited, _warnings = validate_draft_sections(
+                [section.model_dump() for section in payload.sections], draft.get("sections", []),
+                extra_evidence=(draft.get("summary") or {}).get("evidence", []),
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        if edited.get("unsupported_count", 0):
+            raise HTTPException(422, "Remove unsupported statements before rendering this preview.")
+        draft = {**draft, **edited}
     name, contacts = _identity(profile, user)
     document, _unmapped = document_from_sections(
         draft.get("sections", []),
@@ -917,9 +1050,16 @@ def preview_draft_pdf(
         target_title=title if title != "Pasted job description" else "",
     )
     try:
-        result, summary = render_document(
-            document,
-            title="Resume preview",
+        if TEMPLATES[payload.template_id].get("renderer") == "studio-v1":
+            from ..services.resume_studio import render_studio_pdf
+            content = {**draft, "template_metadata": template_metadata(payload.template_id),
+                       **({"design": payload.design.model_dump()} if payload.design else {})}
+            result = render_studio_pdf(content, name=name, contacts=contacts)
+            summary = draft.get("summary", {})
+        else:
+            result, summary = render_document(
+                document,
+                title="Resume preview",
             profile=profile,
             target_title=title if title != "Pasted job description" else "",
         )

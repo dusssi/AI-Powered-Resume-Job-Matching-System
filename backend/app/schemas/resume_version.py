@@ -2,12 +2,48 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 from ..services.resume_templates import (
     DEFAULT_TEMPLATE_ID,
     template_metadata,
 )
+
+
+class ResumeDesign(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    font_family: Literal['serif', 'sans', 'mono'] = 'sans'
+    accent: str = Field(default='245C45', pattern=r'^[0-9A-Fa-f]{6}$')
+    font_size: float = Field(default=11, ge=9, le=14)
+    line_spacing: float = Field(default=1.35, ge=1.1, le=1.8)
+    margin: float = Field(default=48, ge=28, le=72)
+    page_size: Literal['A4', 'Letter'] = 'A4'
+    layout: Literal['one_page', 'multi_page'] = 'multi_page'
+    hidden_sections: list[str] = Field(default_factory=list, max_length=20)
+    section_order: list[str] = Field(default_factory=list, max_length=20)
+
+
+def validate_template(value):
+    from ..services.resume_templates import TEMPLATES
+    if value is not None and value not in TEMPLATES:
+        raise ValueError('Unsupported resume template.')
+    return value
+
+
+class ConfirmedFact(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=1, max_length=5000)
+    section: str = Field(default="Custom section", min_length=1, max_length=80)
+    confirmed: StrictBool
+    origin: Literal['manual', 'ai_review'] = 'manual'
+    supporting_quotes: list[str] = Field(default_factory=list, max_length=20)
+
+    @field_validator("confirmed")
+    @classmethod
+    def require_confirmation(cls, value):
+        if value is not True:
+            raise ValueError("Explicitly confirm each new fact. AI output cannot self-confirm.")
+        return value
 
 
 class ResumeDraftRequest(BaseModel):
@@ -27,6 +63,7 @@ class ResumeDraftRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     source_resume_id: int = Field(gt=0)
+    confirmed_facts: list[ConfirmedFact] = Field(default_factory=list, max_length=100)
     job_description: str | None = Field(default=None, min_length=30, max_length=20_000)
     external_job_id: str | None = Field(default=None, min_length=1, max_length=100)
     input_mode: Literal["source_resume", "profile", "target_role"] = "source_resume"
@@ -66,22 +103,44 @@ class ResumeVersionUpdate(BaseModel):
     variant_name: str | None = Field(default=None, min_length=1, max_length=80)
     sections: list[DraftSection] = Field(min_length=1, max_length=20)
     summary_text: str | None = Field(default=None, min_length=1, max_length=2_000)
+    template_id: str | None = None
+    design: ResumeDesign | None = None
+    _template = field_validator("template_id")(validate_template)
 
 
 class ResumeVersionCreate(ResumeDraftRequest):
     variant_name: str = Field(min_length=1, max_length=80)
     sections: list[DraftSection] = Field(min_length=1, max_length=20)
-    template_id: Literal[
-        "classic_professional",
-        "modern_minimal",
-        "tech_developer",
-    ] = DEFAULT_TEMPLATE_ID
+    template_id: str = DEFAULT_TEMPLATE_ID
+    design: ResumeDesign | None = None
+    _template = field_validator("template_id")(validate_template)
+
+
+
+class ResumePdfPreviewRequest(ResumeDraftRequest):
+    template_id: str = DEFAULT_TEMPLATE_ID
+    design: ResumeDesign | None = None
+    _template = field_validator("template_id")(validate_template)
+    sections: list[DraftSection] | None = Field(default=None, min_length=1, max_length=20)
+
+
+class ResumeGenerationRequest(ResumePdfPreviewRequest):
+    scope: str | None = Field(default=None, min_length=1, max_length=80)
+    action: Literal['Optimize for target JD', 'Rewrite professionally', 'Make concise', 'Expand with supported information', 'Generate alternative wording'] = 'Optimize for target JD'
+    target_company: str | None = Field(default=None, max_length=120)
 
 
 class ResumeVersionApprovalIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    confirm_reviewed_statements: bool = False
+    confirm_reviewed_statements: StrictBool
+
+    @field_validator("confirm_reviewed_statements")
+    @classmethod
+    def require_explicit_confirmation(cls, value):
+        if value is not True:
+            raise ValueError("Confirm that all resume statements are accurate before approval.")
+        return value
 
 
 class ResumeVersionOut(BaseModel):

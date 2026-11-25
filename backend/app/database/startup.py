@@ -1,68 +1,35 @@
-"""Fail-fast PostgreSQL schema validation.
-
-SQLite test databases build their schema from SQLAlchemy metadata, so they are
-skipped. A PostgreSQL deployment must be migrated first with
-``python -m backend.scripts.migrate --apply``; the application never migrates
-itself and never creates tables in production when ``AUTO_CREATE_SCHEMA`` is
-unset.
-"""
+"""Fail-fast PostgreSQL schema and migration-provenance validation."""
 from __future__ import annotations
 
-import os
-from pathlib import Path
-
-from sqlalchemy import inspect
+from backend.app.database.reconciliation import read_database_state
 
 
 class SchemaValidationError(RuntimeError):
-    """The database schema does not match what this build expects."""
-
-
-def migration_directory() -> Path:
-    return Path(__file__).resolve().parents[2] / "migrations"
+    """The database schema or its migration provenance is incomplete."""
 
 
 def validate_schema(engine) -> None:
     if engine.dialect.name != "postgresql":
         return
-    if os.getenv("SKIP_SCHEMA_VALIDATION", "").lower() == "true":
-        return
 
-    from .connection import Base
-    import backend.app.models  # noqa: F401 - import side effect registers mappers
+    from backend.scripts.migrate import core_migration_files
 
-    expected = set(Base.metadata.tables)
-    inspector = inspect(engine)
-    existing = set(inspector.get_table_names())
-    problems: list[str] = []
-
-    missing = sorted(expected - existing)
-    if missing:
-        problems.append(
-            "missing tables: " + ", ".join(missing)
-        )
-
-    if "schema_migrations" in existing:
-        from sqlalchemy import text
-
-        with engine.connect() as connection:
-            applied = {
-                row[0]
-                for row in connection.execute(text("SELECT version FROM schema_migrations"))
-            }
-        pending = sorted(
-            path.name for path in migration_directory().glob("*.sql")
-            if path.name not in applied
-        )
-        if pending:
-            problems.append("unapplied migrations: " + ", ".join(pending))
-    else:
-        problems.append("missing schema_migrations ledger")
-
+    migrations = core_migration_files()
+    report = read_database_state(engine, migrations)
+    unverified = [
+        finding.version for finding in report.migrations
+        if finding.state not in {"executed", "verified-existing"}
+    ]
+    problems = [
+        f"{issue.code} {issue.object_name}: expected {issue.expected}, actual {issue.actual}"
+        for issue in report.issues if issue.blocking
+    ]
+    if unverified:
+        problems.append("migration provenance incomplete: " + ", ".join(unverified))
     if problems:
         raise SchemaValidationError(
             "PostgreSQL schema is not ready: "
             + "; ".join(problems)
-            + ". Run `python -m backend.scripts.migrate --apply` in a maintenance "
-            "window, or set SKIP_SCHEMA_VALIDATION=true only for diagnostics."
+            + ". Inspect with `python -m backend.scripts.migrate --status` or `--plan`; "
+            "do not replay historical migrations over an existing database."
         )

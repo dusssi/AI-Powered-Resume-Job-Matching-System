@@ -34,12 +34,14 @@ describe("Local registration", () => {
     renderRegister()
     fillRequiredFields()
     fireEvent.change(screen.getByLabelText("Account type"), { target: { value: "recruiter" } })
+    fireEvent.change(screen.getByLabelText("Recruiter invitation"), { target: { value: "test-invitation" } })
     fireEvent.click(screen.getByRole("button", { name: "Create account" }))
     await waitFor(() => expect(registerUser).toHaveBeenCalledWith({
       name: "Taylor Candidate",
       email: "taylor@example.test",
       password: "secret123",
       role: "recruiter",
+      recruiterInvitation: "test-invitation",
     }))
     expect((await screen.findByRole("status")).textContent).toMatch(/account created/i)
   })

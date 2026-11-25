@@ -95,7 +95,7 @@ function Applications() {
   return (
     <main className="min-h-screen bg-canvas px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
       <div className="mx-auto max-w-5xl">
-        <header className="mb-8">
+        <header className="mb-8 rounded-2xl border border-brand-200 bg-gradient-to-br from-brand-50 to-white p-6 sm:p-8">
           <p className="text-sm font-medium uppercase tracking-wide text-ink-500">
             Candidate workspace
           </p>
@@ -106,6 +106,15 @@ function Applications() {
             Track jobs you saved and applications you submitted.
           </p>
         </header>
+
+        {!loading && !error && <dl aria-label="Application overview" className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {[
+            ['Tracked', applications.length],
+            ['Saved', applications.filter(item=>item.status==='saved').length],
+            ['Submitted', applications.filter(item=>item.status==='submitted').length],
+            ['Interviewing', applications.filter(item=>item.status==='interview').length],
+          ].map(([label,count])=><div key={label} className="rounded-xl border border-ink-200 bg-white p-4 shadow-sm"><dt className="text-sm text-ink-600">{label}</dt><dd className="mt-2 text-2xl font-semibold tabular-nums text-ink-950">{count}</dd></div>)}
+        </dl>}
 
         {error && <p role="alert" className="mb-5 rounded-lg bg-rose-50 p-4 text-sm text-rose-800">{error}</p>}
 

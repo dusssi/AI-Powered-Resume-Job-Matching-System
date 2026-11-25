@@ -170,7 +170,7 @@ export default function RankedCandidateCard({
             variant="secondary"
             onClick={() => onAddToShortlist(candidate)}
             disabled={busy}
-            aria-label={`Add ${displayName} to the shortlist`}
+            aria-label={`Add to shortlist: ${displayName}`}
           >
             Add to shortlist
           </Button>

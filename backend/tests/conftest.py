@@ -16,6 +16,13 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_PYTEST_TEMP_DIR = _REPO_ROOT / ".pytest-temp"
+_PYTEST_TEMP_DIR.mkdir(exist_ok=True)
+for env_name in ("TMPDIR", "TEMP", "TMP"):
+    os.environ[env_name] = str(_PYTEST_TEMP_DIR)
+tempfile.tempdir = str(_PYTEST_TEMP_DIR)
+
 _TEST_DB_DIR = Path(tempfile.mkdtemp(prefix="resume_match_tests_"))
 _TEST_DB_FILE = _TEST_DB_DIR / "test.db"
 
@@ -69,6 +76,14 @@ def _cleanup_test_database():
 def _fresh_schema():
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _reset_auth_rate_limiter():
+    from backend.app.services.rate_limit import auth_rate_limiter
+
+    # Shared counters are reset by the isolated database schema fixture.
     yield
 
 

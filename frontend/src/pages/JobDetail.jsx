@@ -225,6 +225,7 @@ function JobDetailPage() {
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <h2 className="font-semibold text-ink-950">Track this matched job</h2>
+                  <Link className="mt-2 inline-block text-sm font-medium text-brand-700 underline" to={`/resume-ai?${new URLSearchParams({ resume_id: resumeId, external_job_id: job.external_id })}`}>Tailor my resume to this job</Link>
                   <p className="mt-1 text-sm text-ink-600">
                     Save it for later or record that you submitted an application.
                   </p>

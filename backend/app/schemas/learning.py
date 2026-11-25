@@ -36,6 +36,7 @@ class LearningItemIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     skill: str = Field(min_length=1, max_length=80)
+    resource_key: str | None = Field(default=None, min_length=1, max_length=80)
     status: LearningStatus | None = None
 
     @field_validator("skill")
@@ -70,7 +71,7 @@ class LearningItemOut(BaseModel):
     resource_title: str
     resource_provider: str
     resource_url: str
-    resource_type: str
+    resource_type: str | None
     status: str
     created_at: datetime
     updated_at: datetime

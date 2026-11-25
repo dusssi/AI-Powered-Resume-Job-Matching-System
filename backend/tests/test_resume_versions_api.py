@@ -183,6 +183,36 @@ def test_preview_injects_a_grounded_summary_and_is_owner_scoped():
     ).status_code == 404
 
 
+@pytest.mark.parametrize("payload", [{}, {"confirm_reviewed_statements": False},
+    {"confirm_reviewed_statements": "true"}, {"confirm_reviewed_statements": 1},
+    {"confirm_reviewed_statements": None}])
+def test_approval_requires_explicit_boolean_confirmation(payload):
+    user = _user()
+    _profile(user)
+    resume_id = _resume(user)
+    saved = _save(user, resume_id, _preview(user, resume_id).json()).json()
+    response = client.post(f"/resume-versions/{saved['id']}/approve",
+        headers=_headers(user), json=payload)
+    assert response.status_code == 422, response.text
+    with SessionLocal() as session:
+        version = session.get(ResumeVersion, saved["id"])
+        assert version.approval_status == "draft"
+        assert version.review_confirmed is False
+        assert version.approved_at is None
+
+
+def test_other_candidate_cannot_approve_even_with_confirmation():
+    owner, other = _user(), _user()
+    _profile(owner)
+    resume_id = _resume(owner)
+    saved = _save(owner, resume_id, _preview(owner, resume_id).json()).json()
+    response = client.post(f"/resume-versions/{saved['id']}/approve",
+        headers=_headers(other), json={"confirm_reviewed_statements": True})
+    assert response.status_code == 404
+    with SessionLocal() as session:
+        assert session.get(ResumeVersion, saved["id"]).approval_status == "draft"
+
+
 def test_save_approve_export_produces_one_page_a4_with_parity():
     user = _user()
     _profile(user)
@@ -291,6 +321,26 @@ def test_export_requires_approval():
     )
     assert blocked.status_code == 409
     assert "Approve" in blocked.json()["detail"]
+
+
+def test_pdf_preview_renders_edited_sections_and_rejects_invented_claims():
+    user = _user()
+    _profile(user)
+    resume_id = _resume(user)
+    generated = _preview(user, resume_id).json()
+    sections = _editable_sections(generated["sections"])
+    for section in sections:
+        if section["heading"].casefold() == "experience":
+            section["items"] = [{"text": "Built Python APIs."}]
+    payload = {"source_resume_id": resume_id, "job_description": JOB_DESCRIPTION, "sections": sections}
+    response = client.post("/resume-versions/preview.pdf", headers=_headers(user), json=payload)
+    assert response.status_code == 200, response.text
+    with pymupdf.open(stream=response.content, filetype="pdf") as document:
+        text = "".join(page.get_text() for page in document)
+        assert "Built Python APIs." in text
+        assert "Backend Engineering Intern" not in text
+    sections.append({"heading": "Experience", "items": [{"text": "Invented award-winning executive."}]})
+    assert client.post("/resume-versions/preview.pdf", headers=_headers(user), json=payload).status_code == 422
 
 
 def test_unsupported_claim_cannot_be_approved_and_recruiter_is_denied():

@@ -22,6 +22,7 @@ class RegisterRequest(BaseModel):
     # Optional at registration; defaults to ``candidate`` when omitted
     # or blank. Unknown roles are rejected rather than silently mapped.
     role: Literal[ROLE_CANDIDATE, ROLE_RECRUITER] | None = None
+    recruiter_invitation: str | None = Field(default=None, max_length=2048)
 
     @field_validator("name")
     @classmethod

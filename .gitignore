@@ -2,7 +2,10 @@ node_modules/
 __pycache__/
 .venv/
 .env
+.pytest-temp/
 *.pyc
 backend/uploads/
 
 .freebuff/
+frontend/test-results/
+frontend/playwright-report/

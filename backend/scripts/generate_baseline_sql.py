@@ -1,8 +1,8 @@
 """Generate ``backend/migrations/000_baseline_core.sql`` from ORM metadata.
 
-Run it after any model change and review the diff: the baseline is the
-canonical, reviewable DDL that a fresh PostgreSQL database starts from, and it
-must stay identical to ``Base.metadata`` for every table.
+The published baseline is a historical snapshot. Tables introduced later are
+excluded below and must use additive migrations. Review generated differences;
+never replace a published migration checksum to accommodate a new model.
 
     python -m backend.scripts.generate_baseline_sql
 
@@ -56,7 +56,11 @@ def _sort_tables(tables):
 def render() -> str:
     dialect = postgresql.dialect()
     chunks = [HEADER]
-    for table in _sort_tables(list(Base.metadata.tables.values())):
+    # Published baseline checksums must remain stable. New tables are supplied
+    # by additive migrations, not by rewriting already-applied history.
+    baseline_tables = [table for table in Base.metadata.tables.values()
+                       if table.name not in {"rate_limit_buckets", "browser_sessions"}]
+    for table in _sort_tables(baseline_tables):
         ddl = str(CreateTable(table).compile(dialect=dialect)).strip().rstrip(";")
         ddl = ddl.replace(f"CREATE TABLE {table.name} (", f"CREATE TABLE IF NOT EXISTS {table.name} (", 1)
         chunks.append(ddl + ";")

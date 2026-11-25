@@ -23,6 +23,7 @@ function Register() {
     email: "",
     password: "",
     confirmPassword: "",
+    recruiterInvitation: "",
     role: searchParams.get("role") === "recruiter" ? "recruiter" : "candidate",
   })
   const [loading, setLoading] = useState(false)
@@ -66,13 +67,18 @@ function Register() {
       setError(passwordsDiffer ? "" : "Passwords do not match.")
       return
     }
+    if (form.role === "recruiter" && !form.recruiterInvitation.trim()) {
+      setError("Enter the invitation issued for your email address.")
+      return
+    }
 
     submitting.current = true
     setLoading(true)
     setError("")
 
     try {
-      await registerUser({ name, email, password: form.password, role: form.role })
+      await registerUser({ name, email, password: form.password, role: form.role,
+        ...(form.role === "recruiter" ? { recruiterInvitation: form.recruiterInvitation } : {}) })
       setCreatedEmail(email)
       redirectTimer.current = window.setTimeout(() => {
         navigate(`/login?registered=1&email=${encodeURIComponent(email)}`, { replace: true })
@@ -169,6 +175,13 @@ function Register() {
                 <option value="recruiter">Recruiter</option>
               </Select>
             </Field>
+
+            {form.role === "recruiter" && (
+              <Field label="Recruiter invitation" required hint="Request an invitation from the application administrator for your email address.">
+                <Input name="recruiterInvitation" value={form.recruiterInvitation}
+                  onChange={handleChange} autoComplete="off" required />
+              </Field>
+            )}
 
             <Field
               label="Password"

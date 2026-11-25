@@ -29,6 +29,9 @@ export default defineConfig(({ mode }) => {
       allowedHosts: [".e2b.app"],
     },
     test: {
+      exclude: ["e2e/**", "node_modules/**"],
+      // Bound jsdom memory/CPU contention on developer and CI machines.
+      maxWorkers: 2,
       environment: "jsdom",
       setupFiles: ["./src/test/setup.js"],
     },

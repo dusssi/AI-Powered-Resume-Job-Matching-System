@@ -1,3 +1,4 @@
+import { authFetch } from "./authFetch"
 import { notifySessionExpired } from "./authService"
 import { apiUrl } from "./apiConfig"
 
@@ -32,7 +33,7 @@ function responseMessage(status, data) {
     : `The request failed (${status}). Please try again.`
 }
 
-async function request(
+export async function request(
   path,
   { method = "GET", body, signal } = {}
 ) {
@@ -51,7 +52,7 @@ async function request(
   let response
 
   try {
-    response = await fetch(apiUrl(path), {
+    response = await authFetch(apiUrl(path), {
       method,
       headers,
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),

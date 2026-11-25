@@ -1,20 +1,30 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { Link } from "react-router-dom"
 import {
   approveResumeVersion,
   downloadResumeVersion,
   getMyResumes,
+  getJobDetails,
   getResumeReview,
   listResumeVersions,
   deleteResumeVersion,
   previewResumeDraft,
   previewResumePdf,
+  previewVersionPdf,
   saveResumeVersion,
   updateResumeVersion,
 } from "../services/api"
 import "./ResumeAILab.css"
+import ResumeGenerator from "../components/ResumeGenerator"
+import ResumeSuggestions from "../components/ResumeSuggestions"
+import useDraftHistory from "../hooks/useDraftHistory"
+import ExtractedResumeReview from "../components/ExtractedResumeReview"
+import ResumeRequirements from "../components/ResumeRequirements"
+import ResumeQuality from "../components/ResumeQuality"
+import ResumeTemplateStudio from "../components/ResumeTemplateStudio"
+import { DEFAULT_DESIGN } from "../utils/resumeTemplates"
 
-const TEMPLATE_ID = "classic_professional"
+const TEMPLATE_ID = "modern_professional"
 
 const INPUT_MODES = [
   { id: "source_resume", label: "Source resume lines", hint: "Reorder exact lines from the uploaded resume for a pasted or matched job." },
@@ -27,8 +37,8 @@ function ResumeDocumentPreview({ preview, loading, error, onRefresh }) {
     <section className="resume-document-preview" aria-labelledby="resume-document-preview-title">
       <div className="resume-preview-toolbar">
         <div>
-          <h3 id="resume-document-preview-title" className="font-semibold text-ink-950">A4 resume preview</h3>
-          <p className="text-sm text-ink-600">Rendered on the server as one A4 page. This is byte-for-byte the file you download.</p>
+          <h3 id="resume-document-preview-title" className="font-semibold text-ink-950">Server resume preview</h3>
+          <p className="text-sm text-ink-600">Server-rendered pagination. The saved-version preview matches its PDF download.</p>
         </div>
         <div className="resume-preview-controls" role="group" aria-label="Resume preview controls">
           <button type="button" onClick={onRefresh} disabled={loading} aria-label="Refresh preview">
@@ -48,7 +58,7 @@ function ResumeDocumentPreview({ preview, loading, error, onRefresh }) {
       )}
       {!preview && !error && (
         <p role="status" className="mt-3 text-sm text-ink-600">
-          The server renders the draft when you preview it; no page is laid out in the browser.
+          Refresh to render this draft with the export engine. The instant text layout below is approximate.
         </p>
       )}
       {preview?.url && (
@@ -59,7 +69,7 @@ function ResumeDocumentPreview({ preview, loading, error, onRefresh }) {
           </p>
           <iframe
             className="resume-pdf-frame"
-            title="A4 resume PDF preview"
+            title="Resume PDF preview"
             src={preview.url}
           />
           {preview.adjustments.length > 0 && (
@@ -86,6 +96,7 @@ function ResumeDocumentPreview({ preview, loading, error, onRefresh }) {
 }
 
 function ResumeAILab() {
+  const [jobContext] = useState(() => Object.fromEntries(new URLSearchParams(window.location.search)))
   const [resumes, setResumes] = useState([])
   const [selectedId, setSelectedId] = useState("")
   const [review, setReview] = useState(null)
@@ -102,11 +113,18 @@ function ResumeAILab() {
   const [pdfPreview, setPdfPreview] = useState(null)
   const [pdfLoading, setPdfLoading] = useState(false)
   const [pdfError, setPdfError] = useState("")
-  const [sections, setSections] = useState([])
+  const { sections, setSections, resetSections, design, templateId, setDesign, setTemplateId, changeDesign: recordDesign, confirmedFacts, setConfirmedFacts, applyGeneration, undo, redo, canUndo, canRedo } = useDraftHistory(DEFAULT_DESIGN, TEMPLATE_ID)
+  const [autosave, setAutosave] = useState(false)
+  const [autosaveStatus, setAutosaveStatus] = useState("")
   const [versions, setVersions] = useState([])
   const [tailorLoading, setTailorLoading] = useState(false)
   const [versionLoading, setVersionLoading] = useState(false)
   const [tailorError, setTailorError] = useState("")
+  const [savedPreviewId, setSavedPreviewId] = useState(null)
+  const [savedPdf, setSavedPdf] = useState(null)
+  const pdfRequest = useRef(0)
+  const savedPdfRequest = useRef(0)
+  const autosaveQueue = useRef(Promise.resolve())
 
   useEffect(() => {
     let active = true
@@ -115,7 +133,7 @@ function ResumeAILab() {
         if (!active) return
         const items = data.resumes || []
         setResumes(items)
-        if (items.length) setSelectedId(String(items[0].resume_id))
+        if (items.length) setSelectedId(String(items.find(item => String(item.resume_id) === jobContext.resume_id)?.resume_id || items[0].resume_id))
       })
       .catch((err) => {
         if (active) setLibraryError(err.message || "Could not load your resumes.")
@@ -124,7 +142,16 @@ function ResumeAILab() {
         if (active) setLoading(false)
       })
     return () => { active = false }
-  }, [])
+  }, [jobContext.resume_id])
+
+  useEffect(() => {
+    if (!jobContext.external_job_id || !selectedId || selectedId !== jobContext.resume_id) return undefined
+    let active = true
+    getJobDetails(jobContext.external_job_id, selectedId).then(job => {
+      if (active) setJobDescription(job.description || "")
+    }).catch(err => { if (active) setTailorError(err.message || "Could not load target job.") })
+    return () => { active = false }
+  }, [jobContext, selectedId])
 
   useEffect(() => {
     if (!selectedId) return undefined
@@ -159,27 +186,53 @@ function ResumeAILab() {
   useEffect(() => () => {
     if (pdfPreview?.url) URL.revokeObjectURL(pdfPreview.url)
   }, [pdfPreview])
+  useEffect(() => () => {
+    if (savedPdf?.url) URL.revokeObjectURL(savedPdf.url)
+  }, [savedPdf])
 
-  async function loadServerPdf() {
+  async function reviewSavedVersion(id) {
+    const requestId = ++savedPdfRequest.current
+    setTailorError("")
+    try {
+      const result = await previewVersionPdf(id)
+      if (requestId !== savedPdfRequest.current) return
+      setSavedPdf({ ...result, url: URL.createObjectURL(result.blob) })
+      setSavedPreviewId(id)
+    } catch (err) { if (requestId === savedPdfRequest.current) setTailorError(err.message || "Could not preview this saved version.") }
+  }
+
+  const loadServerPdf = useCallback(async (draftSections = sections) => {
     if (!selectedId) return
+    const requestId = ++pdfRequest.current
     setPdfLoading(true)
     setPdfError("")
     try {
       const result = await previewResumePdf({
         sourceResumeId: selectedId,
+        ...(confirmedFacts.length ? {confirmedFacts} : {}),
         jobDescription,
         inputMode,
         targetRole,
         targetDomain,
+        templateId, design,
+        ...(draftSections.length ? { sections: draftSections.map(section => ({ heading: section.heading, items: section.items.map(item => ({ text: item.text })) })) } : {}),
       })
+      if (requestId !== pdfRequest.current) return
       const url = URL.createObjectURL(result.blob)
       setPdfPreview({ ...result, url })
     } catch (err) {
-      setPdfError(err.message || "Could not render the resume PDF.")
+      if (requestId === pdfRequest.current) setPdfError(err.message || "Could not render the resume PDF.")
     } finally {
-      setPdfLoading(false)
+      if (requestId === pdfRequest.current) setPdfLoading(false)
     }
-  }
+  }, [selectedId, confirmedFacts, jobDescription, inputMode, targetRole, targetDomain, templateId, design, sections])
+
+  useEffect(() => {
+    if (!preview || !sections.length) return
+    const requestCounter = pdfRequest
+    const timer = setTimeout(() => { loadServerPdf() }, 900)
+    return () => { clearTimeout(timer); ++requestCounter.current }
+  }, [preview, sections.length, loadServerPdf])
 
   async function handlePreview(event) {
     event.preventDefault()
@@ -189,20 +242,22 @@ function ResumeAILab() {
     try {
       const result = await previewResumeDraft({
         sourceResumeId: selectedId,
+        ...(confirmedFacts.length ? {confirmedFacts} : {}),
         jobDescription,
         inputMode,
         targetRole,
         targetDomain,
       })
       setPreview(result)
-      setSections(result.sections || [])
+      resetSections(result.sections || [])
       setPdfPreview(null)
       setPdfError("")
+      setEditingVersionId(null)
+      await loadServerPdf(result.sections || [])
     } catch (err) {
       setTailorError(err.message || "Could not create a source-grounded draft.")
     } finally {
       setTailorLoading(false)
-      await loadServerPdf()
     }
   }
 
@@ -210,6 +265,7 @@ function ResumeAILab() {
     setTailorError("")
     setVersionLoading(true)
     try {
+      await autosaveQueue.current
       const payloadSections = sections.map((section) => ({
         heading: section.heading,
         items: section.items.map((item) => ({ text: item.text })),
@@ -217,18 +273,19 @@ function ResumeAILab() {
       if (editingVersionId) {
         await updateResumeVersion(editingVersionId, {
           sections: payloadSections,
-          variantName,
+          variantName, templateId, design,
         })
         setEditingVersionId(null)
       } else {
         await saveResumeVersion({
           sourceResumeId: selectedId,
+        ...(confirmedFacts.length ? {confirmedFacts} : {}),
           jobDescription,
           inputMode,
           targetRole,
           targetDomain,
           variantName,
-          templateId: TEMPLATE_ID,
+          templateId, design,
           sections: payloadSections,
         })
       }
@@ -241,6 +298,11 @@ function ResumeAILab() {
   }
 
   async function handleApprove(versionId) {
+    if (editingVersionId === versionId) {
+      setTailorError("Save your edits and review the saved version before approving.")
+      return
+    }
+    if (!window.confirm("I have reviewed this resume and confirm that all statements are accurate. Approve this version?")) return
     setTailorError("")
     try {
       await approveResumeVersion(versionId, true)
@@ -262,9 +324,20 @@ function ResumeAILab() {
   }
 
   function handleEdit(version) {
+    ++pdfRequest.current
+    setPdfLoading(false)
     setEditingVersionId(version.id)
+    setConfirmedFacts(version.content?.confirmed_facts || [])
     setVariantName(version.variant_name)
-    setSections(
+    setTemplateId(version.content?.template_metadata?.id || "classic_professional")
+    setDesign({...DEFAULT_DESIGN,...version.content?.design})
+    setJobDescription(version.job_description || "")
+    setInputMode(version.content?.provenance?.input_mode || "source_resume")
+    setTargetRole(version.content?.provenance?.target?.role || "")
+    setTargetDomain(version.content?.provenance?.target?.domain || "")
+    setPdfPreview(null)
+    setPreview(null)
+    resetSections(
       (version.content?.sections || []).map((section) => ({
         heading: section.heading,
         items: (section.items || []).map((item) => ({
@@ -287,6 +360,10 @@ function ResumeAILab() {
   }
 
   function updateDraftItem(sectionIndex, itemIndex, value) {
+    ++pdfRequest.current
+    setPdfLoading(false)
+    setPdfPreview(null)
+    setPdfError("Draft changed. Refresh the PDF preview to render your edits.")
     setSections((current) => current.map((section, index) => (
       index !== sectionIndex
         ? section
@@ -299,10 +376,37 @@ function ResumeAILab() {
     )))
   }
 
-  function isSourceBacked(value) {
-    const normalized = value.trim().replace(/\s+/g, " ").toLowerCase()
-    return Boolean(normalized && review?.extracted_text?.replace(/\s+/g, " ").toLowerCase().includes(normalized))
+  function applyGeneratedContent(generated, scope, header) {
+    const additions=generated.flatMap(section=>section.items.filter(item=>item.requires_confirmation&&item.confirmed).map(item=>({text:item.text,section:section.heading,confirmed:true,origin:'ai_review',supporting_quotes:item.evidence.map(source=>source.text)})))
+    const reviewed=generated.map(section=>({...section,items:section.items.map(item=>({...item,support_status:item.requires_confirmation?'user_confirmed':'source_match',evidence:item.evidence.map(source=>({source_type:source.status==='user_confirmed'?'user_confirmation':'source_resume',excerpt:source.text}))}))}))
+    applyGeneration(scope?sections.map(section=>section.heading===scope?reviewed[0]:section):reviewed, additions)
+    ++pdfRequest.current; setPdfPreview(null); setPdfLoading(false)
+    setPreview(current=>({...current,header:current?.header||header,factual_warning:'AI-generated content reviewed by you. Semantic rewrites retain candidate-confirmed provenance; original documents remain unchanged.'}))
+    setEditingVersionId(null)
+    setAutosave(false)
+    setAutosaveStatus('Generated content is a new draft. Save a named version to persist your review and confirmations.')
   }
+
+  function changeDesign(id, next) {
+    recordDesign(id, next); ++pdfRequest.current; setPdfPreview(null); setPdfLoading(false)
+  }
+  function changeSections(next) {
+    setSections(next); ++pdfRequest.current; setPdfPreview(null); setPdfLoading(false)
+  }
+  useEffect(() => {
+    if (!autosave || !editingVersionId || versionLoading) return
+    let active=true
+    const timer=setTimeout(()=>{
+      autosaveQueue.current=autosaveQueue.current.then(async()=>{
+      if(!active) return
+      try {
+        await updateResumeVersion(editingVersionId,{sections:sections.map(s=>({heading:s.heading,items:s.items.map(i=>({text:i.text}))})),variantName,templateId,design})
+        if(active) setAutosaveStatus("Draft autosaved. Approval is still required.")
+      } catch(error) { if(active) setAutosaveStatus(`Autosave failed: ${error.message}`) }
+      })
+    },1500)
+    return ()=>{active=false;clearTimeout(timer)}
+  },[autosave,editingVersionId,sections,variantName,templateId,design,versionLoading])
 
   const currentReviewError = reviewError?.resumeId === selectedId
     ? reviewError.message
@@ -313,7 +417,7 @@ function ResumeAILab() {
 
   return (
     <main className="min-h-[calc(100vh-64px)] bg-canvas px-4 py-8 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-[1600px]">
         <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-sm font-semibold uppercase tracking-wide text-brand-700">CareerMatch AI · Resume workspace</p>
@@ -334,7 +438,7 @@ function ResumeAILab() {
               {/* A native select sizes itself to its longest option, so it must be
                   told to shrink on narrow screens or a long resume filename
                   pushes the page into horizontal overflow. */}
-              <select value={selectedId} onChange={(event) => setSelectedId(event.target.value)} disabled={loading || resumes.length === 0} className="mt-1 block w-full min-w-0 max-w-full rounded-xl border border-ink-200 bg-white px-3 py-2.5 text-sm sm:w-auto sm:min-w-64">
+              <select value={selectedId} onChange={(event) => { ++pdfRequest.current; ++savedPdfRequest.current; setPdfLoading(false); setSelectedId(event.target.value); setConfirmedFacts([]); setPreview(null); resetSections([]); setEditingVersionId(null); setPdfPreview(null); setSavedPdf(null); setSavedPreviewId(null); setVersions([]) }} disabled={loading || tailorLoading || versionLoading || pdfLoading || resumes.length === 0} className="mt-1 block w-full min-w-0 max-w-full rounded-xl border border-ink-200 bg-white px-3 py-2.5 text-sm sm:w-auto sm:min-w-64">
                 {resumes.length === 0 && <option value="">No resumes uploaded</option>}
                 {resumes.map((item) => <option key={item.resume_id} value={String(item.resume_id)}>{item.filename}</option>)}
               </select>
@@ -355,14 +459,15 @@ function ResumeAILab() {
                   <span className="rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-800">Original source · read only</span>
                 </div>
                 <pre className="mt-3 max-h-[620px] overflow-auto whitespace-pre-wrap break-words rounded-xl border border-ink-200 bg-canvas p-4 text-sm leading-6 text-ink-800">{review.extracted_text}</pre>
+                {review.extraction && <ExtractedResumeReview key={review.resume_id} extraction={review.extraction} onConfirm={setConfirmedFacts} />}
               </section>
               <aside className="space-y-5">
                 <section className="rounded-xl border border-ink-200 p-4">
                   <h3 className="font-semibold text-ink-950">Detected skills</h3>
                   <p className="mt-1 text-xs text-ink-500">Parser outputs are not independently verified claims.</p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {(review.skills || []).length ? review.skills.map((skill) => <span key={skill} className="rounded-full border border-ink-200 bg-white px-3 py-1.5 text-sm text-ink-800">{skill}</span>) : <p className="text-sm text-ink-600">No skills were detected.</p>}
-                  </div>
+                  <ul aria-label="Detected skills" className="mt-3 flex flex-wrap gap-2">
+                    {(review.skills || []).length ? review.skills.map((skill) => <li key={skill} className="rounded-full border border-ink-200 bg-white px-3 py-1.5 text-sm text-ink-800">{({c:"C","c++":"C++","c#":"C#",kotlin:"Kotlin",sql:"SQL"})[skill] || skill}</li>) : <li className="text-sm text-ink-600">No skills were detected.</li>}
+                  </ul>
                 </section>
                 <section className="rounded-xl border border-amber-200 bg-amber-50 p-4">
                   <h3 className="font-semibold text-amber-950">Before tailoring</h3>
@@ -410,6 +515,8 @@ function ResumeAILab() {
                 <button type="submit" disabled={!selectedId || tailorLoading || (inputMode === "source_resume" && jobDescription.trim().length < 30) || (inputMode === "target_role" && !targetRole.trim() && !targetDomain.trim())} className="min-h-11 rounded-xl bg-brand-700 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{tailorLoading ? "Preparing draft..." : "Preview draft"}</button>
               </form>
 
+              <ResumeGenerator context={{sourceResumeId:selectedId,jobDescription,inputMode,targetRole,targetDomain,confirmedFacts}} sections={sections} onApply={applyGeneratedContent} />
+
               {tailorError && <p role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{tailorError}</p>}
               {tailorLoading && <p role="status" className="mt-4 text-sm text-ink-600">Selecting source sections...</p>}
 
@@ -432,45 +539,28 @@ function ResumeAILab() {
                       {preview.needs_input.map((entry) => <li key={entry.section}>{entry.section}: {entry.reason}</li>)}
                     </ul>
                   )}
-                  {preview?.analysis && <p className="text-sm text-ink-600">Source text comparison score: {preview.analysis.overall_score ?? "not available"} / 100. This is not a hiring prediction.</p>}
+                  <ResumeRequirements context={{sourceResumeId:selectedId,jobDescription,inputMode,targetRole,targetDomain,confirmedFacts,design}} sections={sections} />
+                  <ResumeQuality sections={sections} analysis={preview?.analysis} design={design} />
                   <label className="block max-w-md text-sm font-medium text-ink-700">
                     Saved version name
                     <input value={variantName} onChange={(event) => setVariantName(event.target.value)} maxLength={80} className="mt-1 block w-full rounded-xl border border-ink-200 px-3 py-2.5" />
                   </label>
-                  <p className="text-sm text-ink-600">
-                    Template: <strong>Reference A4</strong> · single column, one page, embedded Caladea.
-                    Every export uses this template so the preview and the download match exactly.
-                  </p>
-                  <ResumeDocumentPreview
+                  <ResumeSuggestions key={JSON.stringify([selectedId, editingVersionId, preview?.source_filename, jobDescription, inputMode, targetRole, targetDomain])} context={{ sourceResumeId: selectedId, jobDescription, inputMode, targetRole, targetDomain, confirmedFacts }} sections={sections} onAccept={updateDraftItem} onReorder={changeSections} />
+                  <div className="flex gap-3" role="group" aria-label="Draft history"><button type="button" disabled={!canUndo} className="min-h-11 rounded-lg border border-ink-300 px-4 disabled:opacity-40" onClick={() => { undo(); ++pdfRequest.current; setPdfPreview(null); setPdfLoading(false) }}>Undo edit</button><button type="button" disabled={!canRedo} className="min-h-11 rounded-lg border border-ink-300 px-4 disabled:opacity-40" onClick={() => { redo(); ++pdfRequest.current; setPdfPreview(null); setPdfLoading(false) }}>Redo edit</button></div>
+                  <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={autosave} onChange={e=>setAutosave(e.target.checked)} />Autosave while editing an existing draft</label>
+                  <p role="status" className="text-xs text-ink-600">{autosaveStatus || "Save a named version first, then choose Edit draft to enable persistent autosave."}</p>
+                  <ResumeTemplateStudio templateId={templateId} design={design} onDesign={changeDesign} sections={sections} onSections={changeSections} onEdit={updateDraftItem} name={preview?.header?.name || versions.find(v=>v.id===editingVersionId)?.content?.header?.name || "Your resume"} contacts={preview?.header?.contact_lines || versions.find(v=>v.id===editingVersionId)?.content?.header?.contact_lines || []} serverPreview={<ResumeDocumentPreview
                     preview={pdfPreview}
                     loading={pdfLoading}
                     error={pdfError}
-                    onRefresh={loadServerPdf}
-                  />
-                  <div className="grid gap-5 lg:grid-cols-2">
-                    <section>
-                      <h3 className="font-semibold text-ink-950">Original source · read only</h3>
-                      <pre className="mt-2 max-h-[520px] overflow-auto whitespace-pre-wrap rounded-xl border border-ink-200 bg-canvas p-4 text-sm leading-6">{review?.extracted_text}</pre>
-                    </section>
-                    <section>
-                      <h3 className="font-semibold text-ink-950">Proposed draft · editable</h3>
-                      <div className="mt-2 space-y-4">
-                        {sections.map((section, sectionIndex) => (
-                          <fieldset key={`${section.heading}-${sectionIndex}`} className="rounded-xl border border-ink-200 p-4">
-                            <legend className="px-1 font-semibold text-ink-900">{section.heading}</legend>
-                            <div className="space-y-3">
-                              {section.items.map((item, itemIndex) => (
-                                <div key={`${section.heading}-${itemIndex}`}>
-                                  <textarea aria-label={`${section.heading} draft item ${itemIndex + 1}`} value={item.text} onChange={(event) => updateDraftItem(sectionIndex, itemIndex, event.target.value)} rows={Math.min(6, Math.max(2, item.text.split("\n").length))} className="w-full rounded-lg border border-ink-200 px-3 py-2 text-sm" />
-                                  <p className={`mt-1 text-xs ${isSourceBacked(item.text) ? "text-emerald-700" : "text-amber-800"}`}>{isSourceBacked(item.text) ? "Source excerpt matched; candidate verification still required." : "Factual warning: this edit no longer exactly matches the source excerpt."}</p>
-                                </div>
-                              ))}
-                            </div>
-                          </fieldset>
-                        ))}
-                      </div>
-                    </section>
-                  </div>
+                    onRefresh={() => loadServerPdf()}
+                  />} />
+                  <section aria-label="Live draft text preview" className="rounded-xl border border-brand-200 bg-brand-50 p-5">
+                    <h3 className="font-semibold">Live draft text</h3>
+                    <p className="text-xs text-ink-600">Updates as you edit. Refresh the server PDF to review final page layout.</p>
+                    {sections.map((section, index) => <div key={index} className="mt-3"><h4 className="font-semibold">{section.heading}</h4>{section.items.map((item, i) => <p key={i} className="mt-1 whitespace-pre-wrap text-sm">{item.text}</p>)}</div>)}
+                  </section>
+                  <details><summary>Original source (read only)</summary><pre className="max-h-80 overflow-auto whitespace-pre-wrap text-sm">{review?.extracted_text}</pre></details>
                   <button type="button" onClick={handleSaveVersion} disabled={versionLoading} className="min-h-11 rounded-xl bg-brand-700 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{versionLoading ? "Saving..." : editingVersionId ? "Update draft" : "Save named version"}</button>
                 </div>
               )}
@@ -480,13 +570,14 @@ function ResumeAILab() {
                   Editing draft #{editingVersionId}. Saving updates this draft; approved versions stay immutable.
                 </p>
               )}
-              <section className="mt-8">
+              <section id="resume-versions" className="mt-8 scroll-mt-24">
                 <h3 className="text-lg font-semibold text-ink-950">Saved versions</h3>
                 {versions.length === 0 && <p className="mt-2 text-sm text-ink-600">No saved versions for this resume yet.</p>}
                 <ul className="mt-3 space-y-3">
                   {versions.map((version) => (
                     <li key={version.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ink-200 p-4">
                       <div><p className="font-semibold text-ink-900">{version.variant_name} · v{version.version_number}</p><p className="text-sm text-ink-600">{version.job_title} · {version.approval_status}</p><p className="text-xs text-ink-500">{version.content?.template_metadata?.name || "Classic Professional"}</p></div>
+                      <button type="button" onClick={() => reviewSavedVersion(version.id)} className="rounded-lg border border-ink-300 px-3 py-2 text-sm font-medium">Preview saved version {version.version_number}</button>
                       {version.approval_status === "draft"
                         ? (
                           <div className="flex flex-wrap gap-2">
@@ -499,6 +590,7 @@ function ResumeAILab() {
                     </li>
                   ))}
                 </ul>
+                {savedPdf && <div className="mt-5"><p className="mb-2 text-sm">Saved version #{savedPreviewId}</p><ResumeDocumentPreview preview={savedPdf} loading={false} error="" onRefresh={() => reviewSavedVersion(savedPreviewId)} /></div>}
               </section>
             </section>
           )}

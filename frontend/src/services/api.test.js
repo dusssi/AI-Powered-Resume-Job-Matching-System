@@ -56,7 +56,7 @@ describe("API client", () => {
 
   it("logs into the local API and sends credentials as JSON", async () => {
     await loginUser({ email: "candidate@example.test", password: "secret123" })
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/auth/login")
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/auth/session")
     expect(fetchMock.mock.calls[0][1].method).toBe("POST")
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
       email: "candidate@example.test", password: "secret123",

@@ -26,8 +26,8 @@ function Settings() {
   const navigate = useNavigate()
   const { preference, setPreference, animationsEnabled, systemReducedMotion } = useMotion()
 
-  function handleSignOut() {
-    logout()
+  async function handleSignOut() {
+    try { await logout() } catch (error) { window.alert(error.message || "Sign out failed. Please try again."); return }
     navigate("/login", { replace: true })
   }
 

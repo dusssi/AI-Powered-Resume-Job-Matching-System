@@ -1,3 +1,4 @@
+import { authFetch } from "./authFetch"
 import { notifySessionExpired } from "./authService"
 import { apiUrl } from "./apiConfig"
 
@@ -80,7 +81,7 @@ async function request(path, { method = "GET", body, signal } = {}) {
 
   let response
   try {
-    response = await fetch(apiUrl(path), {
+    response = await authFetch(apiUrl(path), {
       method,
       headers,
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),

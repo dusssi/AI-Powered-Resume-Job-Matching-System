@@ -1,28 +1,31 @@
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom"
+import { lazy, Suspense } from "react"
 import { AuthProvider } from "./context/AuthProvider"
 import { MotionProvider } from "./context/MotionProvider"
 import { useAuth } from "./context/authContext"
 import Navbar from "./components/Navbar"
+import WorkspaceJourney from "./components/WorkspaceJourney"
 import Spinner from "./components/ui/Spinner"
 import Home from "./pages/Home"
 import Login from "./pages/Login"
 import Register from "./pages/Register"
-import Settings from "./pages/Settings"
-import UploadResume from "./pages/UploadResume"
-import ResumeAILab from "./pages/ResumeAILab"
-import CareerCopilot from "./pages/CareerCopilot"
-import ATSAnalysis from "./pages/ATSAnalysis"
-import Applications from "./pages/Applications"
-import CandidateDashboard from "./pages/CandidateDashboard"
-import CandidateProfile from "./pages/CandidateProfile"
-import LearningPage from "./pages/Learning"
-import JobDetailPage from "./pages/JobDetail"
-import RecruiterDashboard from "./pages/recruiter/RecruiterDashboard"
-import RecruiterCandidateDirectory from "./pages/recruiter/RecruiterCandidateDirectory"
-import RecruiterJobWorkspace from "./pages/recruiter/RecruiterJobWorkspace"
-import RecruiterCandidateDetail from "./pages/recruiter/RecruiterCandidateDetail"
-import RecruiterApplications from "./pages/recruiter/RecruiterApplications"
 import { homeForRole } from "./utils/authRouting"
+
+const Settings = lazy(() => import("./pages/Settings"))
+const UploadResume = lazy(() => import("./pages/UploadResume"))
+const ResumeAILab = lazy(() => import("./pages/ResumeAILab"))
+const CareerCopilot = lazy(() => import("./pages/CareerCopilot"))
+const ATSAnalysis = lazy(() => import("./pages/ATSAnalysis"))
+const Applications = lazy(() => import("./pages/Applications"))
+const CandidateDashboard = lazy(() => import("./pages/CandidateDashboard"))
+const CandidateProfile = lazy(() => import("./pages/CandidateProfile"))
+const LearningPage = lazy(() => import("./pages/Learning"))
+const JobDetailPage = lazy(() => import("./pages/JobDetail"))
+const RecruiterDashboard = lazy(() => import("./pages/recruiter/RecruiterDashboard"))
+const RecruiterCandidateDirectory = lazy(() => import("./pages/recruiter/RecruiterCandidateDirectory"))
+const RecruiterJobWorkspace = lazy(() => import("./pages/recruiter/RecruiterJobWorkspace"))
+const RecruiterCandidateDetail = lazy(() => import("./pages/recruiter/RecruiterCandidateDetail"))
+const RecruiterApplications = lazy(() => import("./pages/recruiter/RecruiterApplications"))
 
 /** Shown while a stored session is being validated against the backend. */
 function SessionLoading() {
@@ -72,6 +75,8 @@ function AppRoutes() {
       <MotionProvider>
         <AuthProvider>
           <Navbar />
+          <WorkspaceJourney />
+          <Suspense fallback={<div className="p-10"><Spinner label="Loading workspace" /></div>}>
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/login" element={<GuestRoute><Login /></GuestRoute>} />
@@ -97,6 +102,7 @@ function AppRoutes() {
 
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          </Suspense>
         </AuthProvider>
       </MotionProvider>
     </BrowserRouter>

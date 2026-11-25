@@ -208,6 +208,10 @@ def render_saved_version(
 ) -> tuple[RenderResult, dict, list[dict]]:
     """Render a stored version, reporting sections that have no canonical home."""
 
+    if (content.get("template_metadata") or {}).get("renderer") == "studio-v1":
+        from .resume_studio import render_studio_pdf
+        return render_studio_pdf(content, name=name, contacts=contact_lines_in), content.get("summary", {}), []
+
     document, unmapped = document_from_sections(
         content.get("sections", []),
         name=name,
@@ -263,6 +267,10 @@ def render_saved_version_docx(
     target_title: str = "",
 ) -> tuple[DocxResult, dict, list[dict]]:
     """DOCX counterpart of :func:`render_saved_version`."""
+
+    if (content.get("template_metadata") or {}).get("renderer") == "studio-v1":
+        from .resume_studio import render_studio_docx
+        return render_studio_docx(content, name=name, contacts=contact_lines_in), content.get("summary", {}), []
 
     document, unmapped = document_from_sections(
         content.get("sections", []),

@@ -274,6 +274,9 @@ function SkillGapPanel({ job, resumeId }) {
 
           {/* Learning recommendations for the missing skills */}
           {gap.missing_skills.length > 0 && (
+            <a className="mt-4 inline-block rounded-lg border border-blue-300 px-4 py-2 font-medium text-blue-800" href={`/learning?${new URLSearchParams({ skills: gap.missing_skills.join(", "), resume_id: String(resumeId), external_job_id: job.external_id })}`}>Explore courses and certifications for these gaps</a>
+          )}
+          {gap.missing_skills.length > 0 && (
             <div>
               <h3 className="text-sm font-semibold text-gray-900">Learning recommendations</h3>
 

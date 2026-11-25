@@ -6,7 +6,7 @@ import { useAuth } from "./authContext"
 import { getAccessToken, getStoredUser } from "../services/authService"
 import { getCurrentUser } from "../services/api"
 
-vi.mock("../services/api", () => ({ getCurrentUser: vi.fn() }))
+vi.mock("../services/api", () => ({ getCurrentUser: vi.fn(), logoutUser: vi.fn().mockResolvedValue(undefined) }))
 
 function Probe() {
   const { user, isAuthenticated, isReady, login, logout } = useAuth()

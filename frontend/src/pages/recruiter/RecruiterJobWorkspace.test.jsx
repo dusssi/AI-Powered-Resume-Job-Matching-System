@@ -132,7 +132,7 @@ describe("Recruiter job workspace", () => {
 
     renderWorkspace()
     fireEvent.click(await screen.findByRole("button", {
-      name: "Add Aarav Sharma to the shortlist",
+      name: "Add to shortlist: Aarav Sharma",
     }))
 
     await waitFor(() => expect(recruiter.saveShortlistEntry).toHaveBeenCalledWith(

@@ -183,7 +183,9 @@ def test_draft_can_be_edited_and_the_approval_gate_still_applies():
         for section in saved["content"]["sections"]
     ]
     summary = next(section for section in sections if section["heading"] == "Professional Summary")
-    summary["items"][0]["text"] = "Backend engineer using Python and SQL."
+    # Manual edits must preserve complete supported statements, not merely
+    # reuse a few words found somewhere in the candidate's profile.
+    summary["items"][0]["text"] = summary["items"][0]["text"].rstrip(".") + "!"
 
     updated = client.put(
         f"/resume-versions/{version_id}",

@@ -73,8 +73,8 @@ function Navbar() {
         : "text-ink-700 hover:bg-ink-100"
     )
 
-  function handleLogout() {
-    logout()
+  async function handleLogout() {
+    try { await logout() } catch (error) { window.alert(error.message || "Sign out failed. Please try again."); return }
     closeMenu()
     navigate("/login", { replace: true })
   }

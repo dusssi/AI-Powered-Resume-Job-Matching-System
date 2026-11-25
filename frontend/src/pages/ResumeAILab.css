@@ -104,3 +104,25 @@
 .resume-preview-adjustments li + li {
   margin-top: 0.25rem;
 }
+
+.studio-workspace { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
+.studio-panel { min-width: 0; border: 1px solid var(--color-ink-200); border-radius: 1rem; padding: 1rem; background: white; }
+.studio-control { display: block; width: 100%; min-height: 44px; margin-top: .3rem; padding: .5rem; border: 1px solid var(--color-ink-300); border-radius: .5rem; background: white; }
+.studio-thumbnail { height: 105px; overflow: hidden; padding: 8px; background: white; box-shadow: 0 1px 4px #0002; font-size: 5px; line-height: 1.4; }
+.studio-thumbnail strong { font-size: 9px; }
+.studio-thumbnail div { margin-top: 5px; }
+.studio-sheet { background: white; color: #222; box-shadow: 0 3px 12px #0002; }
+@media (min-width: 1200px) { .studio-workspace { grid-template-columns: minmax(210px,.7fr) minmax(280px,1fr) minmax(320px,1.1fr); } }
+
+.studio-panel { align-self: start; }
+.studio-panel a:focus-visible, .studio-panel button:focus-visible, .studio-panel summary:focus-visible { outline: 2px solid #245c45; outline-offset: 3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .studio-thumbnail { transition: box-shadow 160ms ease, transform 160ms ease; }
+  button:hover > .studio-thumbnail { transform: translateY(-2px); box-shadow: 0 4px 10px #0002; }
+}
+@media (min-width: 1200px) {
+  .studio-workspace > aside { position: sticky; top: 85px; max-height: calc(100vh - 100px); overflow-y: auto; }
+}
+
+/* Disclosure controls remain comfortably operable beside dense editing fields. */
+.studio-workspace fieldset summary { min-height: 44px; padding-block: 12px; cursor: pointer; }
