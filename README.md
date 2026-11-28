@@ -18,6 +18,81 @@ An academic full-stack career intelligence platform connecting candidates and re
 - Job posting management, candidate directory, ranking and shortlisting.
 - Blind-review controls and owner-scoped application management.
 
+
+## End-to-end workflows
+
+### Candidate journey
+
+Register → sign in → upload PDF/DOCX → extract text and skills → select resume → discover ranked jobs → inspect skill gaps → save learning resources → analyze ATS alignment → tailor resume → review and approve → submit application → track status.
+
+### Matching pipeline
+
+The backend validates file format and size, extracts PDF text using PyMuPDF or DOCX document text, and detects technical skills using spaCy and a controlled vocabulary. Role-oriented queries retrieve live jobs through Adzuna. Sentence-BERT generates normalized embeddings; FAISS retrieves semantically similar listings. Explicit skill overlap contributes 30% of the final ranking and semantic similarity contributes 70%. Cosine similarity can be negative; the displayed percentage-style score is not a probability.
+
+### Resume AI Lab
+
+1. Select the original resume and supply a target job description.
+2. Review required and preferred skills and supporting evidence.
+3. Generate proposed content with the configured AI provider.
+4. Accept, reject or edit suggestions; confirm semantic changes against real evidence.
+5. Edit the draft in Resume Studio, choose a template and inspect the server-rendered preview.
+6. Save and approve the version before exporting PDF or editable DOCX.
+
+Templates include Modern Professional, Classic ATS, Developer ATS, Executive Blue, Minimal Elegant, Creative Modern, Executive Two-Column, Professional Single-Column ATS and Elegant Professional Sidebar. Missing or learning-only skills are not treated as established qualifications.
+
+### Recruiter journey
+
+Administrator issues an email-bound invitation → recruiter registers → creates a job posting → reviews ranked candidates and applications → shortlists candidates and updates application status. Blind review limits identifying information during initial screening.
+
+## Authentication and database
+
+Registration hashes passwords with Argon2. Login verifies credentials and establishes a revocable HttpOnly browser session. Protected API requests are authenticated and checked for role and resource ownership. Logout revokes the session. Candidate records are not accessible merely by knowing their identifiers.
+
+Core logical relationships:
+
+- Users own resumes, profiles, learning items and Copilot conversations.
+- Resumes have candidate-owned generated versions.
+- Recruiters own job postings and shortlists.
+- Applications associate candidates with postings and the selected resume or approved version.
+- Match snapshots preserve job context for skill-gap and Copilot workflows.
+
+## API overview
+
+| Module | Representative endpoints |
+| --- | --- |
+| Authentication | POST /auth/register, POST /auth/login |
+| Resume | POST /resumes/upload, GET /resumes/my |
+| Matching | GET /jobs/match/{resume_id} |
+| Profile | GET /profile/me |
+| Skill gap | GET /jobs/skill-gap/{resume_id} |
+| Learning | POST /learning/recommendations, GET /learning/items |
+| ATS | POST /ats/analyze |
+| Resume AI Lab | POST /resume-versions/generate, POST /resume-versions/preview |
+| Approval/export | POST /resume-versions/{id}/approve, GET /resume-versions/{id}/export/{format} |
+| Copilot | POST /copilot/chat |
+| Applications | GET /applications/available-jobs, GET /applications |
+| Recruiter | GET /recruiter/jobs, GET /recruiter/applications |
+
+Use the running OpenAPI documentation for exact request schemas and authorization requirements.
+
+## Product walkthrough
+
+The eight application views intended for the screenshot gallery are:
+
+| View | Demonstrated functionality |
+| --- | --- |
+| Landing page | Product introduction and role entry points |
+| AI job matching | Ranked opportunities and semantic/skill scores |
+| Skill gap analysis | Missing skills and learning recommendations |
+| ATS analysis | Weighted resume-to-JD comparison |
+| Personalized learning | Saved roadmap and progress |
+| Resume AI Lab | Template selection, editing and PDF preview |
+| Career Copilot | Grounded career guidance |
+| Recruiter dashboard | Job management and blind review |
+
+Screenshot image files are not yet committed; the gallery will be linked once the actual assets are uploaded.
+
+
 ## Architecture
 
 ```mermaid
