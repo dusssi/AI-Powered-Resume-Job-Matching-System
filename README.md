@@ -93,6 +93,154 @@ The eight application views intended for the screenshot gallery are:
 Screenshot image files are not yet committed; the gallery will be linked once the actual assets are uploaded.
 
 
+
+## Visual workflow diagrams
+
+These diagrams illustrate the logical workflows of CareerMatch AI rather than screenshots or deployment topology.
+
+### 1. Complete platform journey
+
+```mermaid
+flowchart TD
+    A[CareerMatch AI] --> B{Account role}
+    B --> C[Candidate registration and login]
+    B --> D[Invitation-based recruiter registration and login]
+    C --> E[Profile and resume upload]
+    E --> F[AI job matching]
+    F --> G[Skill gap and learning roadmap]
+    F --> H[ATS review and Resume AI Lab]
+    E --> I[Career Copilot]
+    H --> J[Review and approve tailored resume]
+    D --> K[Create and publish job]
+    K --> L[Candidate job discovery]
+    J --> M[Review and submit application]
+    L --> M
+    M --> N[Recruiter application review]
+    K --> O[Candidate ranking and blind review]
+    O --> P[Shortlist]
+    N --> Q[Application status updates]
+    Q --> R[Candidate tracking]
+```
+
+### 2. AI matching pipeline
+
+```mermaid
+flowchart LR
+    A[PDF or DOCX] --> B[Extract resume text]
+    B --> C[spaCy and skill vocabulary]
+    B --> D[Sentence-BERT embeddings]
+    E[Adzuna job listings] --> F[Job text and skills]
+    F --> G[Job embeddings]
+    D --> H[FAISS semantic retrieval]
+    G --> H
+    C --> I[Skill compatibility]
+    F --> I
+    H --> J[70 percent semantic score]
+    I --> K[30 percent skill score]
+    J --> L[Hybrid ranking]
+    K --> L
+    L --> M[Ranked jobs and explanations]
+```
+
+### 3. Skill gap, ATS and learning
+
+```mermaid
+flowchart TD
+    A[Resume skills] --> C[Compare detected skills]
+    B[Job description] --> C
+    C --> D[Matched skills]
+    C --> E[Missing skills]
+    E --> F[Relevant courses and certifications]
+    F --> G[Save learning roadmap]
+    G --> H[Track learning progress]
+    A --> I[ATS-oriented review]
+    B --> I
+    I --> J[Required terms and keywords]
+    I --> K[Preferred terms and section checks]
+    J --> L[Weighted alignment estimate]
+    K --> L
+```
+
+### 4. Evidence-grounded Resume AI Lab
+
+```mermaid
+flowchart TD
+    A[Original resume and profile evidence] --> C[AI generation request]
+    B[Target job description] --> C
+    C --> D[OpenRouter provider]
+    D --> E[Validate proposed claims]
+    E --> F{Supported by evidence?}
+    F -->|No| G[Reject or request confirmation]
+    G --> H[Review supporting evidence]
+    H --> E
+    F -->|Yes| I[Candidate accepts or edits suggestions]
+    I --> J[Resume Studio and nine templates]
+    J --> K[Server-rendered PDF preview]
+    K --> L{Approve named version?}
+    L -->|No| J
+    L -->|Yes| M[Approved resume version]
+    M --> N[PDF or DOCX export]
+    M --> O[Select for job application]
+```
+
+### 5. AI Career Copilot
+
+```mermaid
+flowchart LR
+    A[Candidate question] --> B[Authenticated Copilot API]
+    C[Own resume and profile] --> D[Grounded context]
+    E[Saved matches and skill gaps] --> D
+    D --> B
+    B --> F[Configured AI provider]
+    F --> G[Career guidance]
+    G --> H[Conversation history]
+```
+
+### 6. Recruiter and application lifecycle
+
+```mermaid
+flowchart TD
+    A[Administrator invitation] --> B[Recruiter registration]
+    B --> C[Publish job posting]
+    C --> D[Candidate searches and reads full posting]
+    D --> E[Select original or approved resume]
+    E --> F[Explicit application submission]
+    F --> G[Owner-scoped recruiter review]
+    C --> H[Candidate directory and hybrid ranking]
+    H --> I{Blind review enabled?}
+    I -->|Yes| J[Mask identifying details]
+    I -->|No| K[Authorized candidate details]
+    J --> L[Shortlist and review]
+    K --> L
+    G --> M[Update application status]
+    M --> N[Candidate tracks application]
+```
+
+### 7. Authentication and authorization
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant W as React frontend
+    participant A as FastAPI
+    participant P as PostgreSQL
+    U->>W: Sign in
+    W->>A: Submit credentials
+    A->>P: Look up account
+    P-->>A: Account and password hash
+    A->>A: Verify Argon2 password
+    A->>P: Establish revocable session
+    A-->>W: HttpOnly session cookie
+    W->>A: Protected request with cookie
+    A->>P: Validate session and ownership
+    A-->>W: Authorized response or rejection
+    U->>W: Sign out
+    W->>A: Logout request
+    A->>P: Revoke session
+    A-->>W: Clear session cookie
+```
+
+
 ## Architecture
 
 ```mermaid
