@@ -447,4 +447,18 @@ Planned assessment safeguards include isolated code execution with resource limi
 
 ---
 
-**Developed by Kunwar Dushyant Singh Chauhan (Bucky)**
+<div align="center">
+
+### 👨‍💻 Developed by Kunwar Dushyant Singh Chauhan (Bucky)
+
+🎓 MCA Student | 🧠 AI/ML Enthusiast | 💻 Full-Stack Developer
+
+`AI/ML · Python · Computer Vision · NLP · Full-Stack Development`
+
+**🚀 Turning intelligent ideas into meaningful real-world solutions.**
+
+[![GitHub](https://img.shields.io/badge/GitHub-%40dusssi-181717?style=for-the-badge&logo=github)](https://github.com/dusssi)
+
+⭐ If you find CareerMatch AI useful, consider starring the repository.
+
+</div>
