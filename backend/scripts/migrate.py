@@ -17,6 +17,7 @@ from backend.app.database.reconciliation import (
     JSONB_REWRITE_MIGRATION,
     OPTIONAL_MIGRATIONS,
     SchemaReport,
+    is_reviewed_workflow_fk_gap,
     read_database_state,
     inspect_schema,
 )
@@ -277,6 +278,23 @@ def _unsupported_reconciliation_issues(report: SchemaReport) -> list[str]:
     }
     unsupported = []
     for issue in report.issues:
+        if (
+            issue.code == "missing_column"
+            and issue.object_name in {
+                "job_postings.details",
+                "applications.resume_version_id",
+            }
+        ):
+            continue
+        if (
+            issue.code == "nullability_mismatch"
+            and issue.object_name == "job_postings.details"
+            and issue.expected == "not nullable"
+            and issue.actual == "nullable"
+        ):
+            continue
+        if is_reviewed_workflow_fk_gap(issue):
+            continue
         if issue.code == "missing_table" and issue.object_name in {"rate_limit_buckets", "browser_sessions"}:
             continue
         if issue.code not in allowed:
@@ -377,7 +395,8 @@ def _run_existing_reconciliation(
         with engine.begin() as connection:
             connection.exec_driver_sql(LEDGER_DDL)
             for name in (RECONCILIATION_MIGRATION, JSONB_REWRITE_MIGRATION,
-                         "20261122_shared_rate_limits.sql", "20261123_browser_sessions.sql"):
+                         "20261122_shared_rate_limits.sql", "20261123_browser_sessions.sql",
+                         "20261125_candidate_application_workflow.sql"):
                 path = _migration_file(name)
                 connection.exec_driver_sql(
                     _migration_sql(path.read_text(encoding="utf-8"))

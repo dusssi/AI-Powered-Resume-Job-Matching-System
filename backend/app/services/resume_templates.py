@@ -49,6 +49,25 @@ for template_id, name, accent, style, font in [
         'color': accent, 'style': style, 'font_family': font, 'ats_friendly': True,
         'renderer': 'studio-v1'}
 
+# Genuine layout variants. IDs are additive and never replace legacy renderers.
+TEMPLATES.update({
+    'executive_two_column': {
+        'id': 'executive_two_column', 'name': 'Executive Two-Column',
+        'revision': 1, 'color': '245C45', 'style': 'executive_columns',
+        'font_family': 'sans', 'ats_friendly': True, 'renderer': 'studio-v1',
+    },
+    'professional_single_column_ats': {
+        'id': 'professional_single_column_ats', 'name': 'Professional Single-Column ATS',
+        'revision': 1, 'color': '222222', 'style': 'ats_columns',
+        'font_family': 'sans', 'ats_friendly': True, 'renderer': 'studio-v1',
+    },
+    'elegant_professional_sidebar': {
+        'id': 'elegant_professional_sidebar', 'name': 'Elegant Professional Sidebar',
+        'revision': 1, 'color': '713F67', 'style': 'elegant_sidebar',
+        'font_family': 'serif', 'ats_friendly': True, 'renderer': 'studio-v1',
+    },
+})
+
 
 def template_metadata(template_id: str = DEFAULT_TEMPLATE_ID) -> dict:
     try:

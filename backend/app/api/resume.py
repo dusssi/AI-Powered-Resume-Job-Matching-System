@@ -8,6 +8,7 @@ from xml.etree import ElementTree
 
 import pymupdf
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -344,3 +345,39 @@ def get_resume_review(
         "source": "uploaded_resume",
         "is_generated": False,
     }
+
+
+@router.get("/{resume_id}/file")
+def preview_uploaded_resume(
+    resume_id: int,
+    user_id: int = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    resume = db.scalar(
+        select(Resume).where(
+            Resume.id == resume_id,
+            Resume.user_id == user_id,
+        )
+    )
+    if resume is None:
+        raise HTTPException(status_code=404, detail="Resume not found for this user.")
+    path = Path(resume.file_path).resolve()
+    try:
+        path.relative_to(UPLOAD_DIR.resolve())
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="Resume file not found.") from exc
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Resume file is unavailable.")
+    media_types = {
+        ".pdf": "application/pdf",
+        ".docx": DOCX_CONTENT_TYPE,
+        ".doc": "application/msword",
+        ".txt": "text/plain",
+    }
+    return FileResponse(
+        path,
+        media_type=media_types.get(path.suffix.lower(), "application/octet-stream"),
+        filename=Path(resume.filename).name,
+        content_disposition_type="inline",
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )

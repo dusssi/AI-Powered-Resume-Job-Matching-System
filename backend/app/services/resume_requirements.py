@@ -27,7 +27,7 @@ def _contains(text, variants):
     return any(re.search(r"(?<![\w+#])" + re.escape(v) + r"(?![\w+#])", normalized) for v in variants)
 
 
-def analyze_requirements(description, original_text, evidence_sections, current_sections):
+def analyze_requirements(description, original_text, evidence_sections, current_sections, confirmed_facts=None):
     """Scores unique supported skill mentions only, with explicit limitations.
 
     Aliases do not imply related products: SQL is never PostgreSQL evidence.
@@ -47,12 +47,29 @@ def analyze_requirements(description, original_text, evidence_sections, current_
         positive = [(text, status) for text, status in matches if not QUALIFIED.search(text)]
         is_present = bool(positive) and any(_contains(text, variants) and not QUALIFIED.search(text) for text in current)
         status = 'present' if is_present else 'supported_not_mentioned' if positive else 'ambiguous' if matches else 'not_evidenced'
+        candidate_response = next((
+            fact.get("candidate_status")
+            for fact in (confirmed_facts or [])
+            if fact.get("candidate_status") in {"missing", "skipped", "currently_learning"}
+            and _contains(fact.get("text", ""), variants)
+        ), None)
+        if candidate_response:
+            status = candidate_response
         requirements.append({
             'name': name, 'importance': importance, 'status': status,
+            'candidate_response': candidate_response,
             'job_excerpts': excerpts, 'evidence': [{'text': text, 'status': provenance} for text, provenance in matches],
             'original_present': any(_contains(text, variants) and not QUALIFIED.search(text) for text in original),
             'current_present': is_present,
-            'reason': {'present':'Supported terminology is present in the draft.', 'supported_not_mentioned':'Existing evidence mentions this terminology; review whether it belongs in the draft.', 'ambiguous':'A qualified or negative mention requires manual review; it is not counted as a match.', 'not_evidenced':'No supporting mention was found. This does not establish whether you possess the skill.'}[status],
+            'reason': {
+                'present':'Supported terminology is present in the draft.',
+                'supported_not_mentioned':'Existing evidence mentions this terminology; review whether it belongs in the draft.',
+                'ambiguous':'A qualified or negative mention requires manual review; it is not counted as a match.',
+                'not_evidenced':'No supporting mention was found. This does not establish whether you possess the skill.',
+                'missing':'You confirmed this requirement is currently missing; no qualification was added.',
+                'skipped':'You skipped this requirement; no qualification was added.',
+                'currently_learning':'You confirmed that you are currently learning this; it is not counted as experience.',
+            }[status],
         })
     def coverage(field):
         total = len(requirements)
@@ -62,7 +79,7 @@ def analyze_requirements(description, original_text, evidence_sections, current_
             'methodology': 'Controlled skill vocabulary with explicit terminology aliases. Coverage = unique supported skill mentions / unique detected job skills. Repetition gives no extra credit. This is an internal terminology indicator, not an employer ATS score or proof of proficiency. Years, degrees, responsibilities and other requirements still need manual review. SQL is not treated as PostgreSQL; a REST endpoint mention can match REST API terminology.'}
 
 
-def analyze_semantic_requirements(description, report):
+def analyze_semantic_requirements(description, report, evidence_sections=None, current_sections=None, confirmed_facts=None):
     """Extract additional JD requirements without granting candidate evidence."""
     from typing import Literal
     from pydantic import BaseModel, ConfigDict, Field
@@ -100,8 +117,46 @@ def analyze_semantic_requirements(description, report):
         if not key or key in seen or item.excerpt not in description:
             continue
         seen.add(key)
+        name_key = " ".join(item.name.casefold().split())
+        normalized_terms = [name_key]
+        for alias, variants in ALIASES.items():
+            if name_key == alias or name_key in variants:
+                normalized_terms.extend([alias, *variants])
+        evidence_rows = [
+            (entry.get("text", ""), entry.get("support_status", "source_match"))
+            for section in (evidence_sections or [])
+            for entry in section.get("items", [])
+        ]
+        confirmed_rows = [
+            (fact.get("text", ""), fact.get("candidate_status", "has_skill"))
+            for fact in (confirmed_facts or [])
+            if fact.get("candidate_status") not in {"missing", "skipped"}
+        ]
+        matching = [(text, status) for text, status in evidence_rows + confirmed_rows
+                    if any(_contains(text, (term,)) for term in normalized_terms)]
+        candidate_response = next((
+            fact.get("candidate_status")
+            for fact in (confirmed_facts or [])
+            if fact.get("candidate_status") in {"missing", "skipped", "currently_learning"}
+            and any(_contains(fact.get("text", ""), (term,)) for term in normalized_terms)
+        ), None)
+        learning = any(
+            status == "currently_learning" or re.search(r"\b(currently\s+learning|learning|studying)\b", text, re.I)
+            for text, status in matching
+        )
+        positive = any(not re.search(r"\b(no|not|without|lack|lacks|lacking|missing|never)\b", text, re.I)
+                       for text, _status in matching)
+        status = candidate_response or ("currently_learning" if learning else "present" if positive else "requires_confirmation")
+        evidence_text = "\n".join(text for text, _status in matching)
         rows.append({"name": item.name, "category": item.category,
                      "importance": item.importance, "job_excerpt": item.excerpt,
-                     "status": "requires_manual_review"})
+                     "status": status,
+                     "candidate_response": candidate_response,
+                     "resume_evidence": evidence_text[:1000] if matching else "",
+                     "recommended_action": {
+                         "present": "Supported; consider incorporating naturally.",
+                         "currently_learning": "Preserve learning status; do not claim proficiency.",
+                         "requires_confirmation": "Confirm whether you have, are learning, lack or want to skip this requirement.",
+                     }[status]})
     return {**report, "semantic_status": "ai" if rows else "no_valid_requirements",
             "semantic_model": model, "semantic_requirements": rows}

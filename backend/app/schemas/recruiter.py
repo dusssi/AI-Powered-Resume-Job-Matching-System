@@ -6,21 +6,57 @@ clients cannot inject server-owned values such as
 explicitly for a stable OpenAPI contract.
 """
 
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Literal
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    HttpUrl,
     field_validator,
+    model_validator,
 )
 
 from ..models.recruiter import SHORTLIST_STATUSES
+from .profile import ExperienceLevel
 
 
 def _tidy(value: str) -> str:
     return " ".join(value.split())
+
+
+class JobPostingDetails(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    company_logo_url: HttpUrl | None = None
+    experience_level: ExperienceLevel | None = None
+    experience_years_min: float | None = Field(default=None, ge=0, le=60)
+    salary_min: Decimal | None = Field(default=None, ge=0, le=1000000000)
+    salary_max: Decimal | None = Field(default=None, ge=0, le=1000000000)
+    salary_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    application_deadline: date | None = None
+    preferred_skills: list[str] = Field(default_factory=list, max_length=50)
+
+    @field_validator("preferred_skills")
+    @classmethod
+    def _tidy_preferred_skills(cls, value):
+        return [
+            _tidy(skill)[:80]
+            for skill in value
+            if isinstance(skill, str) and skill.strip()
+        ]
+
+    @model_validator(mode="after")
+    def _validate_salary_range(self):
+        if (
+            self.salary_min is not None
+            and self.salary_max is not None
+            and self.salary_min > self.salary_max
+        ):
+            raise ValueError("Minimum salary cannot exceed maximum salary.")
+        return self
 
 
 class JobPostingIn(BaseModel):
@@ -35,6 +71,7 @@ class JobPostingIn(BaseModel):
     location: str | None = Field(default=None, max_length=200)
     work_mode: str | None = Field(default=None, max_length=30)
     employment_type: str | None = Field(default=None, max_length=30)
+    details: JobPostingDetails = Field(default_factory=JobPostingDetails)
     is_blind: bool = False
     is_active: bool = True
 
@@ -63,10 +100,35 @@ class JobPostingOut(BaseModel):
     location: str | None
     work_mode: str | None
     employment_type: str | None
+    details: JobPostingDetails
     is_blind: bool
     is_active: bool
     created_at: datetime
     updated_at: datetime
+
+
+class CandidateJobOut(BaseModel):
+    id: int
+    title: str
+    description: str
+    required_skills: list[str]
+    company: str | None
+    location: str | None
+    work_mode: str | None
+    employment_type: str | None
+    details: JobPostingDetails
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+    application_status: str | None = None
+    is_expired: bool = False
+
+
+class CandidateJobPageOut(BaseModel):
+    items: list[CandidateJobOut]
+    total: int
+    page: int
+    page_size: int
 
 
 class JobPostingPatch(BaseModel):
@@ -83,6 +145,7 @@ class JobPostingPatch(BaseModel):
     location: str | None = Field(default=None, max_length=200)
     work_mode: str | None = Field(default=None, max_length=30)
     employment_type: str | None = Field(default=None, max_length=30)
+    details: JobPostingDetails | None = None
     is_blind: bool | None = None
     is_active: bool | None = None
 

@@ -67,6 +67,9 @@ class JobPosting(Base):
     location: Mapped[str | None] = mapped_column(String(200))
     work_mode: Mapped[str | None] = mapped_column(String(30))
     employment_type: Mapped[str | None] = mapped_column(String(30))
+    details: Mapped[dict] = mapped_column(
+        json_type(), default=dict, nullable=False
+    )
 
     # Blind hiring: when true, candidate-direct identifiers are
     # masked in every API response for ranking/shortlist review

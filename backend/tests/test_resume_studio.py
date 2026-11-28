@@ -1,9 +1,10 @@
 import io
 import zipfile
+import xml.etree.ElementTree as ET
 import pymupdf
 import pytest
 from backend.app.services.resume_templates import TEMPLATES, template_metadata
-from backend.app.services.resume_studio import render_studio_pdf, render_studio_docx
+from backend.app.services.resume_studio import render_studio_pdf, render_studio_docx, layout_studio
 from backend.app.services.resume_pdf import ResumePdfOverflow
 from backend.app.ai.skill_extractor import extract_skills
 from backend.app.services.resume_extraction import extract_resume_fields
@@ -61,6 +62,55 @@ def test_multipage_preserves_content_and_one_page_refuses_overflow():
         assert 'project number 119' in ''.join(p.get_text() for p in doc)
     data['design']['layout']='one_page'
     with pytest.raises(ResumePdfOverflow):render_studio_pdf(data,name='Synthetic Candidate',contacts=[])
+
+
+def test_professional_templates_place_content_in_real_columns_and_docx_tables():
+    sections=[
+        {'heading':'Skills','items':[{'text':'Python, FastAPI and SQL'}]},
+        {'heading':'Experience','items':[{'text':'Built backend services with REST APIs.'}]},
+    ]
+    for template in ('executive_two_column','elegant_professional_sidebar'):
+        data={'template_metadata':template_metadata(template),'sections':sections}
+        records,settings,_page,_fonts=layout_studio(data,'Synthetic Candidate',['candidate@example.test'])
+        skill=next(record for record in records if record['text']=='SKILLS')
+        experience=next(record for record in records if record['text']=='EXPERIENCE')
+        assert skill['column']=='left'
+        assert experience['column']=='right'
+        assert experience['x']>skill['x']+settings['sidebar_width']
+        pdf=render_studio_pdf(data,name='Synthetic Candidate',contacts=['candidate@example.test'])
+        with pymupdf.open(stream=pdf.pdf,filetype='pdf') as document:
+            blocks=[block for block in document[0].get_text('dict')['blocks'] if 'lines' in block]
+            skill_box=next(line['bbox'] for block in blocks for line in block['lines'] if 'SKILLS' in ''.join(span['text'] for span in line['spans']))
+            experience_box=next(line['bbox'] for block in blocks for line in block['lines'] if 'EXPERIENCE' in ''.join(span['text'] for span in line['spans']))
+            assert experience_box[0]>skill_box[0]+settings['sidebar_width']
+        docx=render_studio_docx(data,name='Synthetic Candidate',contacts=['candidate@example.test'])
+        with zipfile.ZipFile(io.BytesIO(docx.docx)) as archive:
+            xml=ET.fromstring(archive.read('word/document.xml'))
+            namespace={'w':'http://schemas.openxmlformats.org/wordprocessingml/2006/main'}
+            assert len(xml.findall('.//w:tc',namespace)) == 2
+            assert 'Built backend services with REST APIs.' in ''.join(xml.itertext())
+
+
+def test_two_column_long_content_paginates_without_losing_either_column():
+    sections=[
+        {'heading':'Skills','items':[{'text':f'Credentialed skill detail {i} with Python and FastAPI.'} for i in range(90)]},
+        {'heading':'Experience','items':[{'text':f'Project experience detail {i} with REST API development.'} for i in range(90)]},
+    ]
+    data={'template_metadata':template_metadata('executive_two_column'),'sections':sections}
+    pdf=render_studio_pdf(data,name='Synthetic Candidate',contacts=[])
+    assert pdf.page_count>1
+    with pymupdf.open(stream=pdf.pdf,filetype='pdf') as document:
+        assert 'Credentialed skill detail 89' in ''.join(page.get_text() for page in document)
+        assert 'Project experience detail 89' in ''.join(page.get_text() for page in document)
+    docx=render_studio_docx(data,name='Synthetic Candidate',contacts=[])
+    assert docx.page_count==pdf.page_count
+    with zipfile.ZipFile(io.BytesIO(docx.docx)) as archive:
+        xml=ET.fromstring(archive.read('word/document.xml'))
+        namespace={'w':'http://schemas.openxmlformats.org/wordprocessingml/2006/main'}
+        assert len(xml.findall('.//w:tbl',namespace))==pdf.page_count
+        text=''.join(xml.itertext())
+        assert 'Credentialed skill detail 89' in text
+        assert 'Project experience detail 89' in text
 
 
 def test_visibility_never_deletes_saved_content():

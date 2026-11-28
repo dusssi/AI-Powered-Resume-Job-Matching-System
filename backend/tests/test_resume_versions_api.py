@@ -136,16 +136,19 @@ def _preview(user, resume_id, **overrides):
     return client.post("/resume-versions/preview", headers=_headers(user), json=payload)
 
 
-def _save(user, resume_id, preview):
+def _save(user, resume_id, preview, *, header=None):
+    payload = {
+        "source_resume_id": resume_id,
+        "job_description": JOB_DESCRIPTION,
+        "variant_name": "Backend role",
+        "sections": _editable_sections(preview["sections"]),
+    }
+    if header is not None:
+        payload["header"] = header
     return client.post(
         "/resume-versions",
         headers=_headers(user),
-        json={
-            "source_resume_id": resume_id,
-            "job_description": JOB_DESCRIPTION,
-            "variant_name": "Backend role",
-            "sections": _editable_sections(preview["sections"]),
-        },
+        json=payload,
     )
 
 
@@ -289,6 +292,53 @@ def test_save_approve_export_produces_one_page_a4_with_parity():
     )
     with zipfile.ZipFile(BytesIO(docx.content)) as archive:
         assert "word/document.xml" in archive.namelist()
+
+
+def test_structured_header_is_rendered_saved_and_editable():
+    user = _user()
+    _profile(user)
+    resume_id = _resume(user)
+    preview = _preview(user, resume_id).json()
+    header = {
+        "name": "Maya Synthetic Candidate",
+        "contact_lines": ["maya@example.test", "https://example.test/maya"],
+    }
+
+    saved = _save(user, resume_id, preview, header=header)
+    assert saved.status_code == 201, saved.text
+    version_id = saved.json()["id"]
+    assert saved.json()["content"]["header"] == header
+
+    rendered = client.post(
+        "/resume-versions/preview.pdf",
+        headers=_headers(user),
+        json={
+            "source_resume_id": resume_id,
+            "job_description": JOB_DESCRIPTION,
+            "sections": _editable_sections(preview["sections"]),
+            "header": header,
+        },
+    )
+    assert rendered.status_code == 200, rendered.text
+    document = pymupdf.open(stream=rendered.content, filetype="pdf")
+    try:
+        text = document[0].get_text("text")
+    finally:
+        document.close()
+    assert "Maya Synthetic Candidate" in text
+    assert "maya@example.test" in text
+
+    revised_header = {"name": "Maya Updated Candidate", "contact_lines": ["updated@example.test"]}
+    updated = client.put(
+        f"/resume-versions/{version_id}",
+        headers=_headers(user),
+        json={
+            "sections": _editable_sections(preview["sections"]),
+            "header": revised_header,
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["content"]["header"] == revised_header
 
 
 def test_draft_preview_pdf_matches_the_saved_export_pipeline():

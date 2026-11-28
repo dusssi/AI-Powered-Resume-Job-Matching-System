@@ -16,7 +16,8 @@ def test_semantic_generation_requires_confirmation_and_preserves_citations(monke
     result=service.generate_resume(SOURCE,{'job_description':'Python REST APIs'})
     assert result['source']=='ai'
     assert len(result['sections'])==2
-    assert all(item['requires_confirmation'] for section in result['sections'] for item in section['items'])
+    assert all(item['requires_confirmation'] for section in result['sections'] for item in section['items']
+               if item.get('generation_status') != 'original_preserved')
     assert result['sections'][0]['items'][0]['evidence'][0]['text']==SOURCE[0]['items'][0]['text']
 
 
@@ -43,6 +44,24 @@ def test_omitted_original_sections_are_retained_and_labelled(monkeypatch):
     project = next(s for s in result['sections'] if s['heading'] == 'Projects')
     assert project['items'][0]['text'] == SOURCE[0]['items'][0]['text']
     assert project['items'][0]['generation_status'] == 'original_preserved'
+
+
+def test_omitted_original_items_are_retained_inside_generated_sections(monkeypatch):
+    source = [{'heading':'Projects','items':[
+        {'text':'Built Python REST endpoints with FastAPI.'},
+        {'text':'Used SQL in a backend project.'},
+    ]}]
+    model(monkeypatch, {'sections':[
+        {'heading':'Professional Summary','items':[
+            {'text':'Backend developer building Python REST endpoints with FastAPI.','evidence_ids':['0']}
+        ]},
+        {'heading':'Projects','items':[
+            {'text':'Implemented Python REST endpoints with FastAPI.','evidence_ids':['0']}
+        ]},
+    ]})
+    result=service.generate_resume(source,{},validation_sections=source)
+    project=next(section for section in result['sections'] if section['heading']=='Projects')
+    assert any(item['text']=='Used SQL in a backend project.' and item['generation_status']=='original_preserved' for item in project['items'])
 
 
 @pytest.mark.parametrize('body', [{}, {'choices': []}, {'choices': [{'message': {'content': ''}}]},

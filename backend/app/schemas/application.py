@@ -11,6 +11,7 @@ class ApplicationCreate(BaseModel):
     job_posting_id: int | None = Field(default=None, gt=0)
     external_job_id: str | None = Field(default=None, min_length=1, max_length=100)
     resume_id: int | None = Field(default=None, gt=0)
+    resume_version_id: int | None = Field(default=None, gt=0)
     action: Literal["save", "apply"] = "apply"
     notes: str = Field(default="", max_length=2000)
 
@@ -18,8 +19,14 @@ class ApplicationCreate(BaseModel):
     def require_one_job(self):
         if (self.job_posting_id is None) == (self.external_job_id is None):
             raise ValueError("Provide exactly one job posting or matched job ID.")
-        if self.external_job_id and self.resume_id is None:
-            raise ValueError("A resume_id is required for a matched job.")
+        if (
+            self.action == "apply"
+            and self.resume_id is None
+            and self.resume_version_id is None
+        ):
+            raise ValueError(
+                "Select an original resume or approved resume version before applying."
+            )
         return self
 
 
@@ -50,6 +57,7 @@ class ApplicationOut(BaseModel):
     job_posting_id: int | None
     external_job_id: str | None
     resume_id: int | None
+    resume_version_id: int | None = None
     job_title: str
     job_company: str | None
     job_url: str | None
@@ -68,6 +76,17 @@ class RecruiterApplicationOut(BaseModel):
     job_title: str
     candidate_name: str
     candidate_email: str
+    candidate_phone: str | None = None
+    candidate_location: str | None = None
+    resume_id: int | None = None
+    resume_version_id: int | None = None
+    resume_name: str | None = None
+    resume_variant_name: str | None = None
+    resume_available: bool = False
+    blind_hiring: bool = False
+    candidate_profile: dict | None = None
+    cover_letter: str = ""
+    status_history: list[dict] = Field(default_factory=list)
     status: str
     submitted_at: datetime | None
     updated_at: datetime

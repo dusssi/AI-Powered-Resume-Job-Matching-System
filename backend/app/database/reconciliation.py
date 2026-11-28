@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from hashlib import sha256
+import ast
 import json
 import re
 from typing import Any
@@ -34,6 +35,7 @@ JSONB_COLUMNS = (
     ("candidate_profiles", "preferred_locations"),
     ("candidate_profiles", "preferred_work_modes"),
     ("job_postings", "required_skills"),
+    ("job_postings", "details"),
     ("jobs", "required_skills"),
     ("matched_jobs", "matched_skills"),
     ("profile_projects", "skills"),
@@ -44,6 +46,7 @@ JSONB_COLUMNS = (
 SERVER_DEFAULTS = {
     ("users", "role"): "'candidate'",
     ("job_postings", "required_skills"): "'[]'",
+    ("job_postings", "details"): "'{}'",
     ("job_postings", "is_blind"): "false",
     ("job_postings", "is_active"): "true",
     ("matched_jobs", "matched_skills"): "'[]'",
@@ -76,6 +79,9 @@ MIGRATION_TABLES = {
     "20261118_applications.sql": {"applications"},
     "20261122_shared_rate_limits.sql": {"rate_limit_buckets"},
     "20261123_browser_sessions.sql": {"browser_sessions"},
+    "20261125_candidate_application_workflow.sql": {
+        "job_postings", "applications",
+    },
     "20261119_schema_reconciliation.sql": {"schema_migration_verifications"},
     JSONB_REWRITE_MIGRATION: {table for table, _ in JSONB_COLUMNS},
 }
@@ -107,6 +113,9 @@ MIGRATION_DEFAULTS = {
         ("applications", "updated_at"),
     },
     "20261119_schema_reconciliation.sql": set(SERVER_DEFAULTS),
+    "20261125_candidate_application_workflow.sql": {
+        ("job_postings", "details"),
+    },
 }
 
 MIGRATION_CHECKS = {
@@ -144,6 +153,28 @@ class SchemaIssue:
     expected: str
     actual: str
     blocking: bool = True
+
+
+_WORKFLOW_RESUME_VERSION_FK = (
+    ("resume_version_id",),
+    "resume_versions",
+    ("id",),
+    "RESTRICT",
+)
+
+
+def is_reviewed_workflow_fk_gap(issue: SchemaIssue) -> bool:
+    if issue.code != "foreign_key_mismatch" or issue.object_name != "applications":
+        return False
+    try:
+        expected = set(ast.literal_eval(issue.expected))
+        actual = set(ast.literal_eval(issue.actual))
+    except (ValueError, SyntaxError):
+        return False
+    return (
+        expected - actual == {_WORKFLOW_RESUME_VERSION_FK}
+        and actual.issubset(expected)
+    )
 
 
 @dataclass(frozen=True)
@@ -705,6 +736,28 @@ def classify_migrations(
                 issue for issue in report.issues
                 if issue.code in {"type_mismatch", "jsonb_cast_preflight_failed"}
                 and tuple(issue.object_name.split(".", 1)) in JSONB_COLUMNS
+            ]
+        elif name == "20261125_candidate_application_workflow.sql":
+            scoped_issues = [
+                issue for issue in report.issues
+                if (
+                    issue.code == "missing_column"
+                    and issue.object_name in {
+                        "job_postings.details",
+                        "applications.resume_version_id",
+                    }
+                )
+                or is_reviewed_workflow_fk_gap(issue)
+                or (
+                    issue.code == "missing_or_incompatible_default"
+                    and issue.object_name == "job_postings.details"
+                )
+                or (
+                    issue.code == "nullability_mismatch"
+                    and issue.object_name == "job_postings.details"
+                    and issue.expected == "not nullable"
+                    and issue.actual == "nullable"
+                )
             ]
         if name in MIGRATION_DEFAULTS:
             scoped_issues.extend(

@@ -21,6 +21,9 @@ class ResumeDesign(BaseModel):
     layout: Literal['one_page', 'multi_page'] = 'multi_page'
     hidden_sections: list[str] = Field(default_factory=list, max_length=20)
     section_order: list[str] = Field(default_factory=list, max_length=20)
+    sidebar_color: str = Field(default='245C45', pattern=r'^[0-9A-Fa-f]{6}$')
+    sidebar_width: float = Field(default=170, ge=120, le=220)
+    column_assignment: dict[str, Literal['left', 'right']] = Field(default_factory=dict, max_length=20)
 
 
 def validate_template(value):
@@ -37,6 +40,8 @@ class ConfirmedFact(BaseModel):
     confirmed: StrictBool
     origin: Literal['manual', 'ai_review'] = 'manual'
     supporting_quotes: list[str] = Field(default_factory=list, max_length=20)
+    candidate_status: Literal['has_skill', 'project_support', 'education_support',
+                             'currently_learning', 'missing', 'skipped'] = 'has_skill'
 
     @field_validator("confirmed")
     @classmethod
@@ -95,6 +100,28 @@ class DraftSection(BaseModel):
     items: list[DraftItem] = Field(min_length=1, max_length=100)
 
 
+class ResumeHeader(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=120)
+    contact_lines: list[str] = Field(default_factory=list, max_length=3)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def normalize_name(cls, value):
+        return " ".join(value.split()) if isinstance(value, str) else value
+
+    @field_validator("contact_lines", mode="before")
+    @classmethod
+    def normalize_contacts(cls, value):
+        if not isinstance(value, list):
+            return value
+        lines = [" ".join(line.split()) for line in value if isinstance(line, str)]
+        if any(len(line) > 200 for line in lines):
+            raise ValueError("Each contact line must be 200 characters or fewer.")
+        return [line for line in lines if line]
+
+
 class ResumeVersionUpdate(BaseModel):
     """Edit a draft version; approved versions are immutable."""
 
@@ -105,6 +132,7 @@ class ResumeVersionUpdate(BaseModel):
     summary_text: str | None = Field(default=None, min_length=1, max_length=2_000)
     template_id: str | None = None
     design: ResumeDesign | None = None
+    header: ResumeHeader | None = None
     _template = field_validator("template_id")(validate_template)
 
 
@@ -113,6 +141,7 @@ class ResumeVersionCreate(ResumeDraftRequest):
     sections: list[DraftSection] = Field(min_length=1, max_length=20)
     template_id: str = DEFAULT_TEMPLATE_ID
     design: ResumeDesign | None = None
+    header: ResumeHeader | None = None
     _template = field_validator("template_id")(validate_template)
 
 
@@ -120,6 +149,7 @@ class ResumeVersionCreate(ResumeDraftRequest):
 class ResumePdfPreviewRequest(ResumeDraftRequest):
     template_id: str = DEFAULT_TEMPLATE_ID
     design: ResumeDesign | None = None
+    header: ResumeHeader | None = None
     _template = field_validator("template_id")(validate_template)
     sections: list[DraftSection] | None = Field(default=None, min_length=1, max_length=20)
 

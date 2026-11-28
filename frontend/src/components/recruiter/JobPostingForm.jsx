@@ -21,6 +21,14 @@ const EMPTY_FORM = {
   location: "",
   workMode: "",
   employmentType: "",
+  companyLogoUrl: "",
+  experienceLevel: "",
+  experienceYearsMin: "",
+  salaryMin: "",
+  salaryMax: "",
+  salaryCurrency: "USD",
+  applicationDeadline: "",
+  preferredSkills: "",
   isBlind: false,
   isActive: true,
 }
@@ -36,6 +44,14 @@ function formFromJob(job) {
     location: job.location ?? "",
     workMode: job.work_mode ?? "",
     employmentType: job.employment_type ?? "",
+    companyLogoUrl: job.details?.company_logo_url ?? "",
+    experienceLevel: job.details?.experience_level ?? "",
+    experienceYearsMin: job.details?.experience_years_min ?? "",
+    salaryMin: job.details?.salary_min ?? "",
+    salaryMax: job.details?.salary_max ?? "",
+    salaryCurrency: job.details?.salary_currency ?? "USD",
+    applicationDeadline: job.details?.application_deadline ?? "",
+    preferredSkills: (job.details?.preferred_skills ?? []).join(", "),
     isBlind: Boolean(job.is_blind),
     isActive: Boolean(job.is_active),
   }
@@ -98,8 +114,40 @@ export default function JobPostingForm({
       setError("Company and location cannot be longer than 200 characters.")
       return
     }
+    const salaryMin = form.salaryMin.trim() ? Number(form.salaryMin) : null
+    const salaryMax = form.salaryMax.trim() ? Number(form.salaryMax) : null
+    if (
+      (salaryMin !== null && (!Number.isFinite(salaryMin) || salaryMin < 0)) ||
+      (salaryMax !== null && (!Number.isFinite(salaryMax) || salaryMax < 0)) ||
+      (salaryMin !== null && salaryMax !== null && salaryMin > salaryMax)
+    ) {
+      setError("Enter a valid salary range where the minimum does not exceed the maximum.")
+      return
+    }
 
     setError("")
+
+    const details = {
+      ...(optionalText(form.companyLogoUrl)
+        ? { company_logo_url: optionalText(form.companyLogoUrl) }
+        : {}),
+      ...(form.experienceLevel ? { experience_level: form.experienceLevel } : {}),
+      ...(form.experienceYearsMin.trim()
+        ? { experience_years_min: Number(form.experienceYearsMin) }
+        : {}),
+      ...(salaryMin !== null ? { salary_min: salaryMin } : {}),
+      ...(salaryMax !== null ? { salary_max: salaryMax } : {}),
+      ...(salaryMin !== null || salaryMax !== null
+        ? { salary_currency: form.salaryCurrency }
+        : {}),
+      ...(form.applicationDeadline
+        ? { application_deadline: form.applicationDeadline }
+        : {}),
+      ...(parseSkillsInput(form.preferredSkills).length
+        ? { preferred_skills: parseSkillsInput(form.preferredSkills).slice(0, MAX_JOB_SKILLS) }
+        : {}),
+    }
+
     onSubmit({
       title,
       description,
@@ -108,6 +156,7 @@ export default function JobPostingForm({
       location: optionalText(form.location),
       work_mode: form.workMode || null,
       employment_type: form.employmentType || null,
+      ...(Object.keys(details).length ? { details } : {}),
       is_blind: form.isBlind,
       is_active: form.isActive,
     })
@@ -201,6 +250,83 @@ export default function JobPostingForm({
               <option key={option.value} value={option.value}>{option.label}</option>
             ))}
           </Select>
+        </Field>
+        <Field label="Experience level">
+          <Select
+            value={form.experienceLevel}
+            onChange={(event) => update("experienceLevel", event.target.value)}
+            disabled={busy}
+          >
+            <option value="">Not specified</option>
+            {["student", "entry", "junior", "mid", "senior", "lead", "executive"].map((level) => (
+              <option key={level} value={level}>{level[0].toUpperCase() + level.slice(1)}</option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Minimum years of experience">
+          <Input
+            type="number"
+            min="0"
+            max="60"
+            step="0.5"
+            value={form.experienceYearsMin}
+            onChange={(event) => update("experienceYearsMin", event.target.value)}
+            disabled={busy}
+          />
+        </Field>
+        <Field label="Salary minimum">
+          <Input
+            type="number"
+            min="0"
+            step="1000"
+            value={form.salaryMin}
+            onChange={(event) => update("salaryMin", event.target.value)}
+            disabled={busy}
+          />
+        </Field>
+        <Field label="Salary maximum">
+          <Input
+            type="number"
+            min="0"
+            step="1000"
+            value={form.salaryMax}
+            onChange={(event) => update("salaryMax", event.target.value)}
+            disabled={busy}
+          />
+        </Field>
+        <Field label="Salary currency">
+          <Input
+            value={form.salaryCurrency}
+            onChange={(event) => update("salaryCurrency", event.target.value.toUpperCase())}
+            maxLength={3}
+            disabled={busy}
+          />
+        </Field>
+        <Field label="Application deadline">
+          <Input
+            type="date"
+            value={form.applicationDeadline}
+            onChange={(event) => update("applicationDeadline", event.target.value)}
+            disabled={busy}
+          />
+        </Field>
+        <Field label="Company logo URL">
+          <Input
+            type="url"
+            value={form.companyLogoUrl}
+            onChange={(event) => update("companyLogoUrl", event.target.value)}
+            disabled={busy}
+            placeholder="https://example.com/logo.png"
+          />
+        </Field>
+        <Field label="Preferred skills">
+          <Textarea
+            rows={2}
+            value={form.preferredSkills}
+            onChange={(event) => update("preferredSkills", event.target.value)}
+            disabled={busy}
+            placeholder="Add optional skills"
+          />
         </Field>
       </div>
 

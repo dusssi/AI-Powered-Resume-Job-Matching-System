@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from backend.app.database.reconciliation import SchemaIssue
 from backend.scripts import migrate
 
 
@@ -67,3 +68,60 @@ def test_missing_ledger_pending_query_is_read_only(tmp_path, monkeypatch):
         statement.lstrip().split(None, 1)[0].upper() == "SELECT"
         for statement in connection.statements
     )
+
+
+def test_reconciliation_allows_only_the_reviewed_application_workflow_additions():
+    workflow_fk = repr([
+        (("job_posting_id",), "job_postings", ("id",), "RESTRICT"),
+        (("resume_id",), "resumes", ("id",), "SET NULL"),
+        (("resume_version_id",), "resume_versions", ("id",), "RESTRICT"),
+        (("user_id",), "users", ("id",), "CASCADE"),
+    ])
+    before_workflow_fk = repr([
+        (("job_posting_id",), "job_postings", ("id",), "RESTRICT"),
+        (("resume_id",), "resumes", ("id",), "SET NULL"),
+        (("user_id",), "users", ("id",), "CASCADE"),
+    ])
+    accepted = migrate.SchemaReport(issues=[
+        SchemaIssue("missing_column", "job_postings.details", "present", "missing"),
+        SchemaIssue(
+            "missing_column", "applications.resume_version_id", "present", "missing"
+        ),
+        SchemaIssue(
+            "foreign_key_mismatch",
+            "applications",
+            workflow_fk,
+            before_workflow_fk,
+        ),
+    ])
+    assert migrate._unsupported_reconciliation_issues(accepted) == []
+
+    unrelated = migrate.SchemaReport(issues=[
+        SchemaIssue("missing_column", "users.is_admin", "present", "missing"),
+        SchemaIssue(
+            "foreign_key_mismatch",
+            "applications",
+            workflow_fk,
+            repr([
+                (("job_posting_id",), "job_postings", ("id",), "RESTRICT"),
+            ]),
+        ),
+    ])
+    assert set(migrate._unsupported_reconciliation_issues(unrelated)) == {
+        "missing_column:users.is_admin",
+        "foreign_key_mismatch:applications",
+    }
+
+
+def test_candidate_application_workflow_migration_is_additive_and_reviewed():
+    migration = migrate._migration_file(
+        "20261125_candidate_application_workflow.sql"
+    ).read_text(encoding="utf-8").lower()
+    assert "add column if not exists details jsonb" in migration
+    assert "add column if not exists resume_version_id integer" in migration
+    assert "references public.resume_versions(id)" in migration
+    assert "on delete restrict" in migration
+    assert "create index if not exists ix_applications_resume_version_id" in migration
+    assert "drop table" not in migration
+    assert "truncate " not in migration
+    assert "delete from public.applications" not in migration

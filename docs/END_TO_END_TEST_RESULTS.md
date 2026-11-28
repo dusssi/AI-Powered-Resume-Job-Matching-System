@@ -1,3 +1,26 @@
+# Resume AI Lab verification - 2026-11-25
+
+## Current execution
+
+- Deterministic Resume Studio/generation/requirements tests: **35 passed, 8 deselected**, 72.52s. The deselected tests require Starlette TestClient sockets; see the blocker below.
+- Renderer-specific PDF/DOCX run: **11 passed** across all studio template IDs, the three new template layouts, multi-page content, actual column placement, DOCX tables and preserved text.
+- Full frontend Vitest: **327 passed**, 51 files, 228.87s.
+- Final focused Resume AI Lab UI tests: **15 passed** for `ResumeAILab`/requirements and **10 passed** for studio/requirements components.
+- Python backend compilation, ESLint and production Vite build: **passed**.
+- OpenRouter configuration: **not available**. No live-provider test was run.
+
+## Current blockers and limitations
+
+- The requested all-inclusive backend command stalls at the first API integration test before route execution. The faulthandler stack is in Windows asyncio's fallback `socketpair`/`socket.accept` while AnyIO starts the Starlette TestClient portal. The deterministic unit/service tests pass; eight TestClient cases were excluded, and no PostgreSQL integration suite is claimed.
+- Playwright test discovery lists 12 journeys. The studio journey did not complete: initial start failed with a proxy Host mismatch; after loopback proxy bypass the Vite log reported ready, but direct requests from a separate sandbox shell could not connect to `127.0.0.1:5178`. The backend fixture server was also unreachable. Local test processes were stopped.
+- The mandatory full generation browser journey and real OpenRouter verification remain unverified because provider credentials are absent. The real-provider test is opt-in and must be run separately once configured.
+- No npm/Python dependency audits, manual assistive-technology test, Word/LibreOffice rendering comparison, full API/browser journey, or production-readiness review was performed in this execution.
+- `git status`, `git diff --stat` and `git diff --check` could not run because the sandbox could not launch Git (`Access is denied`). No branch cleanliness or complete worktree inventory is claimed.
+
+The expanded implementation details, test commands, manual checklist and local start commands are in [Resume AI Lab completion](RESUME_AI_LAB_COMPLETION.md).
+
+---
+
 # Resume-only regression results - 2026-11-24
 
 - Full backend: **706 passed**, 439 existing datetime deprecation warnings, 648.17s. `POSTGRES_TEST_URL` enabled the 11 PostgreSQL integration checks against disposable test databases; the persistent development database was preserved.

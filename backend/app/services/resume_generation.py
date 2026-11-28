@@ -116,18 +116,22 @@ def generate_resume(source_sections, context, scope=None, action='Optimize for t
     present = {section_key(section['heading']) for section in sections}
     for original in validation_sections:
         heading = original['heading']
-        if (scope and heading != scope) or section_key(heading) in present:
+        if scope and heading != scope:
             continue
-        retained = []
+        key = section_key(heading)
+        destination = next((section for section in sections if section_key(section['heading']) == key), None)
+        if destination is None:
+            destination = {'heading': heading, 'items': []}
+            sections.append(destination)
+            present.add(key)
         for item in original['items']:
             citations = [source for source in evidence if source['text'] == item['text']]
             if not citations:
                 continue
-            retained.append({'text':item['text'], 'support_status':'source_equivalent',
-                             'requires_confirmation':False, 'evidence':citations,
-                             'original':item['text'], 'generation_status':'original_preserved'})
-        if retained:
-            sections.append({'heading':heading,'items':retained})
-            present.add(section_key(heading))
+            if any(proposal['text'].strip() == item['text'].strip() for proposal in destination['items']):
+                continue
+            destination['items'].append({'text':item['text'], 'support_status':'source_equivalent',
+                'requires_confirmation':False, 'evidence':citations,
+                'original':item['text'], 'generation_status':'original_preserved'})
     return {'sections':sections,'excluded':excluded,'source':'ai','model':model,
             'disclosure':'AI-generated structured resume. Source citations are shown for review, not treated as proof. Semantic rewrites require your explicit factual confirmation before saving or approval. New uncited numbers and known technologies were excluded. Your original resume is unchanged.'}

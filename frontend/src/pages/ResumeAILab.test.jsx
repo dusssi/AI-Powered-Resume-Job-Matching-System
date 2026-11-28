@@ -2,12 +2,15 @@ import { DEFAULT_DESIGN } from "../utils/resumeTemplates"
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import ResumeAILab from "./ResumeAILab"
 import {
+  analyzeResumeRequirements,
   approveResumeVersion,
   deleteResumeVersion,
+  generateOptimizedResume,
+  getAvailableJobDetails,
   getMyResumes,
   getResumeReview,
   listResumeVersions,
@@ -18,12 +21,15 @@ import {
 } from "../services/api"
 
 vi.mock("../services/api", () => ({
+  analyzeResumeRequirements: vi.fn(),
   getMyResumes: vi.fn(),
   getJobDetails: vi.fn(),
+  getAvailableJobDetails: vi.fn(),
   getResumeReview: vi.fn(),
   listResumeVersions: vi.fn(),
   previewResumeDraft: vi.fn(),
   previewResumePdf: vi.fn(),
+  generateOptimizedResume: vi.fn(),
   previewVersionPdf: vi.fn(),
   saveResumeVersion: vi.fn(),
   updateResumeVersion: vi.fn(),
@@ -40,9 +46,18 @@ const PDF_RENDER = {
   adjustments: [],
   summarySource: "deterministic",
 }
+const REQUIREMENTS_RESULT = {
+  original_coverage: { percent: 20, matched: 1, total: 5 },
+  current_coverage: { percent: 60, matched: 3, total: 5 },
+  requirements: [],
+  semantic_status: "unavailable",
+  semantic_requirements: [],
+  methodology: "Unique supported job terms only.",
+}
 
 beforeEach(() => {
   vi.resetAllMocks()
+  window.history.replaceState({}, "", "/resume-ai")
   getMyResumes.mockResolvedValue({
     resumes: [{ resume_id: 12, filename: "candidate.docx" }],
   })
@@ -55,6 +70,7 @@ beforeEach(() => {
   })
   listResumeVersions.mockResolvedValue([])
   previewResumePdf.mockResolvedValue(PDF_RENDER)
+  analyzeResumeRequirements.mockResolvedValue(REQUIREMENTS_RESULT)
   globalThis.URL.createObjectURL = vi.fn(() => "blob:resume-preview")
   globalThis.URL.revokeObjectURL = vi.fn()
 })
@@ -75,6 +91,7 @@ async function openDraft() {
 }
 
 const DRAFT = {
+  header: { name: "Synthetic Candidate", contact_lines: ["candidate@example.test"] },
   source_filename: "candidate.docx",
   factual_warning: "Verify all claims.",
   analysis: { overall_score: 72 },
@@ -95,6 +112,78 @@ const DRAFT = {
 }
 
 describe("Resume AI Lab", () => {
+  it("loads the full recruiter job description and links back to application review", async () => {
+    window.history.replaceState({}, "", "/resume-ai?job_posting_id=17&return_to=%2Fapplications")
+    getAvailableJobDetails.mockResolvedValue({
+      id: 17,
+      title: "Platform Engineer",
+      description: "Python, PostgreSQL and API experience required for this role.",
+    })
+    renderLab()
+
+    expect(await screen.findByDisplayValue(
+      "Python, PostgreSQL and API experience required for this role.",
+    )).toBeTruthy()
+    fireEvent.change(screen.getByLabelText("Draft source"), {
+      target: { value: "target_role" },
+    })
+    expect(screen.getByLabelText("Target role").value).toBe("Platform Engineer")
+    expect(screen.getByRole("link", { name: "Return to application review" }).getAttribute("href"))
+      .toBe("/applications")
+    expect(getAvailableJobDetails).toHaveBeenCalledWith("17")
+  })
+
+  it("provides five linked workflow stages with live progress", async () => {
+    previewResumeDraft.mockResolvedValue(DRAFT)
+    renderLab()
+    await screen.findByRole("link", { name: /1\. Source resume/ })
+    await openDraft()
+    await screen.findByTitle("Resume PDF preview")
+
+    const workflow = screen.getByRole("navigation", { name: "Resume building workflow" })
+    const links = workflow.querySelectorAll("a[href]")
+    expect([...links].map(link => link.getAttribute("href"))).toEqual([
+      "#resume-source",
+      "#resume-analysis",
+      "#resume-generator",
+      "#resume-studio",
+      "#resume-versions",
+    ])
+    expect(screen.getByRole("link", { name: /5\. Approve & export/ }).getAttribute("aria-current")).toBe("step")
+  })
+
+  it("uses only explicitly confirmed extracted contacts in the next draft", async () => {
+    previewResumeDraft.mockResolvedValue(DRAFT)
+    getResumeReview.mockResolvedValue({
+      resume_id: 12,
+      filename: "candidate.docx",
+      extracted_text: "Original candidate source.",
+      skills: ["Python"],
+      is_generated: false,
+      extraction: { sections: [], emails: ["source@example.test"] },
+    })
+    renderLab()
+    fireEvent.click(await screen.findByText("Review and correct extracted fields"))
+    fireEvent.change(screen.getByLabelText("Extracted contact detail 1"), {
+      target: { value: "confirmed@example.test" },
+    })
+    fireEvent.click(screen.getByLabelText("I confirm these contact details are accurate and want them in my next draft."))
+    fireEvent.click(screen.getByText("Use confirmed facts"))
+    await openDraft()
+
+    await waitFor(() => expect(previewResumePdf).toHaveBeenLastCalledWith(expect.objectContaining({
+      header: { name: "Synthetic Candidate", contact_lines: ["confirmed@example.test"] },
+    })))
+
+    fireEvent.change(within(screen.getByRole("region", { name: "Resume Studio" })).getByLabelText("Contact detail 1"), {
+      target: { value: "studio-edited@example.test" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Preview draft" }))
+    await waitFor(() => expect(previewResumePdf).toHaveBeenLastCalledWith(expect.objectContaining({
+      header: { name: "Synthetic Candidate", contact_lines: ["studio-edited@example.test"] },
+    })))
+  })
+
   it("invalidates PDF after editing and refreshes with the current text", async () => {
     previewResumeDraft.mockResolvedValue(DRAFT)
     renderLab()
@@ -134,9 +223,11 @@ describe("Resume AI Lab", () => {
       targetRole: "",
       targetDomain: "",
     })
+
     await waitFor(() => expect(previewResumePdf).toHaveBeenCalledWith({
       templateId: "modern_professional", design: DEFAULT_DESIGN,
       sourceResumeId: "12",
+      header: DRAFT.header,
       jobDescription: "Required Python APIs for a backend engineering role.",
       inputMode: "source_resume",
       targetRole: "",
@@ -150,6 +241,166 @@ describe("Resume AI Lab", () => {
     expect(screen.getByRole("link", { name: "Download preview PDF" })).toBeTruthy()
     expect(screen.getByText(/generated deterministically \(not AI\)/)).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Next page" })).toBeNull()
+  })
+
+  it("applies reviewed generation through server validation and refreshes summary, ATS and PDF", async () => {
+    previewResumeDraft.mockResolvedValue({
+      ...DRAFT,
+      needs_input: [{
+        section: "PROFESSIONAL SUMMARY",
+        reason: "Outdated summary warning.",
+      }],
+      summary: { status: "needs_input", text: "", missing: ["professional summary"] },
+    })
+    generateOptimizedResume.mockResolvedValue({
+      sections: [{
+        heading: "Professional Summary",
+        items: [{
+          text: "Python backend engineer delivering REST APIs.",
+          original: "Built Python APIs.",
+          evidence: [{ text: "Built Python APIs." }],
+          requires_confirmation: true,
+        }],
+      }, {
+        heading: "Experience",
+        items: [{
+          text: "Built Python APIs.",
+          original: "Built Python APIs.",
+          evidence: [{ text: "Built Python APIs." }],
+          requires_confirmation: false,
+          generation_status: "original_preserved",
+        }],
+      }],
+      excluded: [],
+      header: { name: "Synthetic Candidate" },
+    })
+    renderLab()
+
+    await openDraft()
+    await screen.findByText(/Professional summary: needs more profile information before export/)
+    fireEvent.click(screen.getByRole("button", { name: "Generate AI-Optimized Resume" }))
+    await waitFor(() => expect(generateOptimizedResume).toHaveBeenCalled())
+    expect(await screen.findByText("Pending factual confirmations: 1")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Confirm these 1 selected factual rewrite" }))
+    fireEvent.click(screen.getByRole("button", { name: "Apply reviewed changes" }))
+
+    expect(await screen.findByText(/Professional summary: AI-generated and reviewed by you/)).toBeTruthy()
+    expect(screen.queryByText(/Outdated summary warning/)).toBeNull()
+    expect(screen.getByRole("region", { name: "Live draft text preview" }).textContent)
+      .toContain("Python backend engineer delivering REST APIs.")
+    expect(screen.getByRole("region", { name: "Resume Studio" })).toBeTruthy()
+    expect(await screen.findByText(/Current visible supported coverage: 60%/)).toBeTruthy()
+    expect(screen.getByLabelText("Resume quality guidance").textContent)
+      .toContain("Current visible supported job-term coverage: 60%")
+    expect(analyzeResumeRequirements).toHaveBeenLastCalledWith(expect.objectContaining({
+      sourceResumeId: "12",
+      confirmedFacts: [expect.objectContaining({
+        text: "Python backend engineer delivering REST APIs.",
+        origin: "ai_review",
+      })],
+      sections: [{
+        heading: "Professional Summary",
+        items: [{ text: "Python backend engineer delivering REST APIs." }],
+      }, {
+        heading: "Experience",
+        items: [{ text: "Built Python APIs." }],
+      }],
+    }))
+    await waitFor(() => expect(previewResumePdf).toHaveBeenLastCalledWith(expect.objectContaining({
+      sections: [
+        {
+          heading: "Professional Summary",
+          items: [{ text: "Python backend engineer delivering REST APIs." }],
+        },
+        {
+          heading: "Experience",
+          items: [{ text: "Built Python APIs." }],
+        },
+      ],
+    })), { timeout: 4000 })
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo edit" }))
+    expect(screen.getByText(/Professional summary: needs more profile information before export/)).toBeTruthy()
+    expect(screen.getByText(/Outdated summary warning/)).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Redo edit" }))
+    expect(screen.getByText(/Professional summary: AI-generated and reviewed by you/)).toBeTruthy()
+  })
+
+  it("keeps the existing draft unchanged and explains server validation failures", async () => {
+    previewResumeDraft.mockResolvedValue(DRAFT)
+    generateOptimizedResume.mockResolvedValue({
+      sections: [{
+        heading: "Professional Summary",
+        items: [{
+          text: "Python backend engineer delivering REST APIs.",
+          original: "Built Python APIs.",
+          evidence: [{ text: "Built Python APIs." }],
+          requires_confirmation: true,
+        }],
+      }],
+      excluded: [],
+      header: { name: "Synthetic Candidate" },
+    })
+    analyzeResumeRequirements.mockRejectedValue(new Error("Unsupported claim."))
+    renderLab()
+
+    await openDraft()
+    await screen.findByText(/Professional summary: generated deterministically \(not AI\)/)
+    fireEvent.click(screen.getByRole("button", { name: "Generate AI-Optimized Resume" }))
+    await screen.findByText("Pending factual confirmations: 1")
+    fireEvent.click(screen.getByLabelText(/I confirm every claim/))
+    fireEvent.click(screen.getByRole("button", { name: "Apply reviewed changes" }))
+
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "The server could not validate the reviewed claims, so nothing was applied. Unsupported claim.",
+    )
+    expect(screen.getByRole("region", { name: "Live draft text preview" }).textContent)
+      .toContain("Built Python APIs.")
+    expect(screen.getByRole("region", { name: "Live draft text preview" }).textContent)
+      .not.toContain("Python backend engineer delivering REST APIs.")
+    expect(screen.getByText(/Professional summary: generated deterministically \(not AI\)/)).toBeTruthy()
+    expect(screen.getByLabelText("Generated Professional Summary proposal 1")).toBeTruthy()
+  })
+
+  it("does not apply a proposal when the draft changes during server validation", async () => {
+    let finishValidation
+    analyzeResumeRequirements.mockImplementation(() => new Promise(resolve => {
+      finishValidation = resolve
+    }))
+    previewResumeDraft.mockResolvedValue(DRAFT)
+    generateOptimizedResume.mockResolvedValue({
+      sections: [{
+        heading: "Professional Summary",
+        items: [{
+          text: "Python backend engineer delivering REST APIs.",
+          original: "Built Python APIs.",
+          evidence: [{ text: "Built Python APIs." }],
+          requires_confirmation: true,
+        }],
+      }],
+      excluded: [],
+      header: { name: "Synthetic Candidate" },
+    })
+    renderLab()
+
+    await openDraft()
+    await screen.findByText(/Professional summary: generated deterministically \(not AI\)/)
+    fireEvent.click(screen.getByRole("button", { name: "Generate AI-Optimized Resume" }))
+    await screen.findByText("Pending factual confirmations: 1")
+    fireEvent.click(screen.getByLabelText(/I confirm every claim/))
+    fireEvent.click(screen.getByRole("button", { name: "Apply reviewed changes" }))
+    await waitFor(() => expect(analyzeResumeRequirements).toHaveBeenCalled())
+
+    fireEvent.change(screen.getByLabelText("Experience draft item 1"), {
+      target: { value: "Edited while validation was running." },
+    })
+    finishValidation(REQUIREMENTS_RESULT)
+
+    expect(await screen.findByText(/The draft changed while the claims were being validated/)).toBeTruthy()
+    expect(screen.getByRole("region", { name: "Live draft text preview" }).textContent)
+      .toContain("Edited while validation was running.")
+    expect(screen.getByRole("region", { name: "Live draft text preview" }).textContent)
+      .not.toContain("Python backend engineer delivering REST APIs.")
   })
 
   it("discloses fit adjustments instead of silently shrinking the page", async () => {
@@ -237,6 +488,7 @@ describe("Resume AI Lab", () => {
       variantName: "Tailored draft",
       templateId: "modern_professional",
       design: DEFAULT_DESIGN,
+      header: DRAFT.header,
       sections: [{ heading: "Experience", items: [{ text: "Built Python APIs." }] }],
     })
 
@@ -247,6 +499,30 @@ describe("Resume AI Lab", () => {
     confirmation.mockRestore()
     expect(await screen.findByRole("button", { name: "Export DOCX" })).toBeTruthy()
     expect(approveResumeVersion).toHaveBeenCalledWith(5, true)
+  })
+
+  it("sends edited structured header details to PDF preview and saved draft", async () => {
+    previewResumeDraft.mockResolvedValue(DRAFT)
+    saveResumeVersion.mockResolvedValue({ id: 8 })
+    listResumeVersions.mockResolvedValueOnce([]).mockResolvedValueOnce([])
+    renderLab()
+    await openDraft()
+
+    fireEvent.change(await screen.findByLabelText("Resume name"), {
+      target: { value: "Updated Candidate" },
+    })
+    fireEvent.change(screen.getByLabelText("Contact detail 1"), {
+      target: { value: "updated@example.test" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Refresh preview" }))
+    await waitFor(() => expect(previewResumePdf).toHaveBeenLastCalledWith(expect.objectContaining({
+      header: { name: "Updated Candidate", contact_lines: ["updated@example.test"] },
+    })))
+
+    fireEvent.click(screen.getByRole("button", { name: "Save named version" }))
+    await waitFor(() => expect(saveResumeVersion).toHaveBeenCalledWith(expect.objectContaining({
+      header: { name: "Updated Candidate", contact_lines: ["updated@example.test"] },
+    })))
   })
 
   it("supports the target-role mode and persists the target with the version", async () => {

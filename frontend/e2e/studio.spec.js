@@ -14,12 +14,24 @@ test('studio templates, section drag, autosave, approval and both exports', asyn
   await page.getByRole('button', { name: 'Analyze job requirements', exact: true }).click()
   await expect(page.getByRole('region', { name: 'Job requirement coverage' })).toContainText('No evidence found')
   const studio = page.getByRole('region', { name: 'Resume template studio' })
-  await expect(studio.getByRole('button', { name: /ATS-friendly structure/ })).toHaveCount(6)
+  await expect(studio.getByRole('button', { name: /ATS-friendly structure/ })).toHaveCount(9)
   await studio.getByRole('button', { name: /Executive Blue/ }).click()
   await page.getByRole('button', { name: 'Undo edit', exact: true }).click()
   await expect(studio.getByRole('button', { name: /Modern Professional/ })).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('button', { name: 'Redo edit', exact: true }).click()
   await expect(studio.getByRole('button', { name: /Executive Blue/ })).toHaveAttribute('aria-pressed', 'true')
+  for (const [template, label] of [
+    ['executive_two_column', 'Executive Two-Column'],
+    ['professional_single_column_ats', 'Professional Single-Column ATS'],
+    ['elegant_professional_sidebar', 'Elegant Professional Sidebar'],
+  ]) {
+    await studio.getByRole('button', { name: new RegExp(label) }).click()
+    const render = page.waitForResponse(response => response.url().endsWith('/resume-versions/preview.pdf') && response.request().method() === 'POST')
+    await page.getByRole('button', { name: 'Refresh preview', exact: true }).click()
+    const rendered = await render
+    expect(rendered.status(), `${template} authoritative preview`).toBe(200)
+    expect((await rendered.body()).subarray(0, 4).toString()).toBe('%PDF')
+  }
   await page.getByLabel('Page size', { exact: true }).selectOption('Letter')
   await page.getByLabel('Resume font', { exact: true }).selectOption('serif')
   await studio.getByRole('list', { name: 'Reorder resume sections' }).scrollIntoViewIfNeeded()

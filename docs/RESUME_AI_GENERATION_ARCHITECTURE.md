@@ -26,14 +26,14 @@ Coverage = 100 * unique supported detected terms / unique detected job terms. An
 
 Content, template and design share one bounded 50-step history. Template selection and its associated style changes form one action. Entry movement retains the complete entry and evidence. Reset-to-template-defaults changes presentation only. Draft loading clears undo/redo history. Explicit approval remains separate from autosave.
 
-Existing studio-v1 PDF/DOCX rendering and saved template identifiers were preserved. Six synthetic PDF samples were rendered and visually inspected; all six currently use single-column content. Real two-column/sidebar structures are unfinished. No supplied reference image files were present in the attachment directory. No Word/LibreOffice executable was discovered on PATH, so application-level DOCX visual parity remains unverified.
+Existing studio-v1 PDF/DOCX rendering and saved template identifiers were preserved. The 2026-11-25 continuation adds true PDF two-column/sidebar placement and editable DOCX tables for the three new layouts; renderer checks verify column positions, multipage content and preserved text. Desktop Word/LibreOffice visual parity remains unverified.
 
 ## Required continuation
 
-1. Full generative structured resume and section-level synthesis with claim-level source validation and explicit review for genuinely new user-confirmed facts.
-2. Full semantic JD extraction and requirement confirmation/regeneration without losing unrelated edits.
-3. Three structurally distinct layouts, versioned to preserve approved artifacts; inspect the missing reference images when supplied.
-4. Complete structured personal/contact/entry editing, conflict-safe autosave and automatic authoritative preview refresh.
-5. Complete synthetic browser journey through the new generation workflow, then document measured performance and every remaining external gate.
+1. Verify complete semantic JD extraction and confirmation-driven selective regeneration against a configured provider; deterministic terminology coverage remains the fallback.
+2. Structured name and contact-line editing now flows through authoritative previews, version persistence/restore and undo/redo. Proposal-level edit/regenerate controls and conflict-safe autosave still need completion.
+3. Execute the full synthetic browser journey, OpenRouter generation test, PostgreSQL integration tests, accessibility checks and document visual review. Current E2E socket issue and absent provider credentials are documented in [completion and verification](RESUME_AI_LAB_COMPLETION.md).
+
+The three new layout structures are implemented. Their desktop Word/LibreOffice visual parity and the full candidate journey have not been verified.
 
 These are implementation tasks, not claims of completion or external blockers. Missing reference images block visual comparison only; missing Word/LibreOffice blocks that specific desktop rendering check. Production remains NOT READY.

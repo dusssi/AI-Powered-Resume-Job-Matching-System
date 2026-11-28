@@ -251,6 +251,52 @@ def test_recruiter_creates_and_lists_posting(client):
     assert len(listed.json()) == 1
 
 
+def test_recruiter_can_publish_and_update_structured_job_details(client):
+    recruiter = _seed_user("recruiter", "Riley Recruiter")
+    headers = _auth(recruiter)
+    created = client.post(
+        "/recruiter/jobs",
+        headers=headers,
+        json={
+            "title": "Platform Engineer",
+            "description": "Build reliable services.",
+            "details": {
+                "company_logo_url": "https://example.test/logo.png",
+                "experience_level": "senior",
+                "experience_years_min": 5,
+                "salary_min": 125000,
+                "salary_max": 165000,
+                "salary_currency": "USD",
+                "application_deadline": "2099-12-31",
+                "preferred_skills": ["PostgreSQL", "Kubernetes"],
+            },
+        },
+    )
+    assert created.status_code == 201, created.text
+    details = created.json()["details"]
+    assert details["company_logo_url"] == "https://example.test/logo.png"
+    assert details["experience_level"] == "senior"
+    assert details["salary_min"] == "125000"
+    assert details["preferred_skills"] == ["PostgreSQL", "Kubernetes"]
+
+    updated = client.patch(
+        f"/recruiter/jobs/{created.json()['id']}",
+        headers=headers,
+        json={"details": {"experience_level": "mid", "preferred_skills": ["SQL"]}},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["details"]["experience_level"] == "mid"
+    assert updated.json()["details"]["preferred_skills"] == ["SQL"]
+    assert updated.json()["details"]["salary_min"] is None
+
+    invalid = client.patch(
+        f"/recruiter/jobs/{created.json()['id']}",
+        headers=headers,
+        json={"details": {"salary_min": 180000, "salary_max": 100000}},
+    )
+    assert invalid.status_code == 422
+
+
 def test_recruiter_only_sees_own_postings(client):
     owner = _seed_user("recruiter", "Owner")
     other = _seed_user("recruiter", "Other")

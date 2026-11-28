@@ -16,6 +16,7 @@ import uuid
 import pytest
 from sqlalchemy import JSON, create_engine, inspect, make_url, text
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.exc import IntegrityError
 
 from backend.app.database.connection import Base
 from backend.app.database.startup import SchemaValidationError, validate_schema
@@ -252,7 +253,7 @@ def test_populated_unledgered_schema_reconciles_without_losing_records(database_
             ).scalar_one() == 1
             assert connection.execute(
                 text("SELECT count(*) FROM schema_migrations")
-            ).scalar_one() == 4
+            ).scalar_one() == 5
             assert connection.execute(text("""
                 SELECT count(*) FROM schema_migration_verifications
             """)).scalar_one() == len(migrate_module.LEGACY_MIGRATION_NAMES)
@@ -262,8 +263,181 @@ def test_populated_unledgered_schema_reconciles_without_losing_records(database_
             states[name] == "verified-existing"
             for name in migrate_module.LEGACY_MIGRATION_NAMES
         )
+        assert states["20261125_candidate_application_workflow.sql"] == "executed"
         assert states["002_greenhouse_mappings.sql"] == "optional-excluded"
         validate_schema(engine)
+    finally:
+        engine.dispose()
+
+
+def test_reviewed_workflow_migration_upgrades_populated_existing_schema(database_url):
+    """Adds new application columns without replaying or losing existing records."""
+    email = f"workflow-upgrade-{uuid.uuid4().hex}@example.test"
+    recruiter_email = f"workflow-recruiter-{uuid.uuid4().hex}@example.test"
+    engine = create_engine(database_url)
+    try:
+        Base.metadata.create_all(engine)
+        with engine.begin() as connection:
+            candidate_id = connection.execute(text("""
+                INSERT INTO users (name, email, password_hash, role, created_at)
+                VALUES ('Preserved candidate', :email, 'hash', 'candidate', CURRENT_TIMESTAMP)
+                RETURNING id
+            """), {"email": email}).scalar_one()
+            recruiter_id = connection.execute(text("""
+                INSERT INTO users (name, email, password_hash, role, created_at)
+                VALUES ('Preserved recruiter', :email, 'hash', 'recruiter', CURRENT_TIMESTAMP)
+                RETURNING id
+            """), {"email": recruiter_email}).scalar_one()
+            resume_id = connection.execute(text("""
+                INSERT INTO resumes (user_id, filename, file_path, uploaded_at, skills)
+                VALUES (:user_id, 'preserved.pdf', '/tmp/preserved.pdf',
+                        CURRENT_TIMESTAMP, '["Python"]'::jsonb)
+                RETURNING id
+            """), {"user_id": candidate_id}).scalar_one()
+            version_id = connection.execute(text("""
+                INSERT INTO resume_versions
+                    (user_id, source_resume_id, version_number, variant_name, job_title,
+                     job_description, content, approval_status, review_confirmed, created_at)
+                VALUES
+                    (:user_id, :resume_id, 7, 'Approved preserved version',
+                     'Backend Engineer', 'Build backend services.',
+                     '{"sections":[]}'::jsonb, 'approved', TRUE, CURRENT_TIMESTAMP)
+                RETURNING id
+            """), {
+                "user_id": candidate_id,
+                "resume_id": resume_id,
+            }).scalar_one()
+            posting_id = connection.execute(text("""
+                INSERT INTO job_postings
+                    (recruiter_id, title, description, required_skills, company, location,
+                     is_blind, is_active, created_at, updated_at)
+                VALUES
+                    (:recruiter_id, 'Backend Engineer', 'Build reliable APIs.',
+                     '["Python"]'::jsonb, 'Preserved Co', 'Remote',
+                     FALSE, TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                RETURNING id
+            """), {"recruiter_id": recruiter_id}).scalar_one()
+            application_id = connection.execute(text("""
+                INSERT INTO applications
+                    (user_id, job_posting_id, resume_id, job_target_key, job_title,
+                     job_company, status, notes, status_history, submitted_at,
+                     created_at, updated_at)
+                VALUES
+                    (:user_id, :posting_id, :resume_id, :target_key, 'Backend Engineer',
+                     'Preserved Co', 'submitted', 'Existing application note',
+                     '[{"status":"submitted","actor":"candidate"}]'::jsonb,
+                     CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                RETURNING id
+            """), {
+                "user_id": candidate_id,
+                "posting_id": posting_id,
+                "resume_id": resume_id,
+                "target_key": f"posting:{posting_id}",
+            }).scalar_one()
+
+            # Recreate the prior schema shape while leaving its populated tables intact.
+            connection.exec_driver_sql(
+                "ALTER TABLE public.applications DROP COLUMN resume_version_id"
+            )
+            connection.exec_driver_sql(
+                "ALTER TABLE public.job_postings DROP COLUMN details"
+            )
+            assert connection.execute(text("""
+                SELECT count(*) FROM information_schema.tables
+                WHERE table_schema = 'public' AND table_name = 'schema_migrations'
+            """)).scalar_one() == 0
+    finally:
+        engine.dispose()
+
+    assert migrate_module.main([
+        "--database-url", database_url, "--reconcile",
+        "--confirm-existing-schema", "--verified-by", "workflow-upgrade-test",
+    ]) == 0
+
+    engine = create_engine(database_url)
+    try:
+        validate_schema(engine)
+        inspector = inspect(engine)
+        columns = {
+            column["name"]
+            for column in inspector.get_columns("applications")
+        }
+        assert "resume_version_id" in columns
+        job_columns = {
+            column["name"]
+            for column in inspector.get_columns("job_postings")
+        }
+        assert "details" in job_columns
+        foreign_keys = inspector.get_foreign_keys("applications")
+        assert any(
+            item["constrained_columns"] == ["resume_version_id"]
+            and item["referred_table"] == "resume_versions"
+            and item["referred_columns"] == ["id"]
+            and item["options"].get("ondelete") == "RESTRICT"
+            for item in foreign_keys
+        )
+        with engine.connect() as connection:
+            assert connection.execute(
+                text("SELECT count(*) FROM users WHERE id IN (:candidate, :recruiter)"),
+                {"candidate": candidate_id, "recruiter": recruiter_id},
+            ).scalar_one() == 2
+            assert connection.execute(
+                text("SELECT count(*) FROM resumes WHERE id = :id"),
+                {"id": resume_id},
+            ).scalar_one() == 1
+            assert connection.execute(text("""
+                SELECT count(*) FROM resume_versions
+                WHERE id = :id AND approval_status = 'approved'
+                  AND review_confirmed IS TRUE AND version_number = 7
+            """), {"id": version_id}).scalar_one() == 1
+            assert connection.execute(text("""
+                SELECT count(*) FROM job_postings
+                WHERE id = :id AND title = 'Backend Engineer'
+            """), {"id": posting_id}).scalar_one() == 1
+            assert connection.execute(text("""
+                SELECT count(*) FROM applications
+                WHERE id = :id AND resume_id = :resume_id
+                  AND notes = 'Existing application note'
+                  AND resume_version_id IS NULL
+            """), {"id": application_id, "resume_id": resume_id}).scalar_one() == 1
+            assert connection.execute(text("""
+                SELECT details FROM job_postings WHERE id = :id
+            """), {"id": posting_id}).scalar_one() == {}
+            migration_checksum = migrate_module.checksum(
+                migrate_module._migration_file(
+                    "20261125_candidate_application_workflow.sql"
+                ).read_text(encoding="utf-8")
+            )
+            assert connection.execute(text("""
+                SELECT checksum FROM schema_migrations
+                WHERE version = '20261125_candidate_application_workflow.sql'
+            """)).scalar_one() == migration_checksum
+            assert connection.execute(text("""
+                SELECT count(*) FROM schema_migration_verifications
+                WHERE version = '20261125_candidate_application_workflow.sql'
+            """)).scalar_one() == 0
+
+        report = migrate_module._read_report(database_url)
+        states = {item.version: item.state for item in report.migrations}
+        assert states["20261125_candidate_application_workflow.sql"] == "executed"
+        assert all(
+            states[name] == "verified-existing"
+            for name in migrate_module.LEGACY_MIGRATION_NAMES
+        )
+
+        with engine.connect() as connection:
+            transaction = connection.begin()
+            connection.execute(text("""
+                UPDATE applications
+                SET resume_version_id = :version_id
+                WHERE id = :application_id
+            """), {"version_id": version_id, "application_id": application_id})
+            with pytest.raises(IntegrityError):
+                with connection.begin_nested():
+                    connection.execute(text("""
+                        DELETE FROM resume_versions WHERE id = :version_id
+                    """), {"version_id": version_id})
+            transaction.rollback()
     finally:
         engine.dispose()
 

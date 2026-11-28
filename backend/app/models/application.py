@@ -59,6 +59,9 @@ class Application(Base):
     resume_id: Mapped[int | None] = mapped_column(
         ForeignKey("resumes.id", ondelete="SET NULL")
     )
+    resume_version_id: Mapped[int | None] = mapped_column(
+        ForeignKey("resume_versions.id", ondelete="RESTRICT")
+    )
     job_target_key: Mapped[str] = mapped_column(String(120), nullable=False)
     job_title: Mapped[str] = mapped_column(String(255), nullable=False)
     job_company: Mapped[str | None] = mapped_column(String(255))

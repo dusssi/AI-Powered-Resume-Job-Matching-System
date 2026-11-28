@@ -223,7 +223,7 @@ export async function requestResumeSuggestions({ sourceResumeId, jobDescription,
   })
 }
 
-export async function updateResumeVersion(versionId, { sections, variantName, summaryText, templateId, design }) {
+export async function updateResumeVersion(versionId, { sections, variantName, summaryText, templateId, design, header }) {
   return resumeVersionRequest(`/resume-versions/${versionId}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -233,6 +233,7 @@ export async function updateResumeVersion(versionId, { sections, variantName, su
       ...(summaryText ? { summary_text: summaryText } : {}),
       ...(templateId ? { template_id: templateId } : {}),
       ...(design ? { design } : {}),
+      ...(header ? { header } : {}),
     }),
   })
 }
@@ -292,7 +293,7 @@ export async function previewResumePdf({
   targetRole = "",
   targetDomain = "",
   sections,
-  templateId, design, confirmedFacts,
+  templateId, design, confirmedFacts, header,
 }) {
   return binaryResumeRequest("/resume-versions/preview.pdf", {
     method: "POST",
@@ -307,12 +308,17 @@ export async function previewResumePdf({
       ...(sections ? { sections } : {}),
       ...(templateId ? { template_id: templateId } : {}),
       ...(design ? { design } : {}),
+      ...(header ? { header } : {}),
     }),
   })
 }
 
 export async function previewVersionPdf(versionId) {
   return binaryResumeRequest(`/resume-versions/${versionId}/preview.pdf`)
+}
+
+export async function previewOriginalResume(resumeId) {
+  return binaryResumeRequest(`/resumes/${Number(resumeId)}/file`)
 }
 
 export async function listResumeVersions(sourceResumeId) {
@@ -330,6 +336,7 @@ export async function saveResumeVersion({
   targetRole = "",
   targetDomain = "",
   confirmedFacts,
+  header,
 }) {
   return resumeVersionRequest("/resume-versions", {
     method: "POST",
@@ -345,6 +352,7 @@ export async function saveResumeVersion({
       sections,
       template_id: templateId,
       ...(design ? { design } : {}),
+      ...(header ? { header } : {}),
     }),
   })
 }
@@ -399,8 +407,20 @@ export async function getMyApplications() {
   return applicationRequest("/applications")
 }
 
-export async function getAvailableJobs() {
-  return applicationRequest("/applications/available-jobs")
+export async function getAvailableJobs(filters = {}) {
+  const params = new URLSearchParams()
+  Object.entries(filters).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && String(value).trim()) {
+      params.set(key, String(value))
+    }
+  })
+  return applicationRequest(
+    `/applications/available-jobs${params.size ? `?${params.toString()}` : ""}`
+  )
+}
+
+export async function getAvailableJobDetails(postingId) {
+  return applicationRequest(`/applications/available-jobs/${Number(postingId)}`)
 }
 
 export async function createApplication(payload) {
@@ -421,6 +441,10 @@ export async function updateMyApplication(applicationId, payload) {
 
 export async function getRecruiterApplications() {
   return applicationRequest("/recruiter/applications")
+}
+
+export async function previewRecruiterApplicationResume(applicationId) {
+  return binaryResumeRequest(`/recruiter/applications/${Number(applicationId)}/resume`)
 }
 
 export async function updateRecruiterApplication(applicationId, status) {

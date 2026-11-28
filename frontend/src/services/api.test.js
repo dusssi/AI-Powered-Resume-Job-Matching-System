@@ -26,6 +26,7 @@ import {
   sendCopilotMessage,
   updateMyApplication,
   updateRecruiterApplication,
+  updateResumeVersion,
   uploadResume,
 } from "./api"
 
@@ -137,12 +138,14 @@ describe("API client", () => {
   it("uses authenticated resume preview, version, and approval endpoints", async () => {
     await previewResumeDraft({ sourceResumeId: "7", jobDescription: "A long enough job description." })
     await listResumeVersions(7)
+    const header = { name: "Synthetic Candidate", contact_lines: ["candidate@example.test"] }
     await saveResumeVersion({
       sourceResumeId: "7",
       jobDescription: "A long enough job description.",
       variantName: "Backend",
       sections: [{ heading: "Experience", items: [{ text: "Built APIs." }] }],
       templateId: "modern_minimal",
+      header,
     })
     await approveResumeVersion(4, true)
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
@@ -154,9 +157,19 @@ describe("API client", () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).source_resume_id).toBe(7)
     expect(JSON.parse(fetchMock.mock.calls[2][1].body).variant_name).toBe("Backend")
     expect(JSON.parse(fetchMock.mock.calls[2][1].body).template_id).toBe("modern_minimal")
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body).header).toEqual(header)
     expect(JSON.parse(fetchMock.mock.calls[3][1].body)).toEqual({
       confirm_reviewed_statements: true,
     })
+  })
+
+  it("persists structured headers when updating a draft version", async () => {
+    const sections = [{ heading: "Experience", items: [{ text: "Built APIs." }] }]
+    const header = { name: "Updated Candidate", contact_lines: ["updated@example.test"] }
+    await updateResumeVersion(4, { sections, header })
+
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/resume-versions/4")
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ sections, header })
   })
 
   it("uses owner-scoped candidate and recruiter application endpoints", async () => {
@@ -233,11 +246,16 @@ describe("API client", () => {
     const result = await previewResumePdf({
       sourceResumeId: "7",
       jobDescription: "A long enough job description.",
+      header: { name: "Preview Candidate", contact_lines: ["preview@example.test"] },
     })
 
     expect(fetchMock.mock.calls[0][0]).toBe("/api/resume-versions/preview.pdf")
     expect(fetchMock.mock.calls[0][1].method).toBe("POST")
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe("Bearer test-jwt")
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).header).toEqual({
+      name: "Preview Candidate",
+      contact_lines: ["preview@example.test"],
+    })
     expect(result.pages).toBe(1)
     expect(result.sha256).toBe("b".repeat(64))
     expect(result.tier).toBe(2)

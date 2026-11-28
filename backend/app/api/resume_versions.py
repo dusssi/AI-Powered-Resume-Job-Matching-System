@@ -108,8 +108,17 @@ def resume_requirements(payload: ResumePdfPreviewRequest, response: Response,
     response.headers['Cache-Control'] = 'no-store'
     hidden = set(payload.design.hidden_sections) if payload.design else set()
     visible_sections = [section for section in sections if section['heading'] not in hidden]
-    report = analyze_requirements(description or '', resume.extracted_text or '', draft['sections'], visible_sections)
-    return analyze_semantic_requirements(description or '', report)
+    confirmed_facts = [fact.model_dump() for fact in payload.confirmed_facts]
+    report = analyze_requirements(
+        description or '', resume.extracted_text or '',
+        draft['sections'], visible_sections, confirmed_facts=confirmed_facts,
+    )
+    return analyze_semantic_requirements(
+        description or '', report,
+        evidence_sections=draft['sections'],
+        current_sections=visible_sections,
+        confirmed_facts=confirmed_facts,
+    )
 
 
 @router.post("/generate", dependencies=[Depends(limit_resume_suggestions)])
@@ -213,6 +222,8 @@ def _preview_inputs(db: Session, user: User, payload: ResumeDraftRequest):
         target_role=payload.target_role or "",
     )
     for fact in payload.confirmed_facts:
+        if fact.candidate_status in {'missing', 'skipped'}:
+            continue
         existing = next((section for section in draft["sections"] if section["heading"] == fact.section), None)
         if existing is None:
             existing = {"heading": fact.section, "items": []}
@@ -481,6 +492,10 @@ def save_version(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     name, contacts = _identity(profile, user)
+    header = payload.header.model_dump() if payload.header else {
+        "name": name,
+        "contact_lines": contacts,
+    }
     db.scalar(select(Resume.id).where(
         Resume.id == resume.id,
         Resume.user_id == user.id,
@@ -498,7 +513,7 @@ def save_version(
         job_description=description,
         content={
             **content,
-            "header": {"name": name, "contact_lines": contacts},
+            "header": header,
             "confirmed_facts": generated.get("confirmed_facts", []),
             "summary": _validated_summary(content, summary_payload),
             "target": generated.get("target", {}),
@@ -578,6 +593,8 @@ def update_version(
     content["summary"] = _validated_summary(content, content.get("summary") or {})
     if payload.design:
         content["design"] = payload.design.model_dump()
+    if payload.header:
+        content["header"] = payload.header.model_dump()
     if payload.variant_name:
         version.variant_name = " ".join(payload.variant_name.split())
 
@@ -1044,6 +1061,8 @@ def preview_draft_pdf(
             raise HTTPException(422, "Remove unsupported statements before rendering this preview.")
         draft = {**draft, **edited}
     name, contacts = _identity(profile, user)
+    if payload.header:
+        name, contacts = payload.header.name, payload.header.contact_lines
     document, _unmapped = document_from_sections(
         draft.get("sections", []),
         name=name,

@@ -270,7 +270,8 @@ def create_job_posting(
 ):
     posting = JobPosting(
         recruiter_id=user.id,
-        **body.model_dump(),
+        **body.model_dump(exclude={"details"}),
+        details=body.details.model_dump(mode="json", exclude_none=True),
     )
 
     db.add(posting)
@@ -300,7 +301,11 @@ def update_job_posting(
 ):
     posting = _get_owned_posting(db, user.id, posting_id)
 
-    updates = body.model_dump(exclude_unset=True)
+    updates = body.model_dump(exclude_unset=True, exclude={"details"})
+    if "details" in body.model_fields_set and body.details is not None:
+        updates["details"] = body.details.model_dump(
+            mode="json", exclude_none=True
+        )
 
     for field, value in updates.items():
         setattr(posting, field, value)
@@ -336,6 +341,7 @@ def _posting_out(posting: JobPosting) -> dict:
         "location": posting.location,
         "work_mode": posting.work_mode,
         "employment_type": posting.employment_type,
+        "details": posting.details or {},
         "is_blind": posting.is_blind,
         "is_active": posting.is_active,
         "created_at": posting.created_at,

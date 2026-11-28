@@ -55,9 +55,21 @@ is not a passing test.
 
 For an existing populated schema, inspection is read-only. Reconciliation
 refuses missing core tables, unsupported schema drift, failed JSON casts, or
-data violating proposed checks. It adds only the reviewed defaults, checks,
-nullability adjustment, and provenance support. JSON-to-JSONB table rewrites
-are separately gated and require explicit cast preflight approval.
+data violating proposed checks. The reviewed
+`20261125_candidate_application_workflow.sql` adds only
+`job_postings.details` (JSONB with an empty-object default), the nullable
+`applications.resume_version_id` reference to `resume_versions` with
+`ON DELETE RESTRICT`, and its lookup index. Existing non-null job details,
+applications, uploaded resumes and approved resume versions are preserved;
+only null details values are backfilled to `{}`. Orphaned or conflicting
+resume-version references stop the transaction.
+
+The guarded `--reconcile` path executes this additive migration and records
+its checksum in `schema_migrations` only after executing the SQL. Historical
+migrations are not replayed: absent legacy provenance continues to be stored
+through `schema_migration_verifications` and its schema fingerprint.
+JSON-to-JSONB table rewrites are separately gated and require explicit cast
+preflight approval.
 
 Fresh database setup and existing database reconciliation are distinct
 workflows. Do not use fresh `--apply` on an existing schema: overlapping
@@ -96,6 +108,20 @@ maintenance procedure must specify:
 
 Do not pass `--allow-non-test` or `--allow-jsonb-rewrite` against a live
 database without that approval. Never print database URLs or credentials.
+
+For the already-approved local development upgrade only, after confirming the
+target URL and backup, run the read-only status first, then:
+
+```powershell
+& .\.venv\Scripts\python.exe -m backend.scripts.migrate `
+  --database-url $env:DATABASE_URL `
+  --reconcile --confirm-existing-schema --allow-non-test
+& .\.venv\Scripts\python.exe -m backend.scripts.migrate `
+  --database-url $env:DATABASE_URL --status
+```
+
+Do not add `--allow-jsonb-rewrite` unless the status output specifically
+reports a JSON-to-JSONB rewrite and its preflight has been separately reviewed.
 
 ## Troubleshooting
 
