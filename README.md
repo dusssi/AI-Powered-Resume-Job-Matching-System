@@ -390,8 +390,3 @@ See the linked reports for historical test evidence and environment-specific lim
 - [PostgreSQL provisioning](docs/postgresql-provisioning.md)
 - [Production readiness checklist](docs/PRODUCTION_READINESS_CHECKLIST.md)
 
-## Limitations
-
-External job descriptions can be truncated by providers. ATS comparisons and matching scores are not employer decisions. Generative features depend on configured providers. Production readiness remains unverified pending staging, operational security, backup/restore and deployment checks.
-
-Developed as an academic project.
