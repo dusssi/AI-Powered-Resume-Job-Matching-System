@@ -390,3 +390,57 @@ See the linked reports for historical test evidence and environment-specific lim
 - [PostgreSQL provisioning](docs/postgresql-provisioning.md)
 - [Production readiness checklist](docs/PRODUCTION_READINESS_CHECKLIST.md)
 
+## Future Roadmap — AI Interview & Assessment Platform
+
+The next development phase will extend CareerMatch AI into an integrated career preparation and recruitment assessment platform, inspired by AMCAT-style assessments. The following modules are planned, not currently implemented.
+
+| Planned module | Proposed capabilities |
+| --- | --- |
+| AI Mock Interview Assistant | Role-specific technical, HR and behavioral interviews; adaptive follow-up questions; voice or text practice; personalized feedback |
+| Coding Practice Arena | Programming challenges, difficulty levels, multiple languages, sample and hidden test cases, explanations and progress tracking |
+| Aptitude Assessment | Quantitative aptitude, logical reasoning, verbal ability, timed practice and topic-wise performance |
+| Recruiter Assessment Builder | Job-specific question banks, coding tests, configurable duration, scoring rubrics and assessment invitations |
+| AI Interview Screening | Recruiter-assigned structured interviews, job-relevant questions, candidate consent, transcripts and evidence-based evaluation |
+| Assessment Analytics | Topic-wise scores, coding correctness, interview feedback, improvement plans and recruiter review dashboards |
+| Recruitment Pipeline | Shortlist, assign assessment, review results, schedule interviews and record human hiring decisions |
+
+### Candidate practice workflow
+
+```mermaid
+flowchart TD
+    A[Candidate practice dashboard] --> B{Choose practice mode}
+    B --> C[AI mock interview]
+    B --> D[Coding challenge]
+    B --> E[Aptitude test]
+    C --> F[Structured feedback]
+    D --> G[Sandboxed code execution and test cases]
+    E --> H[Topic-wise results]
+    F --> I[Personalized improvement plan]
+    G --> I
+    H --> I
+    I --> J[Practice again and track progress]
+```
+
+### Recruiter-driven assessment workflow
+
+```mermaid
+flowchart TD
+    A[Publish job] --> B[Receive applications]
+    B --> C[Recruiter shortlist]
+    C --> D{Choose assessment}
+    D --> E[AI structured interview]
+    D --> F[Coding assessment]
+    D --> G[Aptitude assessment]
+    E --> H[Candidate completes assigned assessment]
+    F --> H
+    G --> H
+    H --> I[Scores and evidence-based feedback]
+    I --> J[Recruiter reviews results]
+    J --> K{Human decision}
+    K --> L[Next interview round]
+    K --> M[Offer or other status update]
+    L --> J
+    M --> N[Candidate notification]
+```
+
+Planned assessment safeguards include isolated code execution with resource limits, accessible test alternatives, candidate consent, transparent job-related scoring, separation of practice and official results, and human review of consequential hiring decisions. AI feedback will support recruiters rather than automatically determine hiring outcomes.
