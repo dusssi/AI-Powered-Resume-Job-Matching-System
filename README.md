@@ -444,3 +444,7 @@ flowchart TD
 ```
 
 Planned assessment safeguards include isolated code execution with resource limits, accessible test alternatives, candidate consent, transparent job-related scoring, separation of practice and official results, and human review of consequential hiring decisions. AI feedback will support recruiters rather than automatically determine hiring outcomes.
+
+---
+
+**Developed by Kunwar Dushyant Singh Chauhan (Bucky)**
